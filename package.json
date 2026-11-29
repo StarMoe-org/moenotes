@@ -55,5 +55,8 @@
     "fake-indexeddb": "6.2.5",
     "git-cliff": "2.14.2",
     "typescript": "^5.9.3"
+  },
+  "patchedDependencies": {
+    "ournotes-player@0.1.8": "patches/ournotes-player@0.1.8.patch"
   }
 }

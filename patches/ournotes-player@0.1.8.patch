@@ -1,0 +1,22 @@
+diff --git a/src/story/stage.js b/src/story/stage.js
+index 34a2c9ac0dd33dca71082b07f1f8b644fe011635..2f34feb6562c3cebd79e2843dfbea33d1dee07ef 100644
+--- a/src/story/stage.js
++++ b/src/story/stage.js
+@@ -64,13 +64,14 @@ export class AdvStageData {
+   }
+ 
+   // A shared asset (e.g. a volume profile used by several stages) is exported in full once and by name elsewhere;
+-  // resolves those names across the stages.
++  // resolves those names across the stages. A profile slot may be unassigned in Unity (exported as null): the game's
++  // TryGetVolumeProfileAll returns null for it (the stage volume disabled), so it stays null here.
+   static resolveShared(stages) {
+     const profiles = new Map();
+-    for (const st of stages) for (const p of st.volumeProfiles) if (p.components) profiles.set(p.name, p);
++    for (const st of stages) for (const p of st.volumeProfiles) if (p && p.components) profiles.set(p.name, p);
+     for (const st of stages) {
+       st.volumeProfiles = st.volumeProfiles.map((p) => {
+-        if (p.components) return p;
++        if (!p || p.components) return p;
+         const full = profiles.get(p.name);
+         if (!full) throw new Error(`stage ${st.name}: volume profile ${p.name} not exported`);
+         return full;
