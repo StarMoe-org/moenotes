@@ -48,6 +48,9 @@ export interface RecommendationRequest {
 }
 export const HANEOKA_COMMIT = "6de572be31b0fd8e4ab50825bd92c81ac625bc78";
 export const HANEOKA_PATCH_SHA = "adf4b37aa1c43a691d89eb9e0cbc43b256eb4df49771777ea904c83d2bd693f0";
+/** Exact WASM built from HANEOKA_COMMIT + HANEOKA_PATCH_SHA, pinned by the fetch script and the WASM test. */
+export const HANEOKA_WASM_BYTES = 11_254_815;
+export const HANEOKA_WASM_SHA = "7b9607f2284bacc26ec7f1e9c02e77a05babfa1616dba6f81437caab36ea3f8a";
 export const CAPABILITIES = {
   goals: ["power", "freeLive", "challengeLive", "battleLive", "missionLive", "arenaLive", "skip"],
   metrics: { freeLive: ["score", "eventPoints", "eventItems", "challengePoints"], challengeLive: ["score", "eventPoints", "eventItems"], battleLive: ["score", "eventPoints", "eventItems", "challengePoints"], missionLive: ["score", "eventPoints", "eventItems", "challengePoints"], arenaLive: ["score", "eventPoints", "eventItems", "challengePoints"], skip: ["score", "eventPoints", "eventItems", "challengePoints"] },
