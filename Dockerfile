@@ -1,7 +1,9 @@
 # MoeNotes deploy image: Go semi-SSR gateway + Next.js 16 standalone server + Haneoka WASM deck engine
-# (pinned to ournotes-team-builder 6de572be31b0 with patches/haneoka-rewards.patch; the engine is reused from
+# (pinned to ournotes-team-builder 6de572be31b with patches/haneoka-rewards.patch; the engine is reused from
 # the verified deployment at https://bdon.moe/haneoka-team-engine when reachable and otherwise built from the
-# pinned upstream source; also backward-compatible with CI release artifact mode when MOENOTES_BUILD_MODE is unset).
+# pinned upstream source; the web build also applies patches/ournotes-player@0.1.8.patch through bun's
+# patchedDependencies, see docs/story-player.md; also backward-compatible with CI release artifact mode when
+# MOENOTES_BUILD_MODE is unset).
 # Set MOENOTES_BUILD_MODE=ssr in production to serve live semi-SSR HTML + persistent disk cache + Markdown routing.
 
 FROM rust:1.88-slim-bookworm AS haneoka-build
@@ -21,6 +23,7 @@ FROM node:22-bookworm-slim AS web-build
 COPY --from=oven/bun:1.3.14-debian /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /web
 COPY package.json bun.lock ./
+COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 COPY next.config.ts postcss.config.mjs tsconfig.json ./
 COPY scripts/ ./scripts/

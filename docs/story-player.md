@@ -105,7 +105,15 @@ bucket's stories; another origin reads a local copy of a few stories (`PUBLIC_ST
 serving an `nnnotes web` site directory with CORS). Open `/tools/story-player?story=<advId>`. After bumping the
 `ournotes-player` dependency, check that a story loads and plays, that a language switch keeps the stage, and that the
 controls still drive it (`StoryControls` uses the player's public API: play, pause, next, setAuto, setSpeed, skip,
-seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip confirmation).
+seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip confirmation); revisit
+`patches/ournotes-player@0.1.8.patch` at the same time (below).
+
+0.1.8 is patched locally (`patches/ournotes-player@0.1.8.patch`, applied by `bun install` through
+`patchedDependencies`): `AdvStageData.resolveShared` reads `components` of a volume profile that may be null — a slot
+left unassigned in Unity, which the newest stages export (`adv_bkg_stage_000383` carries `[null]`, the event 11
+episodes) — and the story refuses to play instead of disabling that stage's volume. Keep the patch while the
+`ournotes-player` version predates the fix; 0.2.0 resolves objects by id and returns null for such a slot, so the patch
+goes away with the data format migration.
 
 The player gives every uGUI draw of the story (screen canvases, story UI, chat) the values the engine sets outside the
 canvas: `_RendererColor`, `unity_SpriteColor`, `unity_SpriteProps` and `_GlobalMipBias` (`UIDraw.spriteGlobals`). A URP
