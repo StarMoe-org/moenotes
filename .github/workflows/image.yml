@@ -10,6 +10,7 @@ on:
       - server/**
       - patches/**
       - scripts/build-haneoka-engine.mjs
+      - scripts/fetch-haneoka-engine.mjs
       - src/lib/deck/haneoka/**
       - .github/workflows/image.yml
   push:
@@ -20,6 +21,7 @@ on:
       - server/**
       - patches/**
       - scripts/build-haneoka-engine.mjs
+      - scripts/fetch-haneoka-engine.mjs
       - src/lib/deck/haneoka/**
       - .github/workflows/image.yml
 
