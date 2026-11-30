@@ -1,6 +1,7 @@
 # MoeNotes deploy image: Go semi-SSR gateway + Next.js 16 standalone server + Haneoka WASM deck engine
-# (pinned to ournotes-team-builder 6de572be31b0 with patches/haneoka-rewards.patch; also backward-compatible
-# with CI release artifact mode when MOENOTES_BUILD_MODE is unset).
+# (pinned to ournotes-team-builder 6de572be31b0 with patches/haneoka-rewards.patch; the engine is reused from
+# the verified deployment at https://bdon.moe/haneoka-team-engine when reachable and otherwise built from the
+# pinned upstream source; also backward-compatible with CI release artifact mode when MOENOTES_BUILD_MODE is unset).
 # Set MOENOTES_BUILD_MODE=ssr in production to serve live semi-SSR HTML + persistent disk cache + Markdown routing.
 
 FROM rust:1.88-slim-bookworm AS haneoka-build
@@ -11,8 +12,10 @@ WORKDIR /build
 COPY package.json tsconfig.json ./
 COPY patches/ ./patches/
 COPY scripts/build-haneoka-engine.mjs ./scripts/build-haneoka-engine.mjs
+COPY scripts/fetch-haneoka-engine.mjs ./scripts/fetch-haneoka-engine.mjs
 COPY src/lib/deck/haneoka/ ./src/lib/deck/haneoka/
-RUN bun scripts/build-haneoka-engine.mjs --out /haneoka-out
+ARG HANEOKA_ENGINE_BASE=https://bdon.moe/haneoka-team-engine
+RUN bun scripts/fetch-haneoka-engine.mjs --out /haneoka-out --from "$HANEOKA_ENGINE_BASE" || bun scripts/build-haneoka-engine.mjs --out /haneoka-out
 
 FROM node:22-bookworm-slim AS web-build
 COPY --from=oven/bun:1.3.14-debian /usr/local/bin/bun /usr/local/bin/bun

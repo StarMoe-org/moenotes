@@ -49,8 +49,9 @@ export const assetConfig = {
    * The deck solver runtime (docs/deck-worker.md, docs/haneoka-engine.md). The Worker and its core module are this
    * site's own files (`public/deck/`), the deck data comes from the music data sites, and the pinned Haneoka WASM
    * engine and adapter are served from `/haneoka-team-engine/runtime.json` (built by `scripts/build-haneoka-engine.mjs`
-   * locally and during `scripts/build-site-release.ts` in production). In development builds,
-   * `PUBLIC_DECK_RECOMMEND_ENGINE` can point at another descriptor URL or `""` to fall back to the manifest's engine.
+   * or fetched by `scripts/fetch-haneoka-engine.mjs`; production writes it during `scripts/build-site-release.ts`).
+   * In development builds, `PUBLIC_DECK_RECOMMEND_ENGINE` can point at another descriptor URL or `""` to fall back to
+   * the manifest's engine.
    */
   deck: {
     workerUrl: "/deck/deck-worker.js",

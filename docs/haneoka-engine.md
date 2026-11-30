@@ -31,6 +31,36 @@ writes directly to `.site-release/site/haneoka-team-engine` after `astro build` 
 unchanged). Passing `--test` runs `cargo test --locked` against the patched crate before compiling the WASM module.
 These outputs must be built together; the descriptor binds their sizes and hashes.
 
+The site release build and the Docker image first try to reuse the engine the Moenotes deployment already serves:
+`bun scripts/fetch-haneoka-engine.mjs [--out <dir>] [--from <url>]` downloads `runtime.json`, `team-engine.wasm`,
+`LICENSE` and `NOTICE` without cloning upstream or needing Rust. Each request times out after 30 seconds, retries up
+to three times on network errors and 5xx/429 responses, and rejects a body above 32 MB. It accepts the download only
+when the descriptor's commit and patch SHA-256 match `HANEOKA_COMMIT` and `HANEOKA_PATCH_SHA`, the WASM's size and
+SHA-256 match `HANEOKA_WASM_BYTES`/`HANEOKA_WASM_SHA` in `src/lib/deck/haneoka/request.ts` (the descriptor's own hash
+is not trusted), and `patches/haneoka-rewards.patch` matches the adapter's `HANEOKA_PATCH_SHA`; `solver.mjs` is always
+rebuilt from this repository, never fetched. The WASM pin must be updated together with the commit and patch when
+the deployed engine is rebuilt.
+
+While the upstream repository stays private, a pin bump cannot be bootstrapped from source: the Haneoka job's degraded
+path fetches the deployed engine and fails on the new commit/patch, and the image/release fetch fails with a source
+fallback that cannot clone. Publish the new bundle from an environment that still has upstream access, point
+`MOENOTES_HANEOKA_ENGINE_BASE`/`HANEOKA_ENGINE_BASE` at it, and only then bump the pins; until then, only revisions
+whose pin matches the current deployment can be rebuilt.
+
+`--from` defaults to `MOENOTES_HANEOKA_ENGINE_BASE`, then
+`https://bdon.moe/haneoka-team-engine`. `scripts/build-site-release.ts` uses this fetch for
+`.site-release/site/haneoka-team-engine` and falls back to `scripts/build-haneoka-engine.mjs` only when it fails.
+The Docker `haneoka-build` stage does the same through the `HANEOKA_ENGINE_BASE` build argument, whose default is the
+same URL. `.github/workflows/ci.yml` fetches the engine into `.haneoka/dist` best-effort, reusing a cache keyed by the
+pin files: that job has no Rust toolchain, so when the deployment does not match the pin (a pin bump before the deploy)
+the step warns and the WASM end-to-end test skips itself (a missing bundle without Rust is reported as a skip, not a
+pass); the Haneoka Engine workflow builds and tests the source on the paths that can change the pin.
+`.github/workflows/haneoka-engine.yml` treats an unreachable upstream repository as a skip
+instead of a failure: it warns, skips the Cargo cache, source build and Clippy, fetches the deployed engine, and still
+verifies the bundle and runs the Bun test suite against it (the test reads a bundle from `.haneoka/dist` or
+`public/haneoka-team-engine` and refuses one whose `runtime.json` does not match the pins). A reachable upstream whose
+pin or patch check fails still fails the job.
+
 ## Data and model identities
 
 The source dataset remains the published `nnnotes.deck-data/1`, verified by the existing replay
