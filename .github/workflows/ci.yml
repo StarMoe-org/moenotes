@@ -37,6 +37,20 @@ jobs:
       - run: bun run lint
       - run: bun run check:search-seo
       - run: bun run check
+      - name: Restore the pinned Haneoka engine
+        id: haneoka-engine
+        uses: actions/cache@v6
+        with:
+          path: .haneoka/dist
+          # Keyed by the pin files: a commit or patch change misses the cache and fetches again.
+          key: haneoka-engine-${{ runner.os }}-${{ hashFiles('src/lib/deck/haneoka/request.ts', 'patches/haneoka-rewards.patch', 'scripts/fetch-haneoka-engine.mjs') }}
+      - name: Fetch the pinned Haneoka engine for the WASM tests
+        # Best effort: this job has no Rust toolchain, so it cannot build the engine from source. When the deployed
+        # engine does not match the pin (e.g. a pin bump before the deploy) the WASM end-to-end test skips itself; the
+        # Haneoka Engine workflow builds and tests the source on the paths that can change the pin. The test refuses a
+        # restored or leftover bundle whose runtime.json does not match the pins.
+        if: steps.haneoka-engine.outputs.cache-hit != 'true'
+        run: bun scripts/fetch-haneoka-engine.mjs --out .haneoka/dist || echo "::warning title=Haneoka engine unavailable::the WASM end-to-end test skips until the deployed engine matches the pin"
       - run: bun test tests/
       - name: Go server (format, vet, tests, self-check)
         working-directory: server

@@ -3,22 +3,22 @@ name: Haneoka Engine
 on:
   pull_request:
     paths:
-      - patches/**
+      - patches/haneoka-rewards.patch
       - scripts/build-haneoka-engine.mjs
       - scripts/check-haneoka-upstream.mjs
-      - src/lib/deck/**
+      - scripts/fetch-haneoka-engine.mjs
+      - src/lib/deck/haneoka/**
       - tests/*haneoka*
-      - tests/*deck*
       - .github/workflows/haneoka-engine.yml
   push:
     branches: [main]
     paths:
-      - patches/**
+      - patches/haneoka-rewards.patch
       - scripts/build-haneoka-engine.mjs
       - scripts/check-haneoka-upstream.mjs
-      - src/lib/deck/**
+      - scripts/fetch-haneoka-engine.mjs
+      - src/lib/deck/haneoka/**
       - tests/*haneoka*
-      - tests/*deck*
       - .github/workflows/haneoka-engine.yml
   workflow_dispatch:
 
@@ -36,6 +36,8 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
+      # A tty in any step must not turn a private repository into a credential prompt.
+      GIT_TERMINAL_PROMPT: "0"
 
     steps:
       - name: Checkout repository
@@ -58,9 +60,22 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Verify Haneoka upstream pin & patch applicability
-        run: bun scripts/check-haneoka-upstream.mjs --patch
+        id: upstream
+        run: |
+          if bun scripts/check-haneoka-upstream.mjs --patch; then
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Distinguish a real pin/patch regression from an unreachable GitHub: probe the upstream directly.
+          if timeout 30 git ls-remote https://github.com/haneoka-gakuen/ournotes-team-builder.git HEAD >/dev/null; then
+            exit 1
+          fi
+          echo "::warning title=Haneoka upstream unreachable::Cannot verify the pinned commit or reward patch against GitHub; skipping the source build and testing the deployed engine instead"
+          echo "reachable=false" >> "$GITHUB_OUTPUT"
+          exit 0
 
       - name: Cache Cargo registry and engine target artifacts
+        if: steps.upstream.outputs.reachable == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -73,9 +88,11 @@ jobs:
             haneoka-cargo-${{ runner.os }}-
 
       - name: Build Haneoka WASM engine and run Rust test suite
+        if: steps.upstream.outputs.reachable == 'true'
         run: bun scripts/build-haneoka-engine.mjs --test
 
       - name: Run Clippy on host and wasm32 targets
+        if: steps.upstream.outputs.reachable == 'true'
         run: |
           set -euo pipefail
           PATCHED_MANIFEST="$(ls .haneoka/patched-*/Cargo.toml | head -n 1)"
@@ -96,6 +113,10 @@ jobs:
           }
           run_clippy host --lib
           run_clippy wasm32 --target wasm32-unknown-unknown --lib
+
+      - name: Fetch the deployed engine (upstream unreachable)
+        if: steps.upstream.outputs.reachable != 'true'
+        run: bun scripts/fetch-haneoka-engine.mjs --out public/haneoka-team-engine
 
       - name: Verify generated runtime bundle
         run: |

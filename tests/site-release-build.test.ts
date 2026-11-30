@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   applyBuildEnvironment, assertDataVersion, command, hashFile, lookupRelease, measuredCommand, parseInput, partName,
-  releaseComplete, validateManifest, PART_BYTES, type SiteManifest,
+  prepareHaneokaEngine, releaseComplete, validateManifest, PART_BYTES, type SiteManifest,
 } from "../scripts/build-site-release";
 import { buildKey } from "../scripts/site-data";
 import { SUPPORTED_LOCALES } from "../src/config/locales";
@@ -154,6 +154,44 @@ describe("build subprocess reporting", () => {
       await expect(measuredCommand([process.execPath, "-e", "process.exit(7)"], report)).rejects.toThrow("failed (7)");
       expect(await Bun.file(report).text()).toContain("Exit status: 7");
     } finally { await rm(root, { recursive: true, force: true }); }
+  });
+});
+describe("Haneoka engine preparation", () => {
+  const outDir = join(tmpdir(), "haneoka-engine-release-test");
+  const fetchScript = join(process.cwd(), "scripts/fetch-haneoka-engine.mjs");
+  const buildScript = join(process.cwd(), "scripts/build-haneoka-engine.mjs");
+
+  test("reuses the deployed engine without touching the source build", async () => {
+    const calls: string[][] = [];
+    const warnings: string[] = [];
+    await prepareHaneokaEngine(outDir, async args => { calls.push(args); }, message => { warnings.push(message); });
+    expect(calls).toEqual([[process.execPath, fetchScript, "--out", outDir]]);
+    expect(warnings).toEqual([]);
+  });
+
+  test("falls back to the upstream source build when the fetch fails", async () => {
+    const calls: string[][] = [];
+    const warnings: string[] = [];
+    await prepareHaneokaEngine(outDir, async args => {
+      calls.push(args);
+      if (args[1] === fetchScript) throw new Error("HTTP 503");
+    }, message => { warnings.push(message); });
+    expect(calls).toEqual([
+      [process.execPath, fetchScript, "--out", outDir],
+      [process.execPath, buildScript, "--out", outDir],
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("HTTP 503");
+    expect(warnings[0]).toContain("falling back to the upstream source build");
+  });
+
+  test("propagates a source build failure instead of shipping without an engine", async () => {
+    const calls: string[][] = [];
+    await expect(prepareHaneokaEngine(outDir, async args => {
+      calls.push(args);
+      throw new Error(args[1] === fetchScript ? "fetch failed" : "cargo is unavailable");
+    }, () => {})).rejects.toThrow("cargo is unavailable");
+    expect(calls).toHaveLength(2);
   });
 });
 describe("draft Release lookup", () => {
