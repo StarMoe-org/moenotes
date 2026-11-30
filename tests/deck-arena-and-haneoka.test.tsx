@@ -24,7 +24,8 @@ import { parseDeckAnswer } from "../src/lib/deck/answer";
 import { adaptData, type DeckData } from "../src/lib/deck/haneoka/data";
 import { adaptAccount, type AccountInput } from "../src/lib/deck/haneoka/account";
 import {
-  adaptRequest, CAPABILITIES, HANEOKA_COMMIT, HANEOKA_PATCH_SHA, type RecommendationRequest,
+  adaptRequest, CAPABILITIES, HANEOKA_COMMIT, HANEOKA_PATCH_SHA, HANEOKA_WASM_BYTES, HANEOKA_WASM_SHA,
+  type RecommendationRequest,
 } from "../src/lib/deck/haneoka/request";
 import { parseMasterDate } from "../src/lib/schedule";
 
@@ -56,6 +57,24 @@ function loadReal110Slice(): { rawBytes: Uint8Array; data: DeckData; datasetId: 
   const data = JSON.parse(new TextDecoder().decode(rawBytes)) as DeckData;
   const datasetId = createHash("sha256").update(rawBytes).digest("hex");
   return { rawBytes, data, datasetId };
+}
+
+/** An already built or fetched engine bundle, if any; its pins are checked by the WASM test below. */
+function existingEngineBundle(): string | null {
+  return [join(process.cwd(), ".haneoka/dist"), join(process.cwd(), "public/haneoka-team-engine")]
+    .find((dir) => existsSync(join(dir, "team-engine.wasm")) && existsSync(join(dir, "solver.mjs"))) ?? null;
+}
+
+/** Whether `build-haneoka-engine.mjs` can produce a bundle from the cached WASM or a local Rust toolchain. */
+function canBuildEngine(): boolean {
+  const cacheKey = `${HANEOKA_COMMIT.slice(0, 12)}-${HANEOKA_PATCH_SHA.slice(0, 12)}`;
+  if (existsSync(join(process.cwd(), ".haneoka/wasm-cache", cacheKey, "team-engine.wasm"))) return true;
+  try {
+    execFileSync("cargo", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 describe("1.1.0.100 Gekiso Arena schedule and regulations", () => {
@@ -439,7 +458,7 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
     expect(adaptedAcc.members.map(m => m.cardId)).toEqual([51, 52, 53, 54, 55]);
   });
 
-  test("executes compiled WASM engine on 1.1.0.100 cumulative Snap and shared Gekiso Arena when .haneoka/dist is built", async () => {
+  test.skipIf(!existingEngineBundle() && !canBuildEngine())("executes compiled WASM engine on 1.1.0.100 cumulative Snap and shared Gekiso Arena when a built or fetched engine bundle is available", async () => {
     const { rawBytes, data, datasetId } = loadReal110Slice();
     const e2eAccount: AccountInput = {
       format: "ournotes.account/1",
@@ -475,7 +494,7 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
     expect(e2eFreeAcc.errors).toEqual([]);
     expect(adaptRequest(data, freeReq).charts).toHaveLength(1);
 
-    const distDir = join(process.cwd(), ".haneoka/dist");
+    const distDir = existingEngineBundle() ?? join(process.cwd(), ".haneoka/dist");
     const wasmPath = join(distDir, "team-engine.wasm");
     const gluePath = join(distDir, "solver.mjs");
     if (!existsSync(wasmPath) || !existsSync(gluePath)) {
@@ -490,7 +509,7 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
           hasCargo = false;
         }
       }
-      if (!hasCachedWasm && !hasCargo) return;
+      if (!hasCachedWasm && !hasCargo) throw new Error("No Haneoka engine bundle is available and none can be built");
       const buildArgs = [
         join(process.cwd(), "scripts/build-haneoka-engine.mjs"),
         ...(process.env.MOENOTES_TEST_HANEOKA_RUST === "1" ? ["--test"] : []),
@@ -509,6 +528,18 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
       }
     }
 
+    // A gitignored bundle can survive a checkout: refuse one that does not match the pins before executing it.
+    const runtime = JSON.parse(readFileSync(join(distDir, "runtime.json"), "utf8")) as {
+      model?: { commit?: string; patchSha256?: string };
+      wasm?: { bytes?: number; sha256?: string };
+    };
+    expect(runtime.model?.commit).toBe(HANEOKA_COMMIT);
+    expect(runtime.model?.patchSha256).toBe(HANEOKA_PATCH_SHA);
+    expect(runtime.wasm?.bytes).toBe(HANEOKA_WASM_BYTES);
+    expect(runtime.wasm?.sha256).toBe(HANEOKA_WASM_SHA);
+    const wasmBytes = readFileSync(wasmPath);
+    expect(wasmBytes.length).toBe(HANEOKA_WASM_BYTES);
+    expect(createHash("sha256").update(wasmBytes).digest("hex")).toBe(HANEOKA_WASM_SHA);
     const mod = await import(pathToFileURL(gluePath).href) as {
       default: (input: { module_or_path: Uint8Array }) => Promise<void>;
       DeckSolver: new (bytes: Uint8Array, options: { datasetId: string }) => {
@@ -518,7 +549,7 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
         free: () => void;
       };
     };
-    await mod.default({ module_or_path: new Uint8Array(readFileSync(wasmPath)) });
+    await mod.default({ module_or_path: new Uint8Array(wasmBytes) });
 
     const solver = new mod.DeckSolver(rawBytes, { datasetId });
     try {

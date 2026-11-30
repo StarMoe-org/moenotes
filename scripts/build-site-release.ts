@@ -182,6 +182,24 @@ export async function command(args: string[], capture = false): Promise<string> 
   });
 }
 
+/**
+ * Prepare the pinned Haneoka bundle in `outDir`: reuse the engine the deployed site serves, verified against
+ * HANEOKA_COMMIT / HANEOKA_PATCH_SHA / HANEOKA_WASM_* by the fetch script, and fall back to the upstream source build
+ * (needs the repository and a Rust toolchain) only when fetching fails.
+ */
+export async function prepareHaneokaEngine(
+  outDir: string,
+  run: (args: string[]) => Promise<unknown> = command,
+  warn: (message: string) => void = console.warn,
+): Promise<void> {
+  try {
+    await run([process.execPath, join(process.cwd(), "scripts/fetch-haneoka-engine.mjs"), "--out", outDir]);
+  } catch (error) {
+    warn(`[site-release] Could not fetch the deployed Haneoka engine (${error instanceof Error ? error.message : String(error)}); falling back to the upstream source build`);
+    await run([process.execPath, join(process.cwd(), "scripts/build-haneoka-engine.mjs"), "--out", outDir]);
+  }
+}
+
 export async function measuredCommand(args: string[], reportPath: string): Promise<void> {
   try {
     // time's diagnostics must not share Bun's subprocess stderr pipe. A regular file also preserves
@@ -221,7 +239,10 @@ async function build(input: BuildInput): Promise<void> {
   await measuredCommand([process.execPath, "--bun", cli, "build", "--root", process.cwd(), "--outDir", site], join(OUTPUT, "build-metrics.txt"));
   await access(join(site, "index.html"));
   const haneokaOut = join(site, "haneoka-team-engine");
-  await command([process.execPath, join(process.cwd(), "scripts/build-haneoka-engine.mjs"), "--out", haneokaOut]);
+  // Prefer the engine already deployed at the default source: it is verified against HANEOKA_COMMIT,
+  // HANEOKA_PATCH_SHA and the pinned WASM digest, so the release runner needs neither the upstream repository
+  // nor a Rust toolchain.
+  await prepareHaneokaEngine(haneokaOut);
   await access(join(haneokaOut, "runtime.json"));
   await access(join(haneokaOut, "team-engine.wasm"));
   await access(join(haneokaOut, "solver.mjs"));
