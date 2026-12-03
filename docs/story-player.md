@@ -109,11 +109,20 @@ seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip
 `patches/ournotes-player@0.1.8.patch` at the same time (below).
 
 0.1.8 is patched locally (`patches/ournotes-player@0.1.8.patch`, applied by `bun install` through
-`patchedDependencies`): `AdvStageData.resolveShared` reads `components` of a volume profile that may be null — a slot
-left unassigned in Unity, which the newest stages export (`adv_bkg_stage_000383` carries `[null]`, the event 11
-episodes) — and the story refuses to play instead of disabling that stage's volume. Keep the patch while the
-`ournotes-player` version predates the fix; 0.2.0 resolves objects by id and returns null for such a slot, so the patch
-goes away with the data format migration.
+`patchedDependencies`):
+
+- `AdvStageData.resolveShared` reads `components` of a volume profile that may be null — a slot left unassigned in
+  Unity, which the newest stages export (`adv_bkg_stage_000383` carries `[null]`, the event 11 episodes) — and the
+  story refuses to play instead of disabling that stage's volume.
+- `Image.Type.Filled` images (`m_Type` 3) draw (`UIImage.filled`, uGUI's `GenerateFilledSprite` / `RadialCut`), and
+  the image records carry `m_FillAmount` / `m_FillMethod` / `m_FillOrigin` / `m_FillClockwise`. The chat battery's
+  `Battery/Fill` of the newest event episodes has a sprite; without the patch the phone stops the story with
+  `image type 3 not implemented`. `tests/story-player-filled-image.test.ts` covers the geometry.
+
+Keep the patch while the `ournotes-player` version predates these fixes; 0.2.0 resolves objects by id and returns null
+for such a slot, so the volume-profile hunk there goes away with the data format migration (0.2.0 still needs filled
+images). After editing the patch or the package, a running `next dev` can keep the player it compiled before the
+reinstall; restart it once with `bun run dev:fresh` (clears `.next`) to load the new code.
 
 The player gives every uGUI draw of the story (screen canvases, story UI, chat) the values the engine sets outside the
 canvas: `_RendererColor`, `unity_SpriteColor`, `unity_SpriteProps` and `_GlobalMipBias` (`UIDraw.spriteGlobals`). A URP
