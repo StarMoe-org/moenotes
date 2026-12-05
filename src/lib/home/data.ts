@@ -81,6 +81,8 @@ export interface HomeBirthday {
   name: string;
   color: string;
   bandName: string;
+  /** Non-playable characters may have no face export; the UI falls back to their initial. */
+  isNonPlayable?: boolean | undefined;
   month: number;
   day: number;
   cards: HomeBirthdayCard[];
@@ -282,6 +284,7 @@ export function homeBirthdays(
       name: character.name,
       color: character.mainColor,
       bandName: character.bandName,
+      isNonPlayable: character.isNonPlayable,
       month: character.birthdayMonth,
       day: character.birthdayDay,
       cards: birthdayCards

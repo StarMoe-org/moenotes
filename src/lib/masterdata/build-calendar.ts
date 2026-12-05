@@ -33,6 +33,7 @@ export function getBuildCalendarBirthdays(locale: AppLocale): Promise<CalendarBi
         month: character.birthdayMonth,
         day: character.birthdayDay,
         color: character.mainColor,
+        isNonPlayable: character.isNonPlayable,
       }));
   });
 }

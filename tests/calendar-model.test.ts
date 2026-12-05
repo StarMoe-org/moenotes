@@ -269,4 +269,13 @@ describe("calendar entries", () => {
     expect(filterCalendarItems(items, { kinds: ["gacha", "birthday"], characterIds: [] }).map((item) => item.id)).toEqual(["gacha:7", "birthday:22:2026"]);
     expect(filterCalendarItems(items, { kinds: [], characterIds: [22] }).map((item) => item.kind).sort()).toEqual(["birthday", "event", "gacha"]);
   });
+
+  test("keeps the non-playable flag on birthday items", async () => {
+    const { calendarItems } = await import("../src/lib/calendar/data");
+    const items = calendarItems([], [
+      { characterId: 1001, name: "Kanata", bandId: 4, month: 12, day: 15, color: "#FFFFFF", isNonPlayable: true },
+    ], "2026-12-01", "2026-12-31", "Asia/Tokyo");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "birthday", isNonPlayable: true });
+  });
 });

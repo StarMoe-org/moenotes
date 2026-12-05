@@ -125,7 +125,7 @@ describe("gacha normalization", () => {
     expect(optionLabel("\"Pull 10 Times\"")).toBe("Pull 10 Times");
     expect(optionLabel("")).toBe("");
   });
-  });
+});
 
 describe("rewards", () => {
   const resolve: RewardResolver = ({ resourceType, resourceId, resourceCount }) => ({
@@ -349,6 +349,20 @@ describe("home events and birthdays", () => {
   test("carries the character's birthday story when the story list has one", () => {
     const withStory = homeBirthdays(characters, [bdCard], gachaList, [], new Map([[22, 33010]]));
     expect(withStory.map((entry) => [entry.characterId, entry.birthdayStoryAdvId])).toEqual([[22, 33010], [1, undefined]]);
+  });
+
+  test("keeps the non-playable flag so a birthday can skip its missing face export", () => {
+    // Reuse the fixture's required CharacterViewModel fields; the identity and birthday are the fields under test.
+    const npc = {
+      ...characters[0]!,
+      id: 1001,
+      name: "Kanata",
+      birthdayMonth: 12,
+      birthdayDay: 15,
+      isNonPlayable: true,
+    };
+    const [birthday] = homeBirthdays([npc], [], [], []);
+    expect(birthday).toMatchObject({ characterId: 1001, name: "Kanata", month: 12, day: 15, isNonPlayable: true });
   });
 
   test("links the card and gacha released within 45 days of the birthday", () => {

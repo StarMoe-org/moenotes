@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import BaseFilters, { CharacterFilter, FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
+import CharacterFace from "@/components/shared/CharacterFace";
 import CollectionViewSwitch, { useCollectionView } from "@/components/shared/CollectionViewSwitch";
 import ServerScope from "@/components/shared/ServerScope";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
 import {
   CALENDAR_KINDS,
   CALENDAR_KIND_COLORS,
@@ -42,7 +42,7 @@ import { browserTimeZone, formatScheduleRange, MASTER_TIME_ZONE, utcOffsetLabel 
 import { useDisplayTimeZone } from "@/lib/schedule/use-display-time-zone";
 import { useNow } from "@/lib/schedule/use-now";
 import { valueForServer, type ServerFacetedValue } from "@/lib/servers/facets";
-import { useAssetUrl, useContentServer } from "@/lib/servers/use-content-server";
+import { useContentServer } from "@/lib/servers/use-content-server";
 import { isSpoiler, useSpoiler } from "@/lib/settings/spoiler";
 
 interface Props {
@@ -355,14 +355,19 @@ function WeekRow({ locale, week, month, items, today, selectedDay, onSelectDay }
 }
 
 function ItemRow({ locale, item, timeZone }: { locale: AppLocale; item: CalendarItem; timeZone: string | null }) {
-  const assetUrl = useAssetUrl();
   const href = itemHref(item, locale);
   const title = itemTitle(item, locale);
   const range = item.kind === "birthday" ? t(locale, "calendar.allDay") : item.openEnded ? `${formatScheduleRange(item.startAt, "", locale, timeZone)} · ${t(locale, "calendar.openEnded")}` : formatScheduleRange(item.startAt, item.endAt, locale, timeZone);
   const body = (
     <>
       {item.kind === "birthday" ? (
-        <img src={assetUrl(getCharacterFaceIconUrl(item.characterIds[0] ?? 0))} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-full border-2 bg-surface-container-highest object-cover" style={{ borderColor: item.color }} />
+        <CharacterFace
+          characterId={item.characterIds[0] ?? 0}
+          name={item.title}
+          noFaceIcon={item.isNonPlayable}
+          className="h-9 w-9 shrink-0 rounded-full border-2"
+          style={{ borderColor: item.color }}
+        />
       ) : (
         <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: item.color }} aria-hidden="true" />
       )}
