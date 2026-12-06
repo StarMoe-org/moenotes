@@ -6,6 +6,7 @@ import type { GameServer } from "@/config/servers";
 import ServerScope from "@/components/shared/ServerScope";
 import EventBanner from "@/components/events/EventBanner";
 import BannerImage from "@/components/shared/BannerImage";
+import CharacterFace from "@/components/shared/CharacterFace";
 import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import SectionHeading, { SectionLink } from "@/components/shared/SectionHeading";
 import { t } from "@/i18n";
@@ -123,7 +124,13 @@ function BirthdayRow({ locale, entry, now }: { locale: AppLocale; entry: Upcomin
   return (
     <li className="mn-list-card mn-list-card-row flex min-w-0 flex-col gap-3 border border-outline-variant bg-surface-container-low p-3" style={{ borderLeft: `4px solid ${birthday.color || "var(--md-sys-color-primary)"}` }}>
       <a href={characterHref} className="group flex min-w-0 items-center gap-3">
-        <img src={assetUrl(getCharacterFaceIconUrl(birthday.characterId))} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-full border-2 bg-surface-container-highest object-cover" style={{ borderColor: birthday.color || "var(--md-sys-color-outline-variant)" }} />
+        <CharacterFace
+          characterId={birthday.characterId}
+          name={birthday.name}
+          noFaceIcon={birthday.isNonPlayable}
+          className="h-12 w-12 shrink-0 rounded-full border-2"
+          style={{ borderColor: birthday.color || "var(--md-sys-color-outline-variant)" }}
+        />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-label-large text-on-surface group-hover:text-primary">{birthday.name}</span>
           <span className="block truncate text-body-small text-on-surface-variant">{dateLabel} · {birthday.bandName}</span>

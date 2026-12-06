@@ -57,6 +57,8 @@ export interface CalendarBirthday {
   day: number;
   /** The character's main color (MasterCharacter.mainColorCode). */
   color: string;
+  /** Non-playable characters may have no face export; the UI falls back to their initial. */
+  isNonPlayable?: boolean | undefined;
 }
 
 export interface CalendarSources {
@@ -134,6 +136,8 @@ export interface CalendarItem extends DaySpan {
   link?: EntityLink | undefined;
   image?: string | undefined;
   characterIds: number[];
+  /** Birthday of a non-playable character: no face export is expected. */
+  isNonPlayable?: boolean | undefined;
   /** MasterData timestamps (empty for birthdays, which are whole days). */
   startAt: string;
   endAt: string;
@@ -172,6 +176,7 @@ export function calendarItems(entries: readonly CalendarEntry[], birthdays: read
         kind: "birthday",
         title: birthday.name,
         color: birthday.color || CALENDAR_KIND_COLORS.birthday,
+        isNonPlayable: birthday.isNonPlayable,
         link: { routeId: "characters", detailId: birthday.characterId },
         characterIds: [birthday.characterId],
         start: date,
