@@ -17,7 +17,6 @@ export const jaJP = {
       description: "Moenotes API で公開プロフィール、ランキング、ガチャ情報、許可された gzip セーブを取得します。",
     }, developer: "開発者アプリ", developerHint: "アプリを作成するとすぐに認証情報が発行されます。Secret はサーバーのみで保管してください。", grants: "第三者アーカイブへのアクセス", grantsHint: "選択したアーカイブだけを共有します。", name: "アプリ名", website: "HTTPS ウェブサイト", description: "説明", create: "アプリを作成", emptyApps: "アプリはまだありません。", clientId: "Client ID", invite: "招待リンクをコピー", copy: "コピー", copied: "コピーしました", lookup: "アプリを検索", choose: "アップロード済みアーカイブを選択", emptyArchives: "利用できるアーカイブはありません。", authorize: "選択したアーカイブを許可", emptyGrants: "許可はまだありません。", revoke: "取り消す", confirmRevoke: "このアクセスを取り消しますか？", cancel: "キャンセル", refresh: "更新", generate: "シークレットを生成", rotate: "シークレットをローテーション", revokeSecret: "シークレットを取り消す", keyLimit: "有効なキーが2つあります。新しいキーを配置してから、古いキーを手動で取り消してください。", confirmRotate: "新しいキーを生成しますか？古いキーは手動で取り消すまで有効です。", secret: "クライアントシークレット", secretHint: "一度だけ表示されます。サーバーに安全に保存し、ブラウザコードには置かないでください。", dismiss: "シークレットを隠す", secretActive: "有効", secretMissing: "有効なシークレットなし", ready: "利用可能", disabled: "無効", error: "リクエストに失敗しました。", success: "保存しました", unavailable: "現在利用できません。", consent: "選択したアーカイブの全内容を読み取れます。信頼できるアプリだけを許可してください。" },
   deckWorkspace: {
-    haneoka: { export: "Haneoka 用に書き出す", link: "Haneoka 編成ツール" },
     theoretical: {
       toggle: "全図鑑最大育成モード",
       shortBadge: "理論最大",

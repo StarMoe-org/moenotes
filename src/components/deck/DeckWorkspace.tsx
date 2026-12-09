@@ -46,7 +46,6 @@ import MusicSelectDialog from "@/components/music/MusicSelectDialog";
 import { type MusicDifficulty, MUSIC_DIFFICULTIES } from "@/lib/music/difficulty";
 import DeckComposer from "./DeckComposer";
 import DeckEngineNotice from "./DeckEngineNotice";
-import HaneokaExport from "./HaneokaExport";
 import DeckGoalConditions from "./DeckGoalConditions";
 import DeckRewardMix from "./DeckRewardMix";
 import DeckObjective from "./DeckObjective";
@@ -922,7 +921,6 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               setExcluded([...reconciled.excluded]);
             }}
           />
-          <HaneokaExport locale={locale} box={box} disabled={busy || !box?.cards.length || linked && linkedSave.state.status !== "ready"} />
         </>}
         conditions={<>
           {serverEvents.length > 0 && (

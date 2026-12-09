@@ -137,14 +137,6 @@
   line-height: var(--md-sys-typescale-body-small-line-height);
 }
 .dc-pool-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; }
-.dc-haneoka-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-}
 
 /* ── Goal chips ── */
 .dc-goal-group { display: grid; gap: 6px; min-width: 0; }

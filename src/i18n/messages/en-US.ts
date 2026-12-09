@@ -28,7 +28,6 @@ export const enUS = {
     consent: "This application can read the full content of the selected archives. Only authorize applications you trust.",
   },
   deckWorkspace: {
-    haneoka: { export: "Export for Haneoka", link: "Haneoka team builder" },
     theoretical: {
       toggle: "Full-catalog max practice",
       shortBadge: "Theoretical max",
