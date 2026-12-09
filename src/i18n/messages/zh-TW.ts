@@ -19,7 +19,6 @@ export const zhTW = {
     developer: "開發者應用程式", developerHint: "建立應用程式即取得憑證，可立即使用。金鑰請只保存在伺服器端。", grants: "第三方存檔授權", grantsHint: "僅分享你選擇的存檔；撤銷後將停止後續請求。", name: "應用程式名稱", website: "HTTPS 網站", description: "說明", create: "建立應用程式", emptyApps: "尚無應用程式。", clientId: "Client ID", invite: "複製邀請連結", copy: "複製", copied: "已複製", lookup: "查詢應用程式", choose: "選擇已上傳存檔", emptyArchives: "沒有可用的已上傳存檔。", authorize: "授權所選存檔", emptyGrants: "尚無授權。", revoke: "撤銷", confirmRevoke: "撤銷此授權？", cancel: "取消", refresh: "重新整理", generate: "產生金鑰", rotate: "輪替金鑰", revokeSecret: "撤銷金鑰", keyLimit: "已有兩個有效金鑰。請完成新金鑰部署後，手動撤銷舊金鑰。", confirmRotate: "產生新金鑰？舊金鑰會保留，請完成部署後手動撤銷。", secret: "用戶端金鑰", secretHint: "僅顯示一次。請安全保存於伺服器，切勿放入瀏覽器程式碼。", dismiss: "隱藏金鑰", secretActive: "金鑰有效", secretMissing: "沒有有效金鑰", ready: "可立即使用", disabled: "已停用", error: "請求失敗，請檢查輸入後重試。", success: "已儲存", unavailable: "開放平台暫時無法使用。", consent: "此應用程式可讀取所選存檔的完整內容，請只授權你信任的應用程式。",
   },
   deckWorkspace: {
-    haneoka: { export: "匯出至 Haneoka", link: "Haneoka 組卡" },
     theoretical: {
       toggle: "全圖鑑滿練理論模式",
       shortBadge: "理論滿練",
