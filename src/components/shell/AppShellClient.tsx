@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore, type ReactNode } from "react";
 import ScrollToTop from "@/components/shared/ScrollToTop";
+import AnnouncementDialog from "@/components/shell/AnnouncementDialog";
 import AudioDock from "@/components/shell/AudioDock";
 import CommandPalette from "@/components/shell/CommandPalette";
 import Footer from "@/components/shell/Footer";
@@ -15,6 +16,7 @@ import Sidebar from "@/components/shell/Sidebar";
 import TopAppBar from "@/components/shell/TopAppBar";
 import FilterDrawerHost from "@/components/shell/filter-drawer/FilterDrawerHost";
 import type { AppLocale } from "@/config/locales";
+import type { HaneokaPopup } from "@/i18n/announcements/haneoka-statement";
 import { getLocaleFromPathname, localizePath, stripLocaleFromPathname } from "@/i18n/routing";
 import type { ThemeBandColor } from "@/lib/masterdata/build-settings";
 import { getActiveBreadcrumb, subscribeActiveBreadcrumb } from "@/lib/route/breadcrumb-store";
@@ -28,6 +30,8 @@ interface AppShellClientProps {
   sidebarScrollSlot: ReactNode;
   themeBandsByLocale: Partial<Record<AppLocale, readonly ThemeBandColor[]>>;
   defaultThemeBands: readonly ThemeBandColor[];
+  announcementPopup: HaneokaPopup;
+  announcementLang: string;
   children: ReactNode;
 }
 
@@ -40,6 +44,8 @@ export default function AppShellClient({
   sidebarScrollSlot,
   themeBandsByLocale,
   defaultThemeBands,
+  announcementPopup,
+  announcementLang,
   children,
 }: AppShellClientProps) {
   const liveRawPathname = usePathname();
@@ -66,6 +72,7 @@ export default function AppShellClient({
   return (
     <>
       <ShellBootClient locale={locale} />
+      <AnnouncementDialog locale={locale} popup={announcementPopup} lang={announcementLang} />
       <PageUpdateNotice locale={locale} />
       <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} />
       <Sidebar locale={locale} pathname={pathname} activePath={activePath} />

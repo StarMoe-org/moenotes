@@ -55,12 +55,10 @@ export const siteConfig: SiteConfig = {
   sisterSites: [
     { label: "pjsk.moe (MoeSekai)", url: "https://pjsk.moe" },
   ],
-  friendlySites: [
-    { label: "羽丘（haneoka.org）", url: haneokaUrl },
-  ],
+  friendlySites: [],
   community: {
     discord: { name: "StarMoe", url: "https://discord.gg/6JQMVQ2Mku" },
-    qq: { name: "Moenotes", number: "754989697", url: "https://qm.qq.com/q/tIoZSO7vl6" },
+    qq: { name: "Moenotes", number: "1139623525", url: "https://qm.qq.com/q/OkB6tqOUa6" },
   },
   contact: {
     email: "mail@exmeaning.com",
