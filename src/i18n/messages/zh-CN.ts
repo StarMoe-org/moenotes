@@ -540,6 +540,11 @@ export const zhCN = {
     "goDeck": "前往组卡",
     "beta": "Beta",
     "sources": {"label": "源码", "haneoka": "羽丘组卡引擎", "model": "计算模型", "search": "搜索算法"},
+    "engineNotice": {
+      title: "组卡引擎开源状态",
+      body: "原组卡库 Haneoka 已决定永久闭源。我们的开源组卡库因维护者精力有限，已有若干版本未正常维护；若有愿意接手维护的，欢迎直接提 PR。",
+      action: "前往开源组卡库",
+    },
     "deckGuide": {"title": "组卡说明", "description": "组卡页优化的目标、“已证明最优”的定义，以及搜索怎样完成证明。", "link": "组卡说明", "proofLink": "查看“已证明最优”与“未证明”的定义"},
     "storageErrors": {
       "unavailable": "浏览器存储不可用。可重试，或选择只用这一次。",

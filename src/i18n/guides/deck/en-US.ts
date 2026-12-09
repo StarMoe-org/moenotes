@@ -5,7 +5,7 @@ export const enUS: ChartDataGuide = {
   "lead": "The deck page finds the 5 teams in your collection with the highest goal value. This guide explains what it optimizes, what “proven optimal” means exactly, and how the search proves it without trying every team.",
   "reminder": {
     "title": "Disclaimer",
-    "text": "The scoring model comes from analyzing the game client. We reproduce it as closely as we can but do not guarantee it matches the game exactly. Where it differs from the game or other sources, trust those. “Proven optimal” is an algorithmic proof relative to this model and to the collection, progress and conditions you entered, not a guarantee about results in the game. The solver engine sources are public in haneoka-gakuen/ournotes-team-builder and empty-sekai/ournotes-deck."
+    "text": "The scoring model comes from analyzing the game client. We reproduce it as closely as we can but do not guarantee it matches the game exactly. Where it differs from the game or other sources, trust those. “Proven optimal” is an algorithmic proof relative to this model and to the collection, progress and conditions you entered, not a guarantee about results in the game. The Haneoka deck library has closed its source permanently; our open-source deck library is public in empty-sekai/ournotes-deck."
   },
   "contentsLabel": "Contents",
   "sections": [
@@ -85,7 +85,7 @@ export const enUS: ChartDataGuide = {
       "id": "sources",
       "title": "Source code",
       "body": [
-        "The Deck Builder runs on the Haneoka branch-and-bound WASM engine (public in haneoka-gakuen/ournotes-team-builder on GitHub, paired with MoeNotes' exact event-reward patch), with earlier reference components also public in empty-sekai/ournotes-deck."
+        "The Deck Builder runs on the Haneoka branch-and-bound WASM engine (paired with MoeNotes' exact event-reward patch). The Haneoka deck library has decided to close its source permanently. Our open-source deck library is public in empty-sekai/ournotes-deck; its maintainer has not kept it up to date for several versions, and anyone willing to take over is welcome to open a pull request."
       ]
     }
   ]
