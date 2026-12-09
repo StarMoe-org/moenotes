@@ -329,7 +329,8 @@ describe("5-locale ChartData and Deck guide sync parity", () => {
       const deckIds = deckGuide.sections.map((section) => section.id);
       expect(deckIds).toEqual(["goal", "domain", "proven", "unproven", "search", "result", "sources"]);
       const deckText = JSON.stringify(deckGuide);
-      expect(deckText).toContain("haneoka-gakuen/ournotes-team-builder");
+      expect(deckText).toContain("Haneoka");
+      expect(deckText).toContain("empty-sekai/ournotes-deck");
       expect(deckText).toContain("17 ms");
 
       const chartGuide = getChartDataGuide(locale);
