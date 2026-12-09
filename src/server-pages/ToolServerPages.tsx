@@ -3,6 +3,7 @@ import "@/styles/guess-music.css";
 import ChartDataTool from "@/components/chart-data/ChartDataTool";
 import GuideView from "@/components/chart-data/GuideView";
 import DeckWorkspace from "@/components/deck/DeckWorkspace";
+import DeckEngineNotice from "@/components/deck/DeckEngineNotice";
 import DesignSystemPage from "@/components/design-system/DesignSystemPage";
 import EventTracker, { type TrackerSong } from "@/components/events/EventTracker";
 import GuessMusicTool from "@/components/guess-music/GuessMusicTool";
@@ -103,6 +104,7 @@ export function DeckGuideServerPage({ locale }: { locale: AppLocale }) {
     >
       <div className="mn-cd">
         <div className="mn-cd-main">
+          <DeckEngineNotice locale={locale} />
           <GuideView guide={guide} />
         </div>
       </div>

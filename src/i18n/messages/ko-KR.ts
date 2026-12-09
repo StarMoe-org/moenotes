@@ -538,6 +538,11 @@ export const koKR = {
     "goDeck": "덱 편성으로",
     "beta": "Beta",
     "sources": {"label": "소스 코드", "haneoka": "하네오카 편성 엔진", "model": "계산 모델", "search": "탐색 알고리즘"},
+    "engineNotice": {
+      title: "덱 엔진 소스 공개 현황",
+      body: "원본 덱 라이브러리 Haneoka가 영구 비공개를 결정했습니다. 저희 오픈소스 덱 라이브러리는 관리자의 여력 부족으로 여러 버전 동안 정상적으로 유지보수되지 않았습니다. 이어서 관리해 주실 분은 PR을 환영합니다.",
+      action: "오픈소스 덱 라이브러리 보기",
+    },
     "deckGuide": {"title": "덱 가이드", "description": "덱 페이지가 최적화하는 목표, ‘최적 증명됨’의 정의, 탐색이 증명하는 방법.", "link": "덱 가이드", "proofLink": "‘최적 증명됨’과 ‘미증명’의 정의 보기"},
     "storageErrors": {
       "unavailable": "브라우저 저장소를 사용할 수 없습니다. 다시 시도하거나 이번 방문만 사용하세요.",

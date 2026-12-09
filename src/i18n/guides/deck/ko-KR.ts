@@ -5,7 +5,7 @@ export const koKR: ChartDataGuide = {
   "lead": "덱 페이지는 보유 카드에서 목표값이 가장 높은 덱 5개를 찾습니다. 여기서는 무엇을 최적화하는지, ‘최적 증명됨’이 정확히 무엇을 뜻하는지, 그리고 모든 덱을 시험하지 않고도 어떻게 증명하는지 설명합니다.",
   "reminder": {
     "title": "면책 조항",
-    "text": "계산 모델은 게임 클라이언트 분석을 바탕으로 합니다. 최대한 재현하지만 게임과 완전히 일치한다고 보장하지는 않습니다. 게임이나 다른 자료와 다르면 그쪽을 따르세요. ‘최적 증명됨’은 이 모델과 입력한 카드, 육성, 조건에 대한 알고리즘 증명이며 게임 내 결과를 보장하지 않습니다. 편성 엔진 소스 코드는 haneoka-gakuen/ournotes-team-builder 및 empty-sekai/ournotes-deck에 공개되어 있습니다."
+    "text": "계산 모델은 게임 클라이언트 분석을 바탕으로 합니다. 최대한 재현하지만 게임과 완전히 일치한다고 보장하지는 않습니다. 게임이나 다른 자료와 다르면 그쪽을 따르세요. ‘최적 증명됨’은 이 모델과 입력한 카드, 육성, 조건에 대한 알고리즘 증명이며 게임 내 결과를 보장하지 않습니다. Haneoka 덱 라이브러리는 영구 비공개로 전환되었습니다. 우리의 오픈소스 덱 라이브러리는 empty-sekai/ournotes-deck에 공개되어 있습니다."
   },
   "contentsLabel": "목차",
   "sections": [
@@ -85,7 +85,7 @@ export const koKR: ChartDataGuide = {
       "id": "sources",
       "title": "소스 코드",
       "body": [
-        "현재 덱 빌더는 Haneoka 분기 한정 WASM 엔진(GitHub 저장소 haneoka-gakuen/ournotes-team-builder, 이벤트 보상 정밀 정산 패치 적용)으로 동작하며, 초기 참조 구현 또한 empty-sekai/ournotes-deck에 공개되어 있습니다."
+        "현재 덱 빌더는 Haneoka 분기 한정 WASM 엔진(이벤트 보상 정밀 정산 패치 적용)으로 동작합니다. Haneoka 덱 라이브러리는 영구 비공개가 결정되어 소스 코드를 더 이상 공개하지 않습니다. 우리의 오픈소스 덱 라이브러리는 empty-sekai/ournotes-deck에 공개되어 있지만, 관리자의 여력 부족으로 여러 버전 동안 정상적으로 유지보수되지 않았습니다. 이어서 관리해 주실 분은 PR을 환영합니다."
       ]
     }
   ]

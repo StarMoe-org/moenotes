@@ -539,6 +539,11 @@ export const zhTW = {
     "goDeck": "前往組卡",
     "beta": "Beta",
     "sources": {"label": "原始碼", "haneoka": "羽丘組卡引擎", "model": "計算模型", "search": "搜尋演算法"},
+    "engineNotice": {
+      title: "組卡引擎開源狀態",
+      body: "原組卡庫 Haneoka 已決定永久閉源。我們的開源組卡庫因維護者精力有限，已有多個版本未正常維護；若有願意接手維護的，歡迎直接提 PR。",
+      action: "前往開源組卡庫",
+    },
     "deckGuide": {"title": "組卡說明", "description": "組卡頁最佳化的目標、「已證明最優」的定義，以及搜尋怎樣完成證明。", "link": "組卡說明", "proofLink": "查看「已證明最優」與「未證明」的定義"},
     "storageErrors": {
       "unavailable": "瀏覽器儲存不可用。可重試，或選擇只用這一次。",

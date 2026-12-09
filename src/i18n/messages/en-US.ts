@@ -548,6 +548,11 @@ export const enUS = {
     "goDeck": "Open deck builder",
     "beta": "Beta",
     "sources": {"label": "Source", "haneoka": "Haneoka engine", "model": "Scoring model", "search": "Search algorithm"},
+    "engineNotice": {
+      title: "Deck engine source status",
+      body: "The original deck library, Haneoka, has decided to close its source permanently. Our open-source deck library has not been kept up to date for several versions because its maintainer lacks the time. If you are willing to take over, pull requests are welcome.",
+      action: "View the open-source deck library",
+    },
     "deckGuide": {"title": "Deck guide", "description": "What the deck page optimizes, what “proven optimal” means and how the search proves it.", "link": "Deck guide", "proofLink": "Definitions of “proven optimal” and “not proven”"},
     "storageErrors": {
       "unavailable": "Browser storage is unavailable. Try again, or choose this visit only.",

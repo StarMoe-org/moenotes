@@ -45,6 +45,7 @@ import PlayerStateManager from "@/components/box/PlayerStateManager";
 import MusicSelectDialog from "@/components/music/MusicSelectDialog";
 import { type MusicDifficulty, MUSIC_DIFFICULTIES } from "@/lib/music/difficulty";
 import DeckComposer from "./DeckComposer";
+import DeckEngineNotice from "./DeckEngineNotice";
 import HaneokaExport from "./HaneokaExport";
 import DeckGoalConditions from "./DeckGoalConditions";
 import DeckRewardMix from "./DeckRewardMix";
@@ -99,9 +100,8 @@ function finishAttempt(attempt: AutoAttempt, done: boolean): void {
   attempt.running = false;
   if (done) attempt.tries = 2;
 }
-/** Public sources of the deck engine: Haneoka team builder and the scoring/search references. */
+/** Public sources of the deck model and search; the Haneoka engine repository is closed, see the engine notice. */
 const DECK_SOURCES = [
-  { key: "haneoka", url: "https://github.com/haneoka-gakuen/ournotes-team-builder" },
   { key: "model", url: "https://github.com/empty-sekai/ournotes-deck/tree/main/crates/ournotes-sim" },
   { key: "search", url: "https://github.com/empty-sekai/ournotes-deck/tree/main/crates/ournotes-search" },
 ] as const;
@@ -840,6 +840,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       </div>
     </header>
     <StarMoeBoxTokenNotice locale={locale} />
+    {page === "deck" && <DeckEngineNotice locale={locale} />}
     {storage.error && (
       <div role="alert" className="dw-md3-alert">
         <Icon name="info" className="h-5 w-5 shrink-0" />
