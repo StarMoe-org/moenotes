@@ -19,7 +19,7 @@ Built on a **Next.js 16 + Go Semi-SSR** architecture, it combines near-instant M
 - **Multi-language & Multi-server Fallback**: Localized UI in 13 languages with automatic fallback across TW, JP, EN, and KR MasterData.
 - **Material Design 3**: MUI components powered by M3 dynamic color tokens seeded from band colors across light and dark themes (see `VISUAL_DESIGN.md`).
 
-The deck builder embeds the Haneoka Rust WASM recommendation engine (see [docs/haneoka-engine.md](docs/haneoka-engine.md)) and also offers **Export for Haneoka** alongside a [Haneoka team builder](https://haneoka.org/en/team-builder/) link. Linked saves export the loaded inventory while preserving unknown, conflicting, and review states without exposing save links or observation history. **Export backup** continues to back up the MoeNotes box.
+The deck builder embeds the Haneoka Rust WASM recommendation engine (see [docs/haneoka-engine.md](docs/haneoka-engine.md)) and also offers **Export for Haneoka** alongside a [Haneoka team builder](https://haneoka.org/en/team-builder/) link. Linked saves export the loaded inventory while preserving unknown, conflicting, and review states without exposing save links or observation history.
 
 ## Tech Stack
 
