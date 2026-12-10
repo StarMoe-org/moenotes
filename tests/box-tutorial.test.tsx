@@ -15,6 +15,9 @@ test("the Android VM tutorial renders localized steps, screenshots and downloads
   expect(html).toContain(BOX_TUTORIAL_DOWNLOADS.andvm);
   expect(html).toContain("StarMoe Box v0.1.5");
   expect(html).toContain("当以后想要增量上传时，重复此步骤即可");
+  expect(html).toContain("国际服：可使用邮箱登录");
+  expect(html).toContain("日服：必须通过 Google Play 登录");
+  expect(html).toContain("PixelOS");
   expect(html).not.toContain("我的卡池");
 });
 
@@ -35,10 +38,20 @@ test("every core locale keeps the same tutorial structure", () => {
     images: (section.image ? 1 : 0) + (section.items ?? []).filter((item) => typeof item !== "string" && item.image).length,
     links: section.links?.map((link) => link.href) ?? [],
     defs: section.defs?.length ?? 0,
+    lines: (section.items ?? []).reduce((n, item) => n + (typeof item === "string" ? 0 : (item.lines?.length ?? 0)), 0),
+    notes: (section.note ? 1 : 0) + (section.items ?? []).filter((item) => typeof item !== "string" && item.note).length,
     after: section.after?.length ?? 0,
   }));
   const expected = shape("zh-CN");
   for (const locale of locales) expect(shape(locale)).toEqual(expected);
+});
+
+test("the ROM choice follows the server's login method", () => {
+  const step2 = getBoxTutorial("zh-CN").sections.find(section => section.id === "step-2");
+  const item = step2?.items?.[1];
+  expect(typeof item === "object" ? item.text : undefined).toContain("邮箱登录");
+  expect(typeof item === "object" ? item.lines?.[0] : undefined).toContain("GMS");
+  expect(step2?.note).toBeUndefined();
 });
 
 test("screenshots sit where the original document puts them", () => {

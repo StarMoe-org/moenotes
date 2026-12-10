@@ -32,12 +32,13 @@ function GuideImage({ image }: { image: ChartDataGuideImage }) {
   );
 }
 
-/** A list item, with the screenshot and callout that belong to that step. */
+/** A list item, with the plain lines, screenshot and callout that belong to that step. */
 function GuideItem({ item }: { item: string | ChartDataGuideItem }) {
   const entry = typeof item === "string" ? { text: item } : item;
   return (
     <li>
       {entry.text}
+      {entry.lines?.map((line) => <p key={line} className="mn-cd-guide-line">{line}</p>)}
       {entry.image ? <GuideImage image={entry.image} /> : null}
       {entry.note ? <p className="mn-cd-guide-note">{entry.note}</p> : null}
     </li>

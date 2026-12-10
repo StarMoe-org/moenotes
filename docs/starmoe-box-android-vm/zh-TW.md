@@ -40,7 +40,8 @@
 
 1. 返回 AndVM 首頁，點擊右下角 **+** 號 → **ROM 市场**。
    ![選擇 ROM](../../public/guide/starmoe-box/addrom.jpeg)
-2. 建議下載 **AndVM Lite Android 17**（643MB）或 **AndVM Lite Android 12**（454MB）。
+2. 國際服：可使用電子郵件登入，建議下載 **AndVM Lite Android 17**（643MB）或 **AndVM Lite Android 12**（454MB）；如改用 Google 登入，需選擇帶有 GMS 的 ROM。
+   日服：必須透過 Google Play 登入，請選擇帶有 GMS 的 ROM，例如 PixelOS，或 Android 18 Beta 1 GSI + GMS。
 3. 下載完成後點擊 **导入 ROM**，依頁面提示完成匯入。
    ![匯入 ROM](../../public/guide/starmoe-box/import-rom.png)
 
@@ -74,6 +75,10 @@
 當以後想要增量上傳時，重複此步驟即可。
 
 ## 常見問題排查
+
+### 日服登入時無法使用 Google Play
+
+日服必須透過 Google Play 登入，虛擬機需要使用帶有 GMS 的 ROM（例如 PixelOS，或 Android 18 Beta 1 GSI + GMS）。國際服可使用電子郵件登入；如改用 Google 登入，也需要 GMS。
 
 ### StarMoe Box 登入時提示 `UNABLE_TO_LAUNCH_BROWSER`
 
