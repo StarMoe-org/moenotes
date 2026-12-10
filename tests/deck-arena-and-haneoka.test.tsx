@@ -9,7 +9,7 @@ import DeckResult from "../src/components/deck/DeckResult";
 import DeckArenaControls from "../src/components/deck/DeckArenaControls";
 import DeckGoalConditions from "../src/components/deck/DeckGoalConditions";
 import DeckWorkspace from "../src/components/deck/DeckWorkspace";
-import { GameSaveBanner, StarMoeBoxTokenNotice } from "../src/components/box/GameSave";
+import { GameSaveBanner, StarMoeBoxSaveNotice } from "../src/components/box/GameSave";
 import { Md3Provider } from "../src/components/md3/Md3Provider";
 import { STARMOE_BOX_APP } from "../src/config/account";
 import {
@@ -681,28 +681,32 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
   });
 });
 
-describe("StarMoe Box refresh-token expiry notice and v0.1.4+ upgrade guidance", () => {
-  test("points STARMOE_BOX_APP to latest release APK and renders refresh-token expiry notice on Deck & Save UI", () => {
-    expect(STARMOE_BOX_APP.minRecommendedVersion).toBe("0.1.4");
+describe("StarMoe Box 1.3.1 save-location and root notice with v0.1.5+ guidance", () => {
+  test("points STARMOE_BOX_APP to the latest release and renders the root/tutorial notice on Deck & Save UI", () => {
+    expect(STARMOE_BOX_APP.minRecommendedVersion).toBe("0.1.5");
     expect(STARMOE_BOX_APP.download).toBe("https://github.com/StarMoe-org/StarMoe-box/releases/latest/download/app-release.apk");
     expect(STARMOE_BOX_APP.releases).toBe("https://github.com/StarMoe-org/StarMoe-box/releases/latest");
 
     const zhWorkspaceHtml = renderToStaticMarkup(
       <DeckWorkspace locale="zh-CN" page="deck" servers={["jp"]} members={[]} snaps={[]} songs={[]} />,
     ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
-    expect(zhWorkspaceHtml).toContain("unable to fetch refresh token");
-    expect(zhWorkspaceHtml).toContain("登录状态已过期");
-    expect(zhWorkspaceHtml).toContain("v0.1.4+");
+    expect(zhWorkspaceHtml).toContain("Our Notes 1.3.1");
+    expect(zhWorkspaceHtml).toContain("应用私有目录");
+    expect(zhWorkspaceHtml).toContain("v0.1.5+");
     expect(zhWorkspaceHtml).toContain(STARMOE_BOX_APP.download);
+    expect(zhWorkspaceHtml).toContain(STARMOE_BOX_APP.guide);
 
     const enNoticeHtml = renderToStaticMarkup(
       <Md3Provider>
-        <StarMoeBoxTokenNotice locale="en-US" />
+        <StarMoeBoxSaveNotice locale="en-US" />
       </Md3Provider>,
     ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
-    expect(enNoticeHtml).toContain("unable to fetch refresh token");
-    expect(enNoticeHtml).toContain("expired");
-    expect(enNoticeHtml).toContain("v0.1.4+");
+    expect(enNoticeHtml).toContain("Since Our Notes 1.3.1");
+    expect(enNoticeHtml).toContain("root");
+    expect(enNoticeHtml).toContain("v0.1.5+");
+    expect(enNoticeHtml).toContain(STARMOE_BOX_APP.guide);
+    expect(enNoticeHtml).toContain('data-testid="starmoe-box-save-notice"');
+    expect(enNoticeHtml).not.toContain("Got it");
 
     const bannerHtml = renderToStaticMarkup(
       <GameSaveBanner
@@ -719,6 +723,6 @@ describe("StarMoe Box refresh-token expiry notice and v0.1.4+ upgrade guidance",
       />,
     );
     expect(bannerHtml).toContain("unable to fetch refresh token");
-    expect(bannerHtml).toContain("v0.1.4+");
+    expect(bannerHtml).toContain("v0.1.5+");
   });
 });

@@ -1,12 +1,48 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { ChartDataGuide } from "@/i18n/guides/chart-data";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { ChartDataGuide, ChartDataGuideImage, ChartDataGuideItem } from "@/i18n/guides/chart-data";
 import { Heading } from "./shared";
 import ModelSourceText from "./ModelSourceText";
 
 const no = (i: number) => String(i + 1).padStart(2, "0");
 const anchor = (section: ChartDataGuide["sections"][number], i: number) => section.id ?? `mn-cd-g${i}`;
+
+/** A term can be an identifier such as UNABLE_TO_LAUNCH_BROWSER; allow a line break after each underscore. */
+function TermText({ text }: { text: string }) {
+  const parts = text.split("_");
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 ? <>_<wbr /></> : null}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A screenshot; `width` caps it below the guide column's own 480px limit. */
+function GuideImage({ image }: { image: ChartDataGuideImage }) {
+  return (
+    <figure className="mn-cd-guide-image" style={image.width ? { maxWidth: image.width } : undefined}>
+      <img src={image.src} alt={image.alt} loading="lazy" decoding="async" />
+    </figure>
+  );
+}
+
+/** A list item, with the screenshot and callout that belong to that step. */
+function GuideItem({ item }: { item: string | ChartDataGuideItem }) {
+  const entry = typeof item === "string" ? { text: item } : item;
+  return (
+    <li>
+      {entry.text}
+      {entry.image ? <GuideImage image={entry.image} /> : null}
+      {entry.note ? <p className="mn-cd-guide-note">{entry.note}</p> : null}
+    </li>
+  );
+}
 
 /** The guide: definitions, derivations and conditions behind every figure, with contents that follow the reading. */
 export default function GuideView({ guide }: { guide: ChartDataGuide }) {
@@ -49,6 +85,12 @@ export default function GuideView({ guide }: { guide: ChartDataGuide }) {
             <section key={x.title} id={anchor(x, i)} className="mn-cd-g-section">
               <header className="mn-cd-guide-section-head"><span className="mn-cd-g-no">{no(i)}</span><h2>{x.title}</h2></header>
               {!x.table ? (x.body ?? []).map((p) => <p key={p}>{p}</p>) : null}
+              {x.items?.length ? (x.ordered
+                ? <ol className="mn-cd-items">{x.items.map((item) => <GuideItem key={typeof item === "string" ? item : item.text} item={item} />)}</ol>
+                : <ul className="mn-cd-items">{x.items.map((item) => <GuideItem key={typeof item === "string" ? item : item.text} item={item} />)}</ul>) : null}
+              {x.image ? <GuideImage image={x.image} /> : null}
+              {x.links?.length ? <ul className="mn-cd-links">{x.links.map((link) => <li key={link.href}><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a></li>)}</ul> : null}
+              {x.note ? <p className="mn-cd-guide-note">{x.note}</p> : null}
               {x.math?.length ? <div className="mn-cd-formula">{x.math.map((m) => <code key={m}>{m}</code>)}</div> : null}
               {x.table ? <div className="mn-cd-verification-scroll" tabIndex={0} role="region" aria-label={x.title}><table className="mn-cd-verification">
                 {x.table.caption ? <caption>{x.table.caption}</caption> : null}
@@ -58,7 +100,7 @@ export default function GuideView({ guide }: { guide: ChartDataGuide }) {
               {(x.after ?? []).map((p) => <p key={p}>{p}</p>)}
               {x.defs?.length ? (
                 <dl className="mn-cd-defs">
-                  {x.defs.map(([term, def]) => [<dt key={`t${term}`}>{term}</dt>, <dd key={`d${term}`}>{def}</dd>])}
+                  {x.defs.map(([term, def]) => [<dt key={`t${term}`}><TermText text={term} /></dt>, <dd key={`d${term}`}>{def}</dd>])}
                 </dl>
               ) : null}
             </section>

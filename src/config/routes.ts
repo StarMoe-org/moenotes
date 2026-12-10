@@ -1115,4 +1115,15 @@ export const routeRegistry = [
     nav: false,
     searchable: false,
   },
+  {
+    // How to read a 1.3.1+ save in a rooted Android virtual machine when the phone itself is not rooted.
+    id: "box-guide",
+    path: "/account/box/guide",
+    labelKey: "deckWorkspace.boxGuide.title",
+    component: "box-guide",
+    seo: { titleKey: "deckWorkspace.boxGuide.title", descriptionKey: "deckWorkspace.boxGuide.description", indexable: false },
+    nav: false,
+    searchable: false,
+    keywords: ["box", "game save", "root", "android", "virtual machine"],
+  },
 ] as const satisfies readonly AppRoute[];

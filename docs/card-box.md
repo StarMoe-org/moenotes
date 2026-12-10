@@ -71,7 +71,7 @@ Set `PLAYWRIGHT_MODULE` to a package name, absolute module path or file URL, `CA
 
 ## Game save import
 
-A game save holds the player's whole collection, so a Box can read its cards and player growth from one instead of from screenshots. Saves are uploaded to the signed-in account with the StarMoe Box app and served by the account API (docs/account.md); `src/lib/account/game-saves.ts` is the client.
+A game save holds the player's whole collection, so a Box can read its cards and player growth from one instead of from screenshots. Saves are uploaded to the signed-in account with the StarMoe Box app and served by the account API (docs/account.md); `src/lib/account/game-saves.ts` is the client. StarMoe Box 0.1.5+ reads an Our Notes 1.3.1+ save through root; without root, a copied save file can be imported instead. The [Android VM tutorial](starmoe-box-android-vm/README.md) covers running the game and Box in a rooted virtual machine.
 
 | Request | Answer |
 | --- | --- |

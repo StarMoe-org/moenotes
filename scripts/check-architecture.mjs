@@ -49,6 +49,7 @@ const allowedDomainFiles = new Set([
   "src/config/site.ts",
   "src/config/analytics.ts",
   "src/config/game-api.ts",
+  "src/config/box-tutorial.ts",
 ]);
 
 const allowedInternalRouteFiles = new Set([
