@@ -1,0 +1,103 @@
+name: Story playback
+
+# The story sites are published independently of this repository (the story-site workflow of StarMoe-org/nnnotes),
+# and the pinned player refuses an episode that uses a Unity feature it does not reproduce yet. This audit loads the
+# published stories headlessly with the pinned player and the local patch, so a data update the player cannot play is
+# found before readers report it. It runs when the story site dispatches (story-site-updated), daily with `--new` as a
+# backstop, on changes to the player pin or patch, and manually; the dispatch and daily runs audit only the stories new
+# or changed since the last successful run. A failing dispatch or daily run opens or updates the "Story playback audit
+# failed" issue.
+on:
+  schedule:
+    # 05:17 UTC (13:17 Asia/Shanghai), after the story-site daily build; --new makes a no-change day a few seconds.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      new_only:
+        description: Audit only stories new or changed since the last successful run
+        type: boolean
+        default: false
+  # The story-site workflow of StarMoe-org/nnnotes dispatches this after it publishes a new site:
+  #   gh api repos/StarMoe-org/moenotes/dispatches -f event_type=story-site-updated
+  repository_dispatch:
+    types: [story-site-updated]
+  pull_request:
+    paths:
+      - patches/ournotes-player@0.1.8.patch
+      - package.json
+      - bun.lock
+      - scripts/check-story-playback.mjs
+      - .github/workflows/story-playback.yml
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # The same roots the audit reads; the script falls back to the built-in bucket when these are empty.
+      PUBLIC_STORY_SITE: ${{ vars.PUBLIC_STORY_SITE }}
+      PUBLIC_STORY_SITE_JP: ${{ vars.PUBLIC_STORY_SITE_JP }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Hash the story indexes
+        id: story-index
+        run: |
+          tw="${PUBLIC_STORY_SITE:-https://storage.bdon.moe/moenotes}"
+          jp="${PUBLIC_STORY_SITE_JP:-https://storage.bdon.moe/moenotes/jp}"
+          hash="$( { curl -fsSL --max-time 30 --retry 2 "$tw/stories.json"; curl -fsSL --max-time 30 --retry 2 "$jp/stories.json"; } | sha256sum | cut -d' ' -f1 )"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+      - name: Restore the downloaded story assets
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.story-audit
+          # The index hash changes when a story site is published; an unchanged day reuses the cache without a save.
+          key: story-audit-${{ runner.os }}-${{ steps.story-index.outputs.hash }}
+          restore-keys: |
+            story-audit-${{ runner.os }}-
+      - name: Audit the published stories
+        run: |
+          args="--quiet --concurrency=6"
+          if [ "${{ github.event_name }}" = "repository_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.new_only }}" = "true" ]; then
+            args="$args --new"
+          fi
+          node scripts/check-story-playback.mjs $args
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: story-playback-report
+          path: node_modules/.story-audit/report.*
+          if-no-files-found: ignore
+      - name: Open or update the audit issue
+        if: failure() && (github.event_name == 'repository_dispatch' || github.event_name == 'schedule')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body=node_modules/.story-audit/report.md
+          if [ ! -f "$body" ]; then
+            printf 'The audit failed before it could write a report. Run: %s/%s/actions/runs/%s\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$body"
+          fi
+          number="$(gh issue list --state open --search 'Story playback audit failed in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh issue create --title 'Story playback audit failed' --body-file "$body"
+          fi

@@ -1,5 +1,25 @@
+diff --git a/src/engine/particles.js b/src/engine/particles.js
+index 6fa3f85b86ede7697765548d8d37b92fb52c733a..0e7693b1f83ae1e51a0eebe341df317b7b72c001 100644
+--- a/src/engine/particles.js
++++ b/src/engine/particles.js
+@@ -662,11 +662,13 @@ export class FxParticleSystem {
+ 
+   // -------------------------------------------------------------------------------------------- Animator bindings
+   // accessor(attr) -> {get, set} | null for class ParticleSystem bindings (and SetWidth code): "simulationSpeed",
+-  // "<Module>.<property>.<scalar|minScalar>", "InitialModule.startColor.<maxColor|minColor>.<r|g|b|a>",
+-  // "ShapeModule.<m_Scale|m_Position|m_Rotation>.<x|y|z>".
++  // "looping" (a bool binding, written from its float curve as value > 0.5), "<Module>.<property>.<scalar|minScalar>",
++  // "InitialModule.startColor.<maxColor|minColor>.<r|g|b|a>", "ShapeModule.<m_Scale|m_Position|m_Rotation>.<x|y|z>".
+   accessor(attr) {
+     if (attr === "simulationSpeed")
+       return { get: () => this.main.simulationSpeed, set: (v) => { this.main.simulationSpeed = F(v); } };
++    if (attr === "looping")
++      return { get: () => (this.main.looping ? 1 : 0), set: (v) => { this.main.looping = v > 0.5; } };
+     const parts = attr.split(".");
+     if (parts[0] === "ShapeModule" && parts.length === 3) {
+       const key = { m_Scale: "scale", m_Position: "position", m_Rotation: "rotation" }[parts[1]];
 diff --git a/src/engine/ugui.js b/src/engine/ugui.js
-index e31a0e8..8c1c1a9 100644
+index e31a0e87786e7a78f267fcccc6f70ca340e7c042..8c1c1a9ddb0ece33051f36d168c62dbf19a6c9b4 100644
 --- a/src/engine/ugui.js
 +++ b/src/engine/ugui.js
 @@ -234,7 +234,7 @@ export const uiRoundToInt = (x) => {
@@ -136,7 +156,7 @@ index e31a0e8..8c1c1a9 100644
  
  // ------------------------------------------------------------------- CanvasScaler
 diff --git a/src/live/fx-ui.js b/src/live/fx-ui.js
-index 67a27db..a472090 100644
+index 67a27dba713fb8d1f63de58cf67ed575c0dbf037..a4720902bc9d831e126fc388974b54870cd27e6e 100644
 --- a/src/live/fx-ui.js
 +++ b/src/live/fx-ui.js
 @@ -67,7 +67,9 @@ export class LiveUITree {
@@ -151,7 +171,7 @@ index 67a27db..a472090 100644
      const tmp = liveComp(rec, "TextMeshProUGUI");
      if (tmp) n.tmp = { m_Enabled: !!tmp.m_Enabled };
 diff --git a/src/story/features/canvas.js b/src/story/features/canvas.js
-index 0032d38..3b49b26 100644
+index 0032d3883a43e5a85683602ec15cb8ce02678ef1..c082addf574e710757bdc9198a5631a25c800317 100644
 --- a/src/story/features/canvas.js
 +++ b/src/story/features/canvas.js
 @@ -333,6 +333,8 @@ export class CanvasPrefab {
@@ -163,8 +183,107 @@ index 0032d38..3b49b26 100644
                          spriteObj: this.canvas.sprite(im.m_Sprite), material: im.m_Material ? this.canvas.material(im.m_Material) : null };
      if (compOf(rec, "RawImage")) throw new UIError(`${rec.path}: RawImage not implemented`);
      for (const cls of ["Mask", "RectMask2D", "Canvas", "AdvFrameScreenPadding"])
+@@ -554,8 +556,10 @@ export class CanvasGL {
+       const mat = it.material ? this.mats.get(it.material.material) : this.defaultMaterial;
+       const tex = it.glTex ? it.glTex() : it.texture ? this.tex.get(it.texture) : this.solid.white;
+       if (!tex) continue;                   // a graphic whose texture is not there yet (a video before its first frame)
+-      const st = mat.textures._MainTex;
+-      const sheet = { _MainTex: tex, _MainTex_ST: st ? [st.scale.x, st.scale.y, st.offset.x, st.offset.y] : [1, 1, 0, 0],
++      // the graphic's texture property: _MainTex, or _BaseMap for a URP material (a frame's URP particles)
++      const key = it.textureKey || "_MainTex";
++      const st = mat.textures[key];
++      const sheet = { [key]: tex, [`${key}_ST`]: st ? [st.scale.x, st.scale.y, st.offset.x, st.offset.y] : [1, 1, 0, 0],
+                       _TextureSampleAdd: [0, 0, 0, 0], _ClipRect: [-32767, -32767, 32767, 32767] };
+       UIDraw.draw(gl, this.lib, this.buf, mat, sheet, globals, it.verts, it.idx);
+     }
+diff --git a/src/story/features/uiparticle.js b/src/story/features/uiparticle.js
+index b8f013338a1d9b9f6d84495910380d2a39fa4c03..ecfe8b0d82ca54a9afc73e420e844dd71c16d1ef 100644
+--- a/src/story/features/uiparticle.js
++++ b/src/story/features/uiparticle.js
+@@ -40,6 +40,17 @@ const AUTO_SCALING_UIPARTICLE = 1, AUTO_SCALING_TRANSFORM = 2;
+ const POSITION_ABSOLUTE = 1;
+ const MAX_VERTICES = 65534;
+ const MAIN_TEX = "_MainTex";
++// The main texture of a material: URP shaders name it _BaseMap (Universal Render Pipeline/Particles/Unlit and the
++// URP Lit / Unlit shaders), the built-in and UI shaders _MainTex. A material with both keeps _MainTex.
++const MAIN_TEX_KEYS = [MAIN_TEX, "_BaseMap"];
++const mainTexture = (m) => {
++  const textures = (m && m.textures) || {};
++  for (const key of MAIN_TEX_KEYS) {
++    const t = textures[key];
++    if (t && t.texture) return { key, texture: t.texture.texture };
++  }
++  return { key: MAIN_TEX, texture: null };
++};
+ const BAKED_STREAMS = ["in_POSITION0", "in_NORMAL0", "in_COLOR0", "in_TEXCOORD0"];
+ 
+ const v3 = (o) => [F(o.x), F(o.y), F(o.z)];
+@@ -150,13 +161,13 @@ class UIParticleRenderer {
+   reset(index = -1) {
+     this.entry = null; this.ps = null; this.mainEmitter = null; this.isTrail = false;
+     if (index >= 0) this.index = index;
+-    this.material = null; this.texture = null; this.geometry = null;
++    this.material = null; this.texture = null; this.textureKey = MAIN_TEX; this.geometry = null;
+     this.enabled = false;
+   }
+ 
+   // Set(parent, ps, isTrail, mainEmitter): a playing (or prewarming) system is cleared and paused with its children;
+   // the material is sharedMaterials[0] (null: the default UI material). CanvasRenderer.SetTexture(null): the material's
+-  // own _MainTex is sampled.
++  // own main texture (_MainTex, or _BaseMap on URP shaders) is sampled.
+   set(parent, entry, isTrail, mainEmitter) {
+     const ps = entry.system;
+     this.parent = parent; this.entry = entry; this.ps = ps;
+@@ -164,8 +175,8 @@ class UIParticleRenderer {
+     if (ps.isPlaying || this.prewarm) { ps.clear(true); ps.pause(true); }
+     this.isTrail = isTrail;
+     this.material = entry.material;
+-    const t = this.material && (this.material.textures || {})[MAIN_TEX];
+-    this.texture = t && t.texture ? t.texture.texture : null;
++    const t = mainTexture(this.material);
++    this.texture = t.texture; this.textureKey = t.key;
+     this.delay = true;
+     this.mainEmitter = mainEmitter;
+     this.enabled = true;
+@@ -276,7 +287,7 @@ class UIParticleRenderer {
+     const idx = new Uint32Array(baked.submeshes.reduce((k, s) => k + s.length, 0));
+     let k = 0;
+     for (const s of baked.submeshes) { idx.set(s, k); k += s.length; }
+-    return [{ node: this.node, material: this.material, texture: this.texture, verts: out, idx, canvasSpace: true }];
++    return [{ node: this.node, material: this.material, texture: this.texture, textureKey: this.textureKey, verts: out, idx, canvasSpace: true }];
+   }
+ }
+ 
+@@ -412,7 +423,7 @@ export class PrefabParticles {
+   constructor(host, prefab, nodes, name) {
+     this.host = host; this.prefab = prefab; this.name = name;
+     const rng = particleRandom(host.ctx);
+-    this.entries = []; this.byPath = new Map(); this.uiParticles = []; this.activity = [];
++    this.entries = []; this.byPath = new Map(); this.uiParticles = []; this.activity = []; this.warned = new Set();
+     for (const rec of nodes) {
+       const node = prefab.node(rec.path);
+       for (const c of rec.components || []) {
+@@ -446,8 +457,16 @@ export class PrefabParticles {
+         const bad = [...e.system.unsupported, ...(cfg ? FxParticleSystem._geometryUnsupported(cfg) : [])];
+         if (bad.length) throw new StoryCommandError(`${e.system.name}: not implemented: ${bad.join(", ")}`);
+         if (e.material) {
+-          for (const [k, t] of Object.entries(e.material.textures || {}))
+-            if (k !== MAIN_TEX && t && t.texture) throw new StoryCommandError(`${e.node.path}: particle material texture ${k} not implemented`);
++          const main = mainTexture(e.material).key;
++          // The canvas samples only the main texture: a secondary map (bump, emission) has no effect on the drawing.
++          // Skip it with a warning instead of refusing the whole story, as a URP particle material may carry one.
++          for (const [k, t] of Object.entries(e.material.textures || {})) {
++            if (k === main || !t || !t.texture) continue;
++            const key = `${e.material.material}:${k}`;
++            if (this.warned.has(key)) continue;
++            this.warned.add(key);
++            console.warn(`[particles] ${e.node.path}: particle material texture ${k} is not drawn`);
++          }
+           host.canvas.material(e.material);
+         }
+       } else if (e.renderer && e.renderer.m_Enabled && e.system.emission.enabled) {
 diff --git a/src/story/stage.js b/src/story/stage.js
-index 34a2c9a..2f34feb 100644
+index 34a2c9ac0dd33dca71082b07f1f8b644fe011635..2f34feb6562c3cebd79e2843dfbea33d1dee07ef 100644
 --- a/src/story/stage.js
 +++ b/src/story/stage.js
 @@ -64,13 +64,14 @@ export class AdvStageData {
@@ -186,7 +305,7 @@ index 34a2c9a..2f34feb 100644
          if (!full) throw new Error(`stage ${st.name}: volume profile ${p.name} not exported`);
          return full;
 diff --git a/src/story/ui-chat.js b/src/story/ui-chat.js
-index 4d97e63..c052eb8 100644
+index 4d97e63f180613ad677519040dce7ee727272ec3..c052eb804221ea3cdfd7261c77a65f8bee50d506 100644
 --- a/src/story/ui-chat.js
 +++ b/src/story/ui-chat.js
 @@ -79,7 +79,9 @@ export class ChatUINode extends UINode {

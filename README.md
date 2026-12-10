@@ -19,7 +19,7 @@ MoeNotes 是由 [StarMoe](https://github.com/StarMoe-org) 团队为 BanG Dream! 
 - **多语言与多区服回退**：内置 13 种界面语言切换，支持繁中（TW）、日服（JP）、国际服（EN）、韩服（KR）MasterData 自动回退与对比。
 - **Material Design 3**：基于 MUI + MD3 动态取色令牌构建，支持按乐队主题色动态生成浅色/深色配色方案（规范见 `VISUAL_DESIGN.md`）。
 
-组卡工具内置 Haneoka Rust WASM 推荐引擎（构建说明见 [docs/haneoka-engine.md](docs/haneoka-engine.md)），同时在「我的卡池」提供「导出到 Haneoka」和 [Haneoka 组卡](https://haneoka.org/zh-CN/team-builder/)入口。导出的 JSON 可在 Haneoka 卡库的导入窗口读取并预览；绑定存档时导出当前已读取的库存，保留未知、冲突和待复核状态，不包含存档链接或观测历史。原有「导出备份」仍用于备份 MoeNotes 卡库。
+组卡工具内置 Haneoka Rust WASM 推荐引擎（构建说明见 [docs/haneoka-engine.md](docs/haneoka-engine.md)），同时在「我的卡池」提供「导出到 Haneoka」和 [Haneoka 组卡](https://haneoka.org/zh-CN/team-builder/)入口。导出的 JSON 可在 Haneoka 卡库的导入窗口读取并预览；绑定存档时导出当前已读取的库存，保留未知、冲突和待复核状态，不包含存档链接或观测历史。
 
 ## 技术栈
 

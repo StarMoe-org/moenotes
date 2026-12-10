@@ -118,11 +118,30 @@ seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip
   the image records carry `m_FillAmount` / `m_FillMethod` / `m_FillOrigin` / `m_FillClockwise`. The chat battery's
   `Battery/Fill` of the newest event episodes has a sprite; without the patch the phone stops the story with
   `image type 3 not implemented`. `tests/story-player-filled-image.test.ts` covers the geometry.
+- A URP particle material's main texture may be `_BaseMap` (`Universal Render Pipeline/Particles/Unlit`) instead of
+  `_MainTex`; the canvas draws it under that property (`textureKey`). The snow frame of ADV 11009
+  (`adv_frame_snow/Root/EfSnow`) stopped the story with `particle material texture _BaseMap not implemented`. A
+  secondary map (`_BumpMap`, `_EmissionMap`) is not sampled by the canvas and is skipped with a warning instead of
+  refusing the story.
+- Frame particle Animators may animate `ParticleSystem.looping` (`FxParticleSystem.accessor`); the snow frame of
+  ADV 11009 animates it on its two emitters.
 
 Keep the patch while the `ournotes-player` version predates these fixes; 0.2.0 resolves objects by id and returns null
 for such a slot, so the volume-profile hunk there goes away with the data format migration (0.2.0 still needs filled
 images). After editing the patch or the package, a running `next dev` can keep the player it compiled before the
 reinstall; restart it once with `bun run dev:fresh` (clears `.next`) to load the new code.
+
+The published sites are audited headlessly: `bun run check:story-playback` loads every story of both sites (ADV and
+Overlay) with the pinned player and the local patch — no browser, WebGL or Live2D Cubism Core; the Character rows are
+left out, so the models themselves are not checked, and GL-only work (shader compilation, drawing) is not exercised —
+and lists the stories the player refuses. It is the check for a story-site update the pinned player cannot play,
+before a reader reports it.
+`.github/workflows/story-playback.yml` runs it when the story site dispatches `story-site-updated`, daily with `--new`
+as a backstop (a no-change day is a few seconds), on changes to the player pin or patch, and manually; the dispatch and
+daily runs use `--new`, which audits only the stories new or changed since the last successful run (the index
+fingerprints are kept in the cache). A failing dispatch or daily run opens or updates the "Story playback audit
+failed" issue with the failing stories. For a smaller run: `--story=<advId>` (repeatable),
+`--mode=adv|overlay`, `--limit=<n>`, `--site=<root>`; `--help` lists the rest.
 
 The player gives every uGUI draw of the story (screen canvases, story UI, chat) the values the engine sets outside the
 canvas: `_RendererColor`, `unity_SpriteColor`, `unity_SpriteProps` and `_GlobalMipBias` (`UIDraw.spriteGlobals`). A URP
