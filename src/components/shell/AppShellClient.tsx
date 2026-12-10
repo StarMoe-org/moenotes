@@ -15,8 +15,8 @@ import ShellBootClient from "@/components/shell/ShellBootClient";
 import Sidebar from "@/components/shell/Sidebar";
 import TopAppBar from "@/components/shell/TopAppBar";
 import FilterDrawerHost from "@/components/shell/filter-drawer/FilterDrawerHost";
-import type { AppLocale } from "@/config/locales";
-import type { HaneokaPopup } from "@/i18n/announcements/haneoka-statement";
+import { HTML_LANG, type AppLocale } from "@/config/locales";
+import { feedbackCallLocale, getFeedbackCall, type FeedbackCall } from "@/i18n/announcements/feedback-call";
 import { getLocaleFromPathname, localizePath, stripLocaleFromPathname } from "@/i18n/routing";
 import type { ThemeBandColor } from "@/lib/masterdata/build-settings";
 import { getActiveBreadcrumb, subscribeActiveBreadcrumb } from "@/lib/route/breadcrumb-store";
@@ -30,7 +30,7 @@ interface AppShellClientProps {
   sidebarScrollSlot: ReactNode;
   themeBandsByLocale: Partial<Record<AppLocale, readonly ThemeBandColor[]>>;
   defaultThemeBands: readonly ThemeBandColor[];
-  announcementPopup: HaneokaPopup;
+  announcement: FeedbackCall;
   announcementLang: string;
   children: ReactNode;
 }
@@ -44,7 +44,7 @@ export default function AppShellClient({
   sidebarScrollSlot,
   themeBandsByLocale,
   defaultThemeBands,
-  announcementPopup,
+  announcement,
   announcementLang,
   children,
 }: AppShellClientProps) {
@@ -68,11 +68,14 @@ export default function AppShellClient({
   const crumbs = buildHeaderCrumbs(pathname, locale, breadcrumbDetail);
   const activePath = breadcrumbDetail?.ancestors?.at(-1)?.path;
   const themeBands = themeBandsByLocale[locale] ?? defaultThemeBands;
+  // The shell stays mounted across locale changes, so the notice follows the page being shown.
+  const notice = locale === initialLocale ? announcement : getFeedbackCall(locale);
+  const noticeLang = locale === initialLocale ? announcementLang : HTML_LANG[feedbackCallLocale(locale)];
 
   return (
     <>
       <ShellBootClient locale={locale} />
-      <AnnouncementDialog locale={locale} popup={announcementPopup} lang={announcementLang} />
+      <AnnouncementDialog call={notice} lang={noticeLang} />
       <PageUpdateNotice locale={locale} />
       <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} />
       <Sidebar locale={locale} pathname={pathname} activePath={activePath} />

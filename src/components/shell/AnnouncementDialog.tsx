@@ -4,22 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import Dialog from "@mui/material/Dialog";
 import { withMd3 } from "@/components/md3/Md3Provider";
 import { Icon } from "@/components/shared/icons";
-import type { AppLocale } from "@/config/locales";
-import { siteConfig } from "@/config/site";
-import type { HaneokaPopup } from "@/i18n/announcements/haneoka-statement";
-import { localizePath } from "@/i18n/routing";
+import { feedbackLinks, type FeedbackCall } from "@/i18n/announcements/feedback-call";
 import { useOverlayLayer } from "@/lib/overlay/use-overlay-layer";
-import { getRoutePathById } from "@/lib/route/registry";
 import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
 
-/** Dismissing the popup, or opening the full statement, remembers it across visits. */
-const SEEN_KEY = "moenotes.announcement.haneoka-statement.v1";
+/**
+ * Dismissing the popup remembers it across visits. The key is the notice itself, so a later notice shows again
+ * even if this one was closed.
+ */
+const SEEN_KEY = "moenotes.announcement.feedback-call.v1";
 
-/** One-time site-wide popup that points readers to the Haneoka statement on the About page. */
-function AnnouncementDialog({ locale, popup, lang }: { locale: AppLocale; popup: HaneokaPopup; lang: string }) {
+/** One-time site-wide popup for the current community notice. */
+function AnnouncementDialog({ call, lang }: { call: FeedbackCall; lang: string }) {
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const aboutHref = `${localizePath(getRoutePathById("community"), locale)}#about-announcement-title`;
+  const { popup } = call;
+  const links = feedbackLinks(call);
 
   useEffect(() => {
     if (safeGetLocalStorage(SEEN_KEY) === "1") return;
@@ -39,7 +39,7 @@ function AnnouncementDialog({ locale, popup, lang }: { locale: AppLocale; popup:
     setOpen(false);
   }
 
-  const isTop = useOverlayLayer("announcement-haneoka", open, close, false);
+  const isTop = useOverlayLayer("announcement-feedback", open, close, false);
 
   return (
     <Dialog
@@ -48,9 +48,9 @@ function AnnouncementDialog({ locale, popup, lang }: { locale: AppLocale; popup:
         if (reason === "escapeKeyDown" && !isTop()) return;
         close();
       }}
-      maxWidth="xs"
+      maxWidth="sm"
       fullWidth
-      aria-labelledby="announcement-haneoka-title"
+      aria-labelledby="announcement-feedback-title"
       slotProps={{ paper: { className: "mn-overlay-panel" } }}
     >
       <div className="relative p-6 sm:p-7" lang={lang}>
@@ -63,34 +63,41 @@ function AnnouncementDialog({ locale, popup, lang }: { locale: AppLocale; popup:
         >
           <Icon name="close" className="h-5 w-5" />
         </button>
-        <span className="inline-flex rounded-full bg-warning-container px-2.5 py-0.5 text-label-medium text-on-warning-container">
+        <span className="inline-flex rounded-full bg-secondary-container px-2.5 py-0.5 text-label-medium text-on-secondary-container">
           {popup.kicker}
         </span>
         <h2
-          id="announcement-haneoka-title"
+          id="announcement-feedback-title"
           className="mt-3 pr-10 font-[var(--md-ref-typeface-brand)] text-headline-small leading-tight text-on-surface"
         >
           {popup.title}
         </h2>
-        <p className="mt-3 text-body-medium leading-7 text-on-surface-variant">{popup.summary}</p>
-        <div className="mt-4 rounded-shape-md border border-outline-variant bg-surface-container-low p-4">
-          <p className="text-title-small text-on-surface">{popup.quote}</p>
+        <div className="mt-3 space-y-3 text-body-medium leading-7 text-on-surface-variant">
+          {call.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
         </div>
-        <p className="mt-3 text-body-medium text-on-surface-variant">
-          {popup.qqLabel}{popup.qqSeparator}{" "}
-          <a
-            href={siteConfig.community.qq.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline underline-offset-2"
-          >
-            {siteConfig.community.qq.number}
-          </a>
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
-          <a href={aboutHref} onClick={close} className="md3-button md3-button--filled md3-button--small">
-            {popup.readFull}
-          </a>
+        <div className="mt-5">
+          <h3 className="text-title-small text-on-surface">{call.formsHeading}</h3>
+          <ul className="mt-2 space-y-1.5">
+            {links.forms.map((link) => (
+              <li key={link.href}>
+                <a href={link.href} target="_blank" rel="noopener noreferrer" className="text-body-medium text-primary underline underline-offset-2">
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="mt-4">
+          <h3 className="text-title-small text-on-surface">{call.communityHeading}</h3>
+          <ul className="mt-2 space-y-1.5">
+            {links.community.map((link) => (
+              <li key={link.href}>
+                <a href={link.href} target="_blank" rel="noopener noreferrer" className="text-body-medium text-primary underline underline-offset-2">
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </Dialog>
