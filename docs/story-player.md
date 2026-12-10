@@ -118,6 +118,13 @@ seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip
   the image records carry `m_FillAmount` / `m_FillMethod` / `m_FillOrigin` / `m_FillClockwise`. The chat battery's
   `Battery/Fill` of the newest event episodes has a sprite; without the patch the phone stops the story with
   `image type 3 not implemented`. `tests/story-player-filled-image.test.ts` covers the geometry.
+- A URP particle material's main texture may be `_BaseMap` (`Universal Render Pipeline/Particles/Unlit`) instead of
+  `_MainTex`; the canvas draws it under that property (`textureKey`). The snow frame of ADV 11009
+  (`adv_frame_snow/Root/EfSnow`) stopped the story with `particle material texture _BaseMap not implemented`. A
+  secondary map (`_BumpMap`, `_EmissionMap`) is not sampled by the canvas and is skipped with a warning instead of
+  refusing the story.
+- Frame particle Animators may animate `ParticleSystem.looping` (`FxParticleSystem.accessor`); the snow frame of
+  ADV 11009 animates it on its two emitters.
 
 Keep the patch while the `ournotes-player` version predates these fixes; 0.2.0 resolves objects by id and returns null
 for such a slot, so the volume-profile hunk there goes away with the data format migration (0.2.0 still needs filled
