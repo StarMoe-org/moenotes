@@ -48,7 +48,10 @@ export const jaJP: ChartDataGuide = {
           text: "AndVM のホームに戻り、右下の + → 「ROM 市场」（ROM マーケット）をタップします。",
           image: { src: "/guide/starmoe-box/addrom.jpeg", alt: "ROM を選択" },
         },
-        "AndVM Lite Android 17（643MB）または AndVM Lite Android 12（454MB）のダウンロードを推奨します。",
+        {
+          text: "国際版：メールでログインできるため、AndVM Lite Android 17（643MB）または AndVM Lite Android 12（454MB）で問題ありません。Google でログインする場合は GMS 入りの ROM を選んでください。",
+          lines: ["日本版（日服）：Google Play でのログインが必須のため、GMS 入りの ROM を選んでください（例: PixelOS、Android 18 Beta 1 GSI + GMS）。"],
+        },
         {
           text: "ダウンロードが完了したら「导入 ROM」（ROM をインポート）をタップし、画面の案内に従ってインポートします。",
           image: { src: "/guide/starmoe-box/import-rom.png", alt: "ROM をインポート", width: 400 },
@@ -99,6 +102,7 @@ export const jaJP: ChartDataGuide = {
       id: "faq",
       title: "よくある問題",
       defs: [
+        ["日本版へのログインで Google Play が使えない", "日本版（日服）は Google Play でのログインが必須のため、仮想マシンには GMS 入りの ROM（例: PixelOS、Android 18 Beta 1 GSI + GMS）を使用してください。国際版はメールでログインできますが、Google でログインする場合は GMS が必要です。"],
         ["StarMoe Box のログイン時に UNABLE_TO_LAUNCH_BROWSER と表示される", "仮想マシンに使えるブラウザがありません。手順 3 を参考にブラウザアプリ（Via など）をインポートしてから再試行してください。"],
         ["ゲームや仮想マシンがクラッシュする", "端末のメモリ不足、または子プロセス制限が解除されていない可能性があります。低スペックの端末では、仮想マシンを使う前に実機のバックグラウンドアプリをすべて終了してください。"],
         ["StarMoe Box が root 権限を取得できない", "手順 4 が完了していること、StarMoe Box が許可リストに追加されていることを確認してください。"],

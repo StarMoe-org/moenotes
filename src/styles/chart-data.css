@@ -277,6 +277,7 @@ html[data-theme="dark"] .mn-cd {
 .mn-cd-guide-image img { display: block; width: auto; max-width: min(100%, 480px); height: auto; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--mn-cd-cut-md); }
 .mn-cd-g-section .mn-cd-guide-note { margin: 12px 0 18px; padding: 10px 14px; border-left: 3px solid var(--md-sys-color-primary); border-radius: 0 8px 8px 0; background: var(--md-sys-color-surface-container-low); font-size: 13px; line-height: 1.8; }
 .mn-cd-g-section .mn-cd-items li > .mn-cd-guide-image { margin: 10px 0 6px; }
+.mn-cd-g-section .mn-cd-items li > .mn-cd-guide-line { margin: 2px 0 6px; }
 .mn-cd-g-section .mn-cd-items li > .mn-cd-guide-note { margin: 10px 0 6px; }
 .mn-cd-formula {
   display: grid; gap: 6px; margin: 14px 0; padding: 14px 18px; overflow-x: auto; border-radius: var(--mn-cd-cut-md);

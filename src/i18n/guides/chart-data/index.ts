@@ -12,7 +12,7 @@ import { zhTW } from "./zh-TW";
  *
  * Sections are `{title, body: [paragraph], items: [list item], links: [{label, href}], image: {src, alt, width},
  * note, math: [formula], after: [paragraph], defs: [[term, text]]}`, rendered in that order. A list item is either
- * a string or `{text, image, note}`, so a screenshot can sit inside the step it belongs to. Numbers, formulas,
+ * a string or `{text, lines, image, note}`, so a screenshot can sit inside the step it belongs to. Numbers, formulas,
  * table and field names are the same in every language.
  */
 export interface ChartDataGuideImage {
@@ -24,6 +24,8 @@ export interface ChartDataGuideImage {
 
 export interface ChartDataGuideItem {
   text: string;
+  /** Extra plain paragraphs under this item, e.g. one per server. */
+  lines?: readonly string[];
   /** A screenshot shown right under this item. */
   image?: ChartDataGuideImage;
   /** A short callout shown right under this item's screenshot. */

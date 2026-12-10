@@ -48,7 +48,10 @@ export const koKR: ChartDataGuide = {
           text: "AndVM 홈으로 돌아가 오른쪽 아래의 + → 「ROM 市场」(ROM 마켓)을 누릅니다.",
           image: { src: "/guide/starmoe-box/addrom.jpeg", alt: "ROM 선택" },
         },
-        "AndVM Lite Android 17(643MB) 또는 AndVM Lite Android 12(454MB) 다운로드를 권장합니다.",
+        {
+          text: "글로벌 서버: 이메일로 로그인할 수 있으므로 AndVM Lite Android 17(643MB) 또는 AndVM Lite Android 12(454MB)이면 충분합니다. Google로 로그인하는 경우에는 GMS가 포함된 ROM을 선택하세요.",
+          lines: ["일본 서버: Google Play 로그인이 필수이므로 GMS가 포함된 ROM을 선택하세요(예: PixelOS, Android 18 Beta 1 GSI + GMS)."],
+        },
         {
           text: "다운로드가 끝나면 「导入 ROM」(ROM 가져오기)을 누르고 화면 안내에 따라 가져옵니다.",
           image: { src: "/guide/starmoe-box/import-rom.png", alt: "ROM 가져오기", width: 400 },
@@ -99,6 +102,7 @@ export const koKR: ChartDataGuide = {
       id: "faq",
       title: "자주 발생하는 문제",
       defs: [
+        ["일본 서버 로그인 시 Google Play를 사용할 수 없음", "일본 서버는 Google Play 로그인이 필수이므로 가상 머신에 GMS가 포함된 ROM(예: PixelOS, Android 18 Beta 1 GSI + GMS)을 사용해야 합니다. 글로벌 서버는 이메일로 로그인할 수 있지만, Google로 로그인하는 경우에는 GMS가 필요합니다."],
         ["StarMoe Box 로그인 시 UNABLE_TO_LAUNCH_BROWSER가 표시됨", "가상 머신에 사용할 수 있는 브라우저가 없습니다. 3단계를 참고해 브라우저 앱(예: Via)을 가져온 뒤 다시 시도하세요."],
         ["게임이나 가상 머신이 종료됨", "기기 메모리 부족 또는 하위 프로세스 제한이 해제되지 않은 것이 원인일 수 있습니다. 저사양 기기에서는 가상 머신을 사용하기 전에 실제 기기의 백그라운드 앱을 모두 정리하세요."],
         ["StarMoe Box가 root 권한을 얻지 못함", "4단계를 완료했는지, StarMoe Box가 허용 목록에 추가되었는지 확인하세요."],

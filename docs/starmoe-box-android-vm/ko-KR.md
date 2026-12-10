@@ -40,7 +40,8 @@ AndVM을 설치한 뒤 오른쪽 위의 **设置 → 运行权限 → 解除子�
 
 1. AndVM 홈으로 돌아가 오른쪽 아래의 **+** → **ROM 市场**(ROM 마켓)을 누릅니다.
    ![ROM 선택](../../public/guide/starmoe-box/addrom.jpeg)
-2. **AndVM Lite Android 17**(643MB) 또는 **AndVM Lite Android 12**(454MB) 다운로드를 권장합니다.
+2. 글로벌 서버: 이메일로 로그인할 수 있으므로 **AndVM Lite Android 17**(643MB) 또는 **AndVM Lite Android 12**(454MB)이면 충분합니다. Google로 로그인하는 경우에는 GMS가 포함된 ROM을 선택하세요.
+   일본 서버: Google Play 로그인이 필수이므로 GMS가 포함된 ROM을 선택하세요(예: PixelOS, Android 18 Beta 1 GSI + GMS).
 3. 다운로드가 끝나면 **导入 ROM**(ROM 가져오기)을 누르고 화면 안내에 따라 가져옵니다.
    ![ROM 가져오기](../../public/guide/starmoe-box/import-rom.png)
 
@@ -74,6 +75,10 @@ AndVM을 설치한 뒤 오른쪽 위의 **设置 → 运行权限 → 解除子�
 나중에 새로운 진행 상황을 증분 업로드하려면 이 단계를 반복하면 됩니다.
 
 ## 자주 발생하는 문제
+
+### 일본 서버 로그인 시 Google Play를 사용할 수 없음
+
+일본 서버는 Google Play 로그인이 필수이므로 가상 머신에 GMS가 포함된 ROM(예: PixelOS, Android 18 Beta 1 GSI + GMS)을 사용해야 합니다. 글로벌 서버는 이메일로 로그인할 수 있지만, Google로 로그인하는 경우에는 GMS가 필요합니다.
 
 ### StarMoe Box 로그인 시 `UNABLE_TO_LAUNCH_BROWSER`가 표시됨
 
