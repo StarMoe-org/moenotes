@@ -68,7 +68,7 @@ import { defaultGameSave, fetchGameSave, forgetLoadedGameSave, keepGameSave, typ
 import { loadGameAccounts } from "@/lib/account/game-accounts";
 import { pruneCachedGameSaves } from "@/lib/box/save-cache";
 import { readLocalBox } from "@/lib/box/store";
-import { GameSaveBanner, GameSaveHint, GameSavePicker, StarMoeBoxTokenNotice } from "@/components/box/GameSave";
+import { GameSaveBanner, GameSaveHint, GameSavePicker, StarMoeBoxSaveNotice } from "@/components/box/GameSave";
 import { useGameSaveList } from "@/components/box/use-game-save";
 import CloudBoxPanel from "@/components/box/CloudBoxPanel";
 
@@ -838,7 +838,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         )}
       </div>
     </header>
-    <StarMoeBoxTokenNotice locale={locale} />
+    <StarMoeBoxSaveNotice locale={locale} />
     {page === "deck" && <DeckEngineNotice locale={locale} />}
     {storage.error && (
       <div role="alert" className="dw-md3-alert">

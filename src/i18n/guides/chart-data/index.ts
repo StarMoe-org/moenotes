@@ -10,14 +10,40 @@ import { zhTW } from "./zh-TW";
  * document, so it lives here rather than in the UI message packs; like them, each core locale has a file and every
  * other locale reads the English one.
  *
- * Sections are `{title, body: [paragraph], math: [formula], after: [paragraph], defs: [[term, text]]}`, rendered in
- * that order. Numbers, formulas, table and field names are the same in every language.
+ * Sections are `{title, body: [paragraph], items: [list item], links: [{label, href}], image: {src, alt, width},
+ * note, math: [formula], after: [paragraph], defs: [[term, text]]}`, rendered in that order. A list item is either
+ * a string or `{text, image, note}`, so a screenshot can sit inside the step it belongs to. Numbers, formulas,
+ * table and field names are the same in every language.
  */
+export interface ChartDataGuideImage {
+  src: string;
+  alt: string;
+  /** A width cap in px, for screenshots that should render smaller than the guide's column. */
+  width?: number;
+}
+
+export interface ChartDataGuideItem {
+  text: string;
+  /** A screenshot shown right under this item. */
+  image?: ChartDataGuideImage;
+  /** A short callout shown right under this item's screenshot. */
+  note?: string;
+}
+
 export interface ChartDataGuideSection {
   /** A stable anchor for links into the guide; sections without one are numbered. */
   id?: string;
   title: string;
   body?: readonly string[];
+  /** A bullet or ordered list below the paragraphs. */
+  items?: readonly (string | ChartDataGuideItem)[];
+  ordered?: boolean;
+  /** External or site links below the list, e.g. downloads. */
+  links?: ReadonlyArray<{ label: string; href: string }>;
+  /** A screenshot or diagram below the list. */
+  image?: ChartDataGuideImage;
+  /** A short callout below the image. */
+  note?: string;
   math?: readonly string[];
   after?: readonly string[];
   defs?: ReadonlyArray<readonly [string, string]>;

@@ -2,10 +2,12 @@ import AccountPanel from "@/components/account/AccountPanel";
 import OpenPlatformDocsRedirect from "@/components/account/OpenPlatformDocsRedirect";
 import OpenPlatformPage from "@/components/account/OpenPlatformPage";
 import PlayerPageView from "@/components/account/PlayerPageView";
+import GuideView from "@/components/chart-data/GuideView";
 import PageHeader from "@/components/shell/PageHeader";
 import type { AppLocale } from "@/config/locales";
 import { openPlatformDocsUrl } from "@/config/site";
 import { t } from "@/i18n";
+import { getBoxTutorial } from "@/i18n/guides/box-tutorial";
 import { localizePath } from "@/i18n/routing";
 import { getAvatarBands } from "@/lib/account/avatar-options";
 import { resolveDocsUrl } from "@/lib/account/docs-url";
@@ -26,6 +28,25 @@ export async function AccountServerPage({ locale }: { locale: AppLocale }) {
 
 export function OpenPlatformServerPage({ locale }: { locale: AppLocale }) {
   return <OpenPlatformPage locale={locale} />;
+}
+
+/** The StarMoe Box save guide: a rooted Android VM for phones that are not rooted. */
+export function BoxGuideServerPage({ locale }: { locale: AppLocale }) {
+  const guide = getBoxTutorial(locale);
+  return (
+    <PageHeader
+      locale={locale}
+      titleKey="deckWorkspace.boxGuide.title"
+      descriptionKey="deckWorkspace.boxGuide.description"
+      showDescription={false}
+    >
+      <div className="mn-cd">
+        <div className="mn-cd-main">
+          <GuideView guide={guide} />
+        </div>
+      </div>
+    </PageHeader>
+  );
 }
 
 export function OpenPlatformDocsServerPage({ locale }: { locale: AppLocale }) {

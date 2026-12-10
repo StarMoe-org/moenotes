@@ -6,53 +6,43 @@ import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { accountLoginUrl, STARMOE_BOX_APP } from "@/config/account";
 import { t } from "@/i18n";
+import { localizePath } from "@/i18n/routing";
 import { Icon } from "@/components/shared/icons";
 import Modal from "@/components/shared/Modal";
 import { GameSaveError, type GameSaveErrorCode, type GameSaveMeta } from "@/lib/account/game-saves";
 import { gameSaveCounts, type GameSaveCounts, type GameSaveDerivation } from "@/lib/box/game-save";
 import { fetchGameSave, type LoadedGameSave } from "@/lib/box/game-save-source";
 import type { BoxSaveLink } from "@/lib/box/model";
-import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
 import CollectionIcon from "./CollectionIcon";
 import type { GameSaveList, LinkedGameSaveState } from "./use-game-save";
 
 const dateTime = (locale: AppLocale, at: number) => new Date(at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 const errorCode = (error: unknown): GameSaveErrorCode => error instanceof GameSaveError ? error.code : "invalid";
-const TOKEN_NOTICE_STORAGE_KEY = `moenotes:starmoe-box-token-notice:${STARMOE_BOX_APP.minRecommendedVersion}`;
 
 /**
- * Dismissible MD3 tonal info banner explaining StarMoe Box's `unable to fetch refresh token` error
- * (expired login session on <= v0.1.3 without update checks or localized prompts) and linking v0.1.4+.
+ * MD3 tonal info banner explaining the 1.3.1 save move to app-private storage, the root requirement and
+ * StarMoe Box v0.1.5+, with links to the download, the Android VM tutorial and the release notes.
  */
-export function StarMoeBoxTokenNotice({ locale }: { locale: AppLocale }) {
+export function StarMoeBoxSaveNotice({ locale }: { locale: AppLocale }) {
   const gs = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.gameSave.${key}`, values);
-  const [dismissed, setDismissed] = useState(false);
-  useEffect(() => {
-    setDismissed(safeGetLocalStorage(TOKEN_NOTICE_STORAGE_KEY) === "1");
-  }, []);
-  if (dismissed) return null;
-  function dismiss() {
-    safeSetLocalStorage(TOKEN_NOTICE_STORAGE_KEY, "1");
-    setDismissed(true);
-  }
   return (
-    <section className="dw-md3-notice" aria-label={gs("tokenNoticeTitle")} data-testid="starmoe-box-token-notice">
+    <section className="dw-md3-notice" aria-label={gs("saveNoticeTitle")} data-testid="starmoe-box-save-notice">
       <span className="dw-md3-notice-icon" aria-hidden="true">
         <Icon name="info" className="h-5 w-5" />
       </span>
       <div className="dw-md3-notice-copy">
-        <strong>{gs("tokenNoticeTitle")}</strong>
-        <p>{gs("tokenNoticeBody", { version: STARMOE_BOX_APP.minRecommendedVersion })}</p>
+        <strong>{gs("saveNoticeTitle")}</strong>
+        <p>{gs("saveNoticeBody", { version: STARMOE_BOX_APP.minRecommendedVersion })}</p>
       </div>
       <div className="dw-md3-notice-actions">
         <Button variant="tonal" size="small" href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">
           {gs("appDownloadLatest", { version: STARMOE_BOX_APP.minRecommendedVersion })}
         </Button>
+        <Button variant="text" size="small" href={localizePath(STARMOE_BOX_APP.guide, locale)} target="_blank" rel="noopener noreferrer">
+          {gs("appGuide")}
+        </Button>
         <Button variant="text" size="small" href={STARMOE_BOX_APP.releases} target="_blank" rel="noopener noreferrer">
           {gs("appReleases")}
-        </Button>
-        <Button variant="text" size="small" onClick={dismiss}>
-          {gs("tokenNoticeDismiss")}
         </Button>
       </div>
     </section>
@@ -84,7 +74,7 @@ export function GameSaveHint({ locale, server, list, returnTo, onPick }: { local
   if (list.access === "signed-out") return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("signInPrompt")}</span><a href={accountLoginUrl(locale, returnTo)}>{gs("signIn")}</a></p>;
   if (list.access !== "signed-in") return null;
   if (list.error) return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("listError")}</span><button type="button" className="cb-save-hint-action" onClick={() => void list.refresh()}>{gs("retry")}</button></p>;
-  if (list.saves?.length === 0) return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("noSaves", { server: t(locale, `gameServer.names.${server}`) })}</span><a href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">{gs("appDownload")}</a><button type="button" className="cb-save-hint-action" onClick={() => void list.refresh()}>{gs("refreshUploads")}</button></p>;
+  if (list.saves?.length === 0) return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("noSaves", { server: t(locale, `gameServer.names.${server}`) })}</span><a href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">{gs("appDownload")}</a><a href={localizePath(STARMOE_BOX_APP.guide, locale)} target="_blank" rel="noopener noreferrer">{gs("appGuide")}</a><button type="button" className="cb-save-hint-action" onClick={() => void list.refresh()}>{gs("refreshUploads")}</button></p>;
   if (onPick && list.saves?.length) return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("pickPrompt")}</span><button type="button" className="cb-save-hint-action" onClick={onPick}>{gs("importAction")}</button></p>;
   return null;
 }
@@ -130,10 +120,10 @@ export function GameSavePicker({ locale, server, isOpen, onClose, list, busy, on
   }
   return <Modal historyNavigation={false} isOpen={isOpen} onClose={onClose} title={gs("pickerTitle")} closeLabel={t(locale, "deckWorkspace.close")} size="lg">
     <div className="dw-dialog cb-save-picker">
-      <p className="dw-muted">{gs("appIntro")}</p>
+      <p className="dw-muted">{gs("appIntro", { version: STARMOE_BOX_APP.minRecommendedVersion })}</p>
       <ol className="cb-app-steps"><li>{gs("appStepInstall")}</li><li>{gs("appStepUpload")}</li><li>{gs("appStepReturn")}</li></ol>
       <div className="cb-app-actions"><a className={!saves?.length ? "dw-primary" : ""} href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">{gs("appDownload")}</a>
-        <a href={STARMOE_BOX_APP.guide} target="_blank" rel="noopener noreferrer">{gs("appGuide")}</a>
+        <a href={localizePath(STARMOE_BOX_APP.guide, locale)} target="_blank" rel="noopener noreferrer">{gs("appGuide")}</a>
         <a href={STARMOE_BOX_APP.releases} target="_blank" rel="noopener noreferrer">{gs("appReleases")}</a></div>
       <StarMoeBoxTokenHelp locale={locale} />
       {list.access === "signed-out" ? <p className="cb-save-hint"><span>{gs("signInPrompt")}</span><a href={accountLoginUrl(locale, returnTo)}>{gs("signIn")}</a></p>

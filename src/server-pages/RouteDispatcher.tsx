@@ -5,7 +5,7 @@ import { localizePath } from "@/i18n/routing";
 import type { DetailSemanticSeoData } from "@/lib/seo/entity-seo";
 import { isChapterSection } from "@/lib/story/sections";
 import AboutServerPage from "@/server-pages/AboutServerPage";
-import { AccountServerPage, OpenPlatformDocsServerPage, OpenPlatformServerPage, PlayerServerPage } from "@/server-pages/AccountServerPages";
+import { AccountServerPage, BoxGuideServerPage, OpenPlatformDocsServerPage, OpenPlatformServerPage, PlayerServerPage } from "@/server-pages/AccountServerPages";
 import {
   BackgroundsServerPage,
   BandItemsServerPage,
@@ -321,6 +321,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <DeckGuideServerPage locale={locale} />
+        </>
+      );
+    case "box-guide":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <BoxGuideServerPage locale={locale} />
         </>
       );
     case "design-system":
