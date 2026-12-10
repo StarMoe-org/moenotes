@@ -19,6 +19,12 @@ export interface SiteConfig {
     discord: { name: string; url: string };
     qq: { name: string; number: string; url: string };
   };
+  /** The open feature-request forms linked from the home banner and the one-time notice. */
+  feedbackForms: {
+    googleZh: string;
+    googleEn: string;
+    tencent: string;
+  };
   contact: {
     email: string;
     feedbackUrl: string;
@@ -59,6 +65,11 @@ export const siteConfig: SiteConfig = {
   community: {
     discord: { name: "StarMoe", url: "https://discord.gg/6JQMVQ2Mku" },
     qq: { name: "Moenotes", number: "1139623525", url: "https://qm.qq.com/q/OkB6tqOUa6" },
+  },
+  feedbackForms: {
+    googleZh: "https://forms.gle/8yHc6Nru3pJtZ6FD8",
+    googleEn: "https://forms.gle/h1uUmYhRL8z6gp3p6",
+    tencent: "https://docs.qq.com/form/page/DTFZ6VVFKYk9HamdS",
   },
   contact: {
     email: "mail@exmeaning.com",

@@ -1,12 +1,14 @@
+import HomeAnnouncement from "@/components/home/HomeAnnouncement";
 import HomeCarousel from "@/components/home/HomeCarousel";
 import HomeHighlights from "@/components/home/HomeHighlights";
 import HomeLayoutEditor from "@/components/home/HomeLayoutEditor";
 import HomeUpdates, { type HomeAvailability } from "@/components/home/HomeUpdates";
 import RouteGlyph from "@/components/shared/RouteGlyph";
 import SectionHeading from "@/components/shared/SectionHeading";
-import type { AppLocale } from "@/config/locales";
+import { HTML_LANG, type AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
+import { feedbackCallLocale, getFeedbackCall } from "@/i18n/announcements/feedback-call";
 import { localizePath } from "@/i18n/routing";
 import { getBuildCards, getBuildHomeData, getBuildMusic, getBuildSupportCards } from "@/lib/masterdata/build-data";
 import { getBuildServers } from "@/lib/masterdata/build-servers";
@@ -45,6 +47,7 @@ export default async function HomeServerPage({ locale }: { locale: AppLocale }) 
   return (
     <div className="pb-4">
       <h1 className="sr-only">{t(locale, "home.heading")}</h1>
+      <HomeAnnouncement call={getFeedbackCall(locale)} lang={HTML_LANG[feedbackCallLocale(locale)]} />
       <div className="mb-2 flex justify-end">
         <HomeLayoutEditor locale={locale} />
       </div>
