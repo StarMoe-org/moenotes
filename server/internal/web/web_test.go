@@ -176,6 +176,24 @@ func TestPlayerPagePreview(t *testing.T) {
 	}
 }
 
+func TestPlayerPagePreviewPrefersTheComputedRank(t *testing.T) {
+	roots, _ := setup(t)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/players/jp/55286871250" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"profile":{"name":"す"},"rank":110,"brief":{"level":8437}}`))
+	}))
+	defer api.Close()
+	site := siteconfig.Current()
+	pages := &PlayerPages{Roots: roots, Site: site, APIOrigin: api.URL, Client: api.Client(), Fallback: &Static{Roots: roots, Site: site}}
+	body := serve(pages, http.MethodGet, "/u/jp/55286871250", nil).Body.String()
+	if !strings.Contains(body, "Lv.110") || strings.Contains(body, "Lv.8437") {
+		t.Fatalf("preview = %s", body)
+	}
+}
+
 func TestPlayerPageWithoutAPIUsesShell(t *testing.T) {
 	roots, _ := setup(t)
 	site := siteconfig.Current()

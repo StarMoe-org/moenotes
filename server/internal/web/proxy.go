@@ -207,6 +207,9 @@ func (p *PlayerPages) lookup(ctx context.Context, server, profileID string) *pla
 					Profile *struct {
 						Name any `json:"name"`
 					} `json:"profile"`
+					// Rank is starmoe-api's computed player rank. Older stored profiles have none; their brief's
+					// level is the game's chat brief, which is not the rank on every server.
+					Rank  any `json:"rank"`
 					Brief *struct {
 						Level any `json:"level"`
 					} `json:"brief"`
@@ -214,7 +217,8 @@ func (p *PlayerPages) lookup(ctx context.Context, server, profileID string) *pla
 				if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&body) == nil && body.Profile != nil {
 					if name, ok := body.Profile.Name.(string); ok && strings.TrimSpace(name) != "" {
 						meta = &playerMeta{name: strings.TrimSpace(name), profileID: profileID}
-						if body.Brief != nil {
+						meta.level = level(body.Rank)
+						if meta.level == 0 && body.Brief != nil {
 							meta.level = level(body.Brief.Level)
 						}
 					}

@@ -8,7 +8,8 @@ import type { AppLocale } from "@/config/locales";
 import { playerPagePath } from "@/config/players";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import type { PlayerSnapshot } from "@/lib/account/player-profile";
+import type { PlayerRanks, PlayerSnapshot } from "@/lib/account/player-profile";
+import { snapshotLevel } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { renderShareImage, SHARE_HEIGHT, SHARE_WIDTH } from "@/lib/account/share-image";
 import { serverAssetUrl } from "@/lib/assets/release";
@@ -18,6 +19,8 @@ interface Props {
   locale: AppLocale;
   snapshot: PlayerSnapshot;
   cards: ReadonlyMap<number, ProfileCardInfo>;
+  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
+  playerRanks?: PlayerRanks | undefined;
   /** Whether the profile page is public: only then does the image carry its address. */
   isPublic: boolean;
   /** The signed-in holder's own profile: its card images are read as theirs, so a private page works too. */
@@ -28,7 +31,7 @@ interface Props {
 type Status = "idle" | "rendering" | "ready" | "failed";
 
 /** Draws the portrait share image in the browser and offers to save, copy or share it. */
-export default function ShareImageButton({ locale, snapshot, cards, isPublic, own = false, stampButton }: Props) {
+export default function ShareImageButton({ locale, snapshot, cards, playerRanks, isPublic, own = false, stampButton }: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [blob, setBlob] = useState<Blob | null>(null);
@@ -47,6 +50,7 @@ export default function ShareImageButton({ locale, snapshot, cards, isPublic, ow
     setCopied(false);
     const card = snapshot.favoriteCard ? cards.get(snapshot.favoriteCard.cardId) : undefined;
     const server = t(locale, `account.games.servers.${snapshot.server}`);
+    const level = snapshotLevel(snapshot, playerRanks);
     const link = isPublic ? new URL(localizePath(playerPagePath(snapshot.server, snapshot.profileId), locale), window.location.origin) : null;
     try {
       const image = await renderShareImage(
@@ -54,7 +58,7 @@ export default function ShareImageButton({ locale, snapshot, cards, isPublic, ow
           name: snapshot.name ?? t(locale, "account.games.unnamed"),
           subtitle: `${server} · ID ${snapshot.profileId}`,
           stats: [
-            { label: t(locale, "account.profile.level"), value: snapshot.level === null ? "—" : `Lv.${snapshot.level}` },
+            { label: t(locale, "account.profile.level"), value: level === null ? "—" : `Lv.${level}` },
             { label: t(locale, "account.profile.favorites"), value: snapshot.favorites === null ? "—" : String(snapshot.favorites) },
           ],
           badge: t(locale, "player.verified"),

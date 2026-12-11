@@ -22,7 +22,7 @@ import {
   setGameAccountPublic,
   verifyGameAccount,
 } from "@/lib/account/game-accounts";
-import type { PlayerSnapshot } from "@/lib/account/player-profile";
+import type { PlayerRanks, PlayerSnapshot } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 
 interface Props {
@@ -31,6 +31,8 @@ interface Props {
   stampButton: string;
   /** Build time data from profile-cards.ts. */
   cards: ProfileCardInfo[];
+  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
+  playerRanks?: PlayerRanks | undefined;
 }
 
 /** A message for the card; `account` ties it to that account's row, otherwise it shows under the card. */
@@ -64,7 +66,7 @@ const keyOf = (account: { server: GameServer; profileId: string }) => `${account
  * puts the code in their in-game name and verifies, and starmoe-api reads the public profile to see it (its
  * README, "Game accounts").
  */
-export default function GameAccounts({ locale, panel, stampButton, cards }: Props) {
+export default function GameAccounts({ locale, panel, stampButton, cards, playerRanks }: Props) {
   const cardMap = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const [state, setState] = useState<GameAccountsState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -143,6 +145,7 @@ export default function GameAccounts({ locale, panel, stampButton, cards }: Prop
                 stampButton={stampButton}
                 open={open === key}
                 cards={cardMap}
+                playerRanks={playerRanks}
                 notice={notice?.account === key ? notice : null}
                 canVerify={state.available}
                 onToggle={() => {
@@ -219,6 +222,7 @@ interface RowProps {
   stampButton: string;
   open: boolean;
   cards: ReadonlyMap<number, ProfileCardInfo>;
+  playerRanks?: PlayerRanks | undefined;
   notice: Notice | null;
   canVerify: boolean;
   onToggle: () => void;
@@ -229,7 +233,7 @@ interface RowProps {
 }
 
 function AccountRow(props: RowProps) {
-  const { locale, account, busy, stampButton, open, cards, notice, canVerify, onToggle, onVerify, onRefresh, onRemove, onPublic } = props;
+  const { locale, account, busy, stampButton, open, cards, playerRanks, notice, canVerify, onToggle, onVerify, onRefresh, onRemove, onPublic } = props;
   const [confirming, setConfirming] = useState(false);
   const meta = account.verifiedAt
     ? t(locale, "account.games.verifiedMeta", {
@@ -286,7 +290,7 @@ function AccountRow(props: RowProps) {
         <VerifyPanel locale={locale} code={account.code} busy={busy} stampButton={stampButton} onVerify={onVerify} onRefresh={onRefresh} />
       )}
       {open && account.verified && (
-        <ProfilePanel locale={locale} account={account} cards={cards} busy={busy} stampButton={stampButton} onPublic={onPublic} />
+        <ProfilePanel locale={locale} account={account} cards={cards} playerRanks={playerRanks} busy={busy} stampButton={stampButton} onPublic={onPublic} />
       )}
       {notice && <NoticeLine notice={notice} />}
     </li>
@@ -298,6 +302,7 @@ function ProfilePanel({
   locale,
   account,
   cards,
+  playerRanks,
   busy,
   stampButton,
   onPublic,
@@ -305,6 +310,7 @@ function ProfilePanel({
   locale: AppLocale;
   account: GameAccount;
   cards: ReadonlyMap<number, ProfileCardInfo>;
+  playerRanks?: PlayerRanks | undefined;
   busy: boolean;
   stampButton: string;
   onPublic: (isPublic: boolean) => void;
@@ -343,7 +349,7 @@ function ProfilePanel({
   return (
     <div className="mt-3 space-y-4 rounded-shape-lg border border-outline-variant p-4">
       {snapshot ? (
-        <PlayerProfileCard locale={locale} snapshot={snapshot} cards={cards} own />
+        <PlayerProfileCard locale={locale} snapshot={snapshot} cards={cards} playerRanks={playerRanks} own />
       ) : (
         !error && <SiriusLoader locale={locale} compact label={t(locale, "account.profile.loading")} />
       )}
@@ -372,7 +378,7 @@ function ProfilePanel({
         <button type="button" disabled={refreshing} onClick={() => void refresh()} className={stampButton}>
           {t(locale, refreshing ? "account.games.checking" : "account.profile.refresh")}
         </button>
-        {snapshot && <ShareImageButton locale={locale} snapshot={snapshot} cards={cards} isPublic={account.public} own stampButton={stampButton} />}
+        {snapshot && <ShareImageButton locale={locale} snapshot={snapshot} cards={cards} playerRanks={playerRanks} isPublic={account.public} own stampButton={stampButton} />}
       </div>
       {account.public && <PublicLink locale={locale} account={account} stampButton={stampButton} />}
     </div>

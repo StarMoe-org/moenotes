@@ -11,17 +11,19 @@ import { getBoxTutorial } from "@/i18n/guides/box-tutorial";
 import { localizePath } from "@/i18n/routing";
 import { getAvatarBands } from "@/lib/account/avatar-options";
 import { resolveDocsUrl } from "@/lib/account/docs-url";
+import { playerRanksOf } from "@/lib/account/player-profile";
 import { getProfileCards } from "@/lib/account/profile-cards";
+import { getBuildProgressionReferences } from "@/lib/masterdata/build-progression";
 import { getRoutePathById } from "@/lib/route/registry";
 
 export async function AccountServerPage({ locale }: { locale: AppLocale }) {
-  const [bands, cards] = await Promise.all([getAvatarBands(locale), getProfileCards(locale)]);
+  const [bands, cards, progression] = await Promise.all([getAvatarBands(locale), getProfileCards(locale), getBuildProgressionReferences()]);
   return (
     <PageHeader locale={locale} titleKey="account.title" descriptionKey="account.description">
       <a href={localizePath(getRoutePathById("card-box"), locale)} className="md3-button md3-button--outlined mb-5">
         {t(locale, "deckWorkspace.boxTitle")}
       </a>
-      <AccountPanel locale={locale} bands={bands} cards={cards} />
+      <AccountPanel locale={locale} bands={bands} cards={cards} playerRanks={playerRanksOf(progression)} />
     </PageHeader>
   );
 }
@@ -78,10 +80,10 @@ export function OpenPlatformDocsServerPage({ locale }: { locale: AppLocale }) {
 }
 
 export async function PlayerServerPage({ locale }: { locale: AppLocale }) {
-  const cards = await getProfileCards(locale);
+  const [cards, progression] = await Promise.all([getProfileCards(locale), getBuildProgressionReferences()]);
   return (
     <PageHeader locale={locale} titleKey="player.title" descriptionKey="player.description">
-      <PlayerPageView locale={locale} cards={cards} />
+      <PlayerPageView locale={locale} cards={cards} playerRanks={playerRanksOf(progression)} />
     </PageHeader>
   );
 }
