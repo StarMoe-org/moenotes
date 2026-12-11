@@ -408,7 +408,7 @@ export function getBuildThemeBandsByLocale(): Promise<Partial<Record<AppLocale, 
 
 export function musicOn(server: GameServer, locale: AppLocale): Promise<MusicViewModel[]> {
   return memo(`music:${server}:${locale}`, async () => {
-    const [music, scores, characters, bands, textTable, sounds, cueSheets] = await Promise.all([
+    const [music, scores, characters, bands, textTable, sounds, cueSheets, events, challengeMusic] = await Promise.all([
       table<RawMusic>("MasterLiveMusic.json", server),
       table<RawMusicScore>("MasterLiveMusicScore.json", server),
       table<RawMusicCharacter>("MasterCharacter.json", server),
@@ -416,10 +416,15 @@ export function musicOn(server: GameServer, locale: AppLocale): Promise<MusicVie
       texts(server),
       table<{ id: number; cueName: string; soundCueSheetID: number }>("MasterSound.json", server),
       table<{ id: number; cueSheetName: string }>("MasterSoundCueSheet.json", server),
+      table<RawEvent>("MasterEvent.json", server).catch(() => ({ _allData: [] as RawEvent[] })),
+      table<RawChallengeMusic>("MasterChallengeMusic.json", server).catch(() => ({ _allData: [] as RawChallengeMusic[] })),
     ]);
     const sheetNames = new Map(cueSheets._allData.map((sheet) => [sheet.id, sheet.cueSheetName]));
     const soundCues = sounds._allData.map((sound) => ({ id: sound.id, cueName: sound.cueName, cueSheetName: sheetNames.get(sound.soundCueSheetID) ?? "" }));
-    return normalizeMusic(music._allData, scores._allData, characters._allData, bands._allData, textTable._allData, locale, soundCues);
+    return normalizeMusic(music._allData, scores._allData, characters._allData, bands._allData, textTable._allData, locale, soundCues, {
+      events: events._allData,
+      challengeMusic: challengeMusic._allData,
+    });
   });
 }
 
