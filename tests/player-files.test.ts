@@ -234,4 +234,38 @@ describe("player file fetch", () => {
       scope.window = original;
     }
   });
+
+  test("a manifest whose body the edge cut short is read once more past the cache", async () => {
+    // The player reads a manifest itself, so the wrapper has to notice the cut body before handing it on.
+    const cut = () => ({ ok: true, status: 200, type: "cors", headers: new Headers(),
+      text: async () => { throw new TypeError("Failed to fetch"); } }) as unknown as Response;
+    const urls: string[] = [];
+    const network = (async (input: RequestInfo | URL) => {
+      urls.push(url(input));
+      return urls.length === 1 ? cut() : body(JSON.stringify({ files: {} }));
+    }) as typeof globalThis.fetch;
+    const response = await createPlayerFileFetch("chart", { network })(`${assetConfig.chartSite}/charts/1_expert.json`);
+    expect(await response.json()).toEqual({ files: {} });
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain("_read=");
+  });
+
+  test("a Request's own signal stops the second attempt", async () => {
+    const scope = globalThis as { window?: unknown };
+    const original = scope.window;
+    scope.window = { indexedDB: {}, location: { href: "https://bdon.moe/" } };
+    try {
+      const controller = new AbortController(), urls: string[] = [];
+      const network = (async (input: RequestInfo | URL) => {
+        urls.push(url(input));
+        controller.abort();
+        throw new TypeError("Failed to fetch");
+      }) as typeof globalThis.fetch;
+      const request = new Request(`${assetConfig.chartSite}/assets/${hash}.json`, { signal: controller.signal });
+      await expect(createPlayerFileFetch("chart", { network })(request)).rejects.toThrow("Failed to fetch");
+      expect(urls).toHaveLength(1);
+    } finally {
+      scope.window = original;
+    }
+  });
 });

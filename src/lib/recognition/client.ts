@@ -1,5 +1,6 @@
 import type { RecognitionArtIdentity, RecognitionConfiguration, RecognitionSource } from "./protocol";
 import { RecognitionError } from "./errors";
+import { pastEdgeCache } from "@/lib/cache/edge-retry";
 
 /** A gallery card's Master art reference, as recorded when the gallery was built. */
 export type RecognitionGalleryIdentity = Pick<RecognitionArtIdentity, "assetId" | "characterIds" | "rarity" | "cardType">;
@@ -34,7 +35,7 @@ async function download(url: string, signal: AbortSignal, init: RequestInit = {}
   try { return await readOnce(url, signal, init); }
   catch (error) {
     if (signal.aborted || !worthRetrying(error)) throw error;
-    return readOnce(pastCache(url), signal, init);
+    return readOnce(pastEdgeCache(url), signal, init);
   }
 }
 async function readOnce(url: string, signal: AbortSignal, init: RequestInit): Promise<ArrayBuffer> {
@@ -47,8 +48,6 @@ async function readOnce(url: string, signal: AbortSignal, init: RequestInit): Pr
 }
 /** A 4xx is the file's own answer; a refusal or a cut-short body (no status) or a 5xx may pass at the origin. */
 const worthRetrying = (error: unknown): boolean => !(error instanceof RecognitionError) || !error.detail || /^HTTP 5\d\d$/.test(error.detail);
-/** `url` addressed past the CDN cache: a query the edge does not hold, answered by the origin. */
-const pastCache = (url: string): string => { const target = new URL(url); target.searchParams.set("_read", String(Date.now())); return target.href; };
 async function verified(url: string, expected: { sha256: string; bytes?: number }, signal: AbortSignal): Promise<ArrayBuffer> {
   const bytes = await download(url, signal);
   if (expected.bytes !== undefined && bytes.byteLength !== expected.bytes || await recognitionDigest(bytes) !== expected.sha256) throw new RecognitionError("manifestHash");

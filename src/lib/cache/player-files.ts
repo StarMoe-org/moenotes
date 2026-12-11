@@ -2,6 +2,7 @@ import { assetConfig } from "@/config/assets";
 import { cacheConfig } from "@/config/cache";
 import type { AssetCacheStats } from "@/lib/cache/asset-cache";
 import { getNativeFetch, isAssetCacheBypassed } from "@/lib/cache/cached-fetch";
+import { pastEdgeCache } from "@/lib/cache/edge-retry";
 import {
   STORE_PLAYER_FILE_INFO,
   STORE_PLAYER_FILES,
@@ -89,7 +90,10 @@ export function createPlayerFileFetch(fallback: PlayerFileKind, options: PlayerF
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const network = options.network ?? getNativeFetch();
     const key = getCacheablePlayerFileKey(input, init);
-    if (!key) return learnFromManifest(requestUrl(input), await fetchWithRetry(network, input, init));
+    if (!key) {
+      const response = await fetchWithRetry(network, input, init);
+      return learnFromManifest(requestUrl(input), response, () => network(pastEdgeCache(requestUrl(input)), retryInit(input, init)));
+    }
 
     const learned = manifestKinds.get(key);
     const cached = await readPlayerFile(key, learned);
@@ -269,13 +273,17 @@ function getCacheablePlayerFileKey(input: RequestInfo | URL, init?: RequestInit)
  * Reads the kinds of the files a player site's manifest lists (a story's or a model's) from `response`, before the
  * player asks for them, and hands it on. Any other response is handed on unread.
  */
-async function learnFromManifest(url: string, response: Response): Promise<Response> {
+async function learnFromManifest(url: string, response: Response, again?: () => Promise<Response>): Promise<Response> {
   if (!response.ok || response.type === "opaque" || !isPlayerSiteManifestUrl(url)) return response;
   let text: string;
   try {
     text = await response.text();
   } catch {
-    return response;
+    // The edge cut the body short: the manifest is read once more past the cache, as its files are.
+    const retried = again ? await again().catch(() => null) : null;
+    if (!retried) return response;
+    if (!retried.ok) return retried;
+    try { text = await retried.text(); } catch { return retried; }
   }
   try {
     for (const [key, kind] of classifyManifestFiles(url, JSON.parse(text))) manifestKinds.set(key, kind);
@@ -418,22 +426,22 @@ async function readWithRetry(
 ): Promise<{ response: Response; blob: Blob | null }> {
   try {
     const read = await readNetwork(network, input, init);
-    if (!isEdgeFailure(read.response)) return read;
+    if (!isEdgeFailure(read.response) || !retryable(input)) return read;
   } catch (error) {
-    if (wasAborted(init, error)) throw error;
+    if (wasAborted(input, init, error) || !retryable(input)) throw error;
   }
-  return await readNetwork(network, pastCache(input), init);
+  return await readNetwork(network, pastEdgeCache(requestUrl(input)), retryInit(input, init));
 }
 
 /** A response the player reads as is (a manifest, an error page) gets the same second attempt, body untouched. */
 async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
     const response = await network(input, init);
-    if (!isEdgeFailure(response)) return response;
+    if (!isEdgeFailure(response) || !retryable(input)) return response;
   } catch (error) {
-    if (wasAborted(init, error)) throw error;
+    if (wasAborted(input, init, error) || !retryable(input)) throw error;
   }
-  return await network(pastCache(input), init);
+  return await network(pastEdgeCache(requestUrl(input)), retryInit(input, init));
 }
 
 /** One network read, body included: a body the edge cut short rejects here rather than in the player. */
@@ -451,15 +459,21 @@ function isEdgeFailure(response: Response): boolean {
   return response.status >= 500;
 }
 
-function wasAborted(init: RequestInit | undefined, error: unknown): boolean {
-  return init?.signal?.aborted === true || isAbort(error);
+function wasAborted(input: RequestInfo | URL, init: RequestInit | undefined, error: unknown): boolean {
+  return init?.signal?.aborted === true || (input instanceof Request && input.signal.aborted) || isAbort(error);
 }
 
-/** `input` addressed past the CDN cache, for the attempt after a failed read; the kept file's key stays the plain URL. */
-function pastCache(input: RequestInfo | URL): string {
-  const url = new URL(requestUrl(input), pageBase());
-  url.searchParams.set("_read", String(Date.now()));
-  return url.href;
+/** A request with a body cannot be replayed at another address; the player's reads are GETs. */
+function retryable(input: RequestInfo | URL): boolean {
+  return !(input instanceof Request) || input.method === "GET" || input.method === "HEAD";
+}
+
+/** The retry keeps a Request's own method, headers and signal: its caller expects an abort to stop both attempts. */
+function retryInit(input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined {
+  if (!(input instanceof Request)) return init;
+  return { ...init, method: input.method, headers: init?.headers ?? input.headers, credentials: init?.credentials ?? input.credentials,
+    mode: init?.mode ?? input.mode, cache: init?.cache ?? input.cache, redirect: init?.redirect ?? input.redirect,
+    integrity: init?.integrity ?? input.integrity, signal: init?.signal ?? input.signal };
 }
 
 function isAbort(error: unknown): boolean {

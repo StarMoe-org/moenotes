@@ -179,6 +179,15 @@ describe("music-data short-lived snapshot cache", () => {
     }
   });
 
+  test("an allocation failure is not read again", async () => {
+    // Reading a body this large can fail for want of memory; a second download would only repeat it.
+    const env = environment(), load = env.page();
+    env.fetch.mockImplementation(async () => ({ ok: true, status: 200,
+      arrayBuffer: async () => { throw new RangeError("Array buffer allocation failed"); } }) as unknown as Response);
+    await expect(load(SOURCE_A)).rejects.toThrow("allocation");
+    expect(env.fetch).toHaveBeenCalledTimes(1);
+  });
+
   test("expired snapshots are not served when the fresh network request fails", async () => {
     const env = environment(), load = env.page();
     await load(SOURCE_A);

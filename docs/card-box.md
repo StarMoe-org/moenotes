@@ -28,7 +28,7 @@ Screenshot upload is an alternative for a Box without a linked game save. The br
 
 ### Recognition runtime
 
-The Worker (`public/recognition/recognition-worker.js`) and its modules (`pipeline.mjs`, `ort-runtime-loader.js`) are served by this site, because a Worker script must be same-origin. Everything else is read from the recognition site, `assetConfig.recognition.site` (`PUBLIC_RECOGNITION_SITE`, default `https://storage.bdon.moe/moenotes`): the storage bucket into which the recognition workflow of StarMoe-org/nnnotes publishes a new bundle when a server's Master data gains cards.
+The Worker (`public/recognition/recognition-worker.js`) and its modules (`pipeline.mjs`, `ort-runtime-loader.js`, the shared `edge-fetch.js`) are served by this site, because a Worker script must be same-origin. Everything else is read from the recognition site, `assetConfig.recognition.site` (`PUBLIC_RECOGNITION_SITE`, default `https://storage.bdon.moe/moenotes`): the storage bucket into which the recognition workflow of StarMoe-org/nnnotes publishes a new bundle when a server's Master data gains cards.
 
 | Path | Content | Caching |
 | --- | --- | --- |

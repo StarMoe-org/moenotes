@@ -7,10 +7,14 @@
  * keys and normal reads. A CDN that sends `Access-Control-Allow-Origin: *` makes the retry unnecessary, not wrong.
  */
 
+/** A query value the edge cannot have cached: two readers retrying the same address never share a cache entry. */
+const readToken = (): string => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
 /** `url` addressed past the CDN cache: a query the edge has not seen, so the next read goes to the origin. */
-export function pastEdgeCache(url: string | URL, now = Date.now()): string {
+export function pastEdgeCache(url: string | URL, token: string | number = readToken()): string {
   const target = new URL(String(url), typeof window === "undefined" ? undefined : window.location.href);
-  target.searchParams.set("_read", String(now));
+  target.searchParams.set("_read", String(token));
   return target.href;
 }
 

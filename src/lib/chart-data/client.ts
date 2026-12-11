@@ -2,6 +2,7 @@ import { assetConfig } from "@/config/assets";
 import { cacheConfig } from "@/config/cache";
 import { deleteAssetCache, getAssetCache, setAssetCache, type AssetCacheEntry } from "@/lib/cache/asset-cache";
 import { getNativeFetch, isAssetCacheBypassed } from "@/lib/cache/cached-fetch";
+import { pastEdgeCache } from "@/lib/cache/edge-retry";
 import type { MusicData } from "./types";
 
 /** The major version of music-data.json this tool reads; a file of another major version is rejected. */
@@ -80,17 +81,15 @@ export function createMusicDataLoader(overrides: Partial<MusicDataCacheDependenc
     const blob = new Blob([bytes], { type: "application/json" });
     return { response, blob, data: validateMusicData(JSON.parse(new TextDecoder().decode(bytes))) };
   };
-  /** A 4xx or an incompatible format is the file's own answer; a CORS refusal, a cut-short body or a 5xx may pass. */
-  const worthRetrying = (error: unknown) => !(error instanceof MusicDataError) || /HTTP 5\d\d/.test(error.message);
+  /** A 4xx, an incompatible format or an allocation failure is the file's own answer; a CORS refusal, a cut-short body or a 5xx may pass. */
+  const worthRetrying = (error: unknown) => !(error instanceof RangeError) && (!(error instanceof MusicDataError) || /HTTP 5\d\d/.test(error.message));
   const network = async (url: string, key: string, cache: boolean): Promise<MusicData> => {
     let read: { response: Response; blob: Blob; data: MusicData };
     try {
       read = await readOnce(url);
     } catch (error) {
       if (!worthRetrying(error)) throw error;
-      const pastCache = new URL(url);
-      pastCache.searchParams.set("_read", String(dependencies.now()));
-      read = await readOnce(pastCache.href);
+      read = await readOnce(pastEdgeCache(url, dependencies.now()));
     }
     const { response, blob, data } = read;
     if (cache && !dependencies.bypass()) {

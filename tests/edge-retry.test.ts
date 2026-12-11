@@ -20,6 +20,10 @@ describe("pastEdgeCache", () => {
     expect(pastEdgeCache(`${base}?v=2`, 1234)).toBe(`${base}?v=2&_read=1234`);
     expect(pastEdgeCache(base, 1234)).toBe(`${base}?_read=1234`);
   });
+
+  test("every read gets a query of its own, so no two readers share an edge entry", () => {
+    expect(pastEdgeCache(base)).not.toBe(pastEdgeCache(base));
+  });
 });
 
 describe("fetchPastEdgeCache", () => {
@@ -35,7 +39,7 @@ describe("fetchPastEdgeCache", () => {
     const response = await fetchPastEdgeCache(base, undefined, network);
     expect(response.status).toBe(200);
     expect(urls).toHaveLength(2);
-    expect(urls[1]).toMatch(/[?&]_read=\d+/);
+    expect(urls[1]).toMatch(/[?&]_read=[\w-]+/);
     expect(urls[1]!.startsWith(`${base}?`)).toBe(true);
   });
 
