@@ -337,7 +337,9 @@ async function saveRemoteFile(url: string, filename: string): Promise<void> {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const objectUrl = window.URL.createObjectURL(await response.blob());
+    // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
+    // bytes as an ArrayBuffer arrive whole.
+    const objectUrl = window.URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: response.headers.get("content-type") ?? "" }));
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
     anchor.download = filename;

@@ -407,9 +407,9 @@ async function flushTouches(): Promise<void> {
 
 /**
  * The player sites' CDN keeps one copy per compression variant and streams a large file without a length: a copy
- * without CORS headers, or a body the edge cut short, rejects only when it is read. A chart loads six files at once
- * and gives the whole chart up on the first failure (ournotes-player), so a file is read once more past the CDN cache
- * — the origin sends the headers and the whole body — before the player is told it failed.
+ * without CORS headers, a body the edge cut short, or a 5xx rejects only when it is read. A chart loads six files at
+ * once and gives the whole chart up on the first failure (ournotes-player), so a file is read once more past the CDN
+ * cache — the origin sends the headers and the whole body — before the player is told it failed.
  */
 async function readWithRetry(
   network: typeof globalThis.fetch,
@@ -417,21 +417,23 @@ async function readWithRetry(
   init?: RequestInit,
 ): Promise<{ response: Response; blob: Blob | null }> {
   try {
-    return await readNetwork(network, input, init);
+    const read = await readNetwork(network, input, init);
+    if (!isEdgeFailure(read.response)) return read;
   } catch (error) {
-    if (init?.signal?.aborted || isAbort(error)) throw error;
-    return await readNetwork(network, pastCache(input), init);
+    if (wasAborted(init, error)) throw error;
   }
+  return await readNetwork(network, pastCache(input), init);
 }
 
 /** A response the player reads as is (a manifest, an error page) gets the same second attempt, body untouched. */
 async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
-    return await network(input, init);
+    const response = await network(input, init);
+    if (!isEdgeFailure(response)) return response;
   } catch (error) {
-    if (init?.signal?.aborted || isAbort(error)) throw error;
-    return await network(pastCache(input), init);
+    if (wasAborted(init, error)) throw error;
   }
+  return await network(pastCache(input), init);
 }
 
 /** One network read, body included: a body the edge cut short rejects here rather than in the player. */
@@ -442,6 +444,15 @@ async function readNetwork(network: typeof globalThis.fetch, input: RequestInfo 
   // bytes as an ArrayBuffer arrive whole. A chart's files are tens of megabytes.
   const bytes = await response.arrayBuffer();
   return { response, blob: new Blob([bytes], { type: response.headers.get("content-type") ?? "" }) };
+}
+
+/** A 5xx is the edge's answer, not the file's: the origin may still serve the same address. */
+function isEdgeFailure(response: Response): boolean {
+  return response.status >= 500;
+}
+
+function wasAborted(init: RequestInit | undefined, error: unknown): boolean {
+  return init?.signal?.aborted === true || isAbort(error);
 }
 
 /** `input` addressed past the CDN cache, for the attempt after a failed read; the kept file's key stays the plain URL. */

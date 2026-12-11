@@ -210,4 +210,28 @@ describe("player file fetch", () => {
     expect(urls).toHaveLength(2);
     expect(urls[1]).toContain("_read=");
   });
+
+  test("a 5xx answer is tried again, a 4xx is the file's own answer", async () => {
+    // The edge's own failures may pass at the origin; a missing file stays missing.
+    const scope = globalThis as { window?: unknown };
+    const original = scope.window;
+    scope.window = { indexedDB: {}, location: { href: "https://bdon.moe/" } };
+    try {
+      const served = async (status: number) => {
+        const urls: string[] = [];
+        const network = (async (input: RequestInfo | URL) => {
+          urls.push(url(input));
+          return urls.length === 1 ? new Response("unavailable", { status }) : body("file");
+        }) as typeof globalThis.fetch;
+        const response = await createPlayerFileFetch("chart", { network })(`${assetConfig.chartSite}/assets/${hash}.json`);
+        return { urls, status: response.status, text: await response.text() };
+      };
+      expect(await served(502)).toMatchObject({ text: "file" });
+      expect((await served(502)).urls).toHaveLength(2);
+      expect((await served(404)).urls).toHaveLength(1);
+      expect((await served(404)).status).toBe(404);
+    } finally {
+      scope.window = original;
+    }
+  });
 });
