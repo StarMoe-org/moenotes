@@ -1,4 +1,5 @@
 import { assetConfig } from "@/config/assets";
+import { fetchPastEdgeCache } from "@/lib/cache/edge-retry";
 import type {
   SlidePuzzleIndexItem,
   SlidePuzzleMeta,
@@ -37,7 +38,7 @@ async function fetchFromCandidates(path: string): Promise<string> {
 
   for (const url of urls) {
     try {
-      const res = await fetch(url);
+      const res = await fetchPastEdgeCache(url);
       if (res.ok) {
         return await res.text();
       }

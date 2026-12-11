@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import { fetchPastEdgeCache, isEdgeFailure, pastEdgeCache } from "../src/lib/cache/edge-retry";
+
+const base = "https://storage.bdon.moe/moenotes/models/adv_live2d_anon_002_casual_winter_01.json";
+
+function recordingNetwork(responses: Array<Response | Error>): { network: typeof globalThis.fetch; urls: string[] } {
+  const urls: string[] = [];
+  const network = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    const next = responses.shift();
+    if (!next) throw new Error("unexpected request");
+    if (next instanceof Error) throw next;
+    return next;
+  }) as typeof globalThis.fetch;
+  return { network, urls };
+}
+
+describe("pastEdgeCache", () => {
+  test("adds a read query the edge has not cached and keeps the address's own query", () => {
+    expect(pastEdgeCache(`${base}?v=2`, 1234)).toBe(`${base}?v=2&_read=1234`);
+    expect(pastEdgeCache(base, 1234)).toBe(`${base}?_read=1234`);
+  });
+});
+
+describe("fetchPastEdgeCache", () => {
+  test("returns a served response without a second request", async () => {
+    const { network, urls } = recordingNetwork([new Response("ok", { status: 200 })]);
+    const response = await fetchPastEdgeCache(base, undefined, network);
+    expect(response.status).toBe(200);
+    expect(urls).toEqual([base]);
+  });
+
+  test("a CORS/network failure is read once more past the cache", async () => {
+    const { network, urls } = recordingNetwork([new TypeError("NetworkError"), new Response("ok", { status: 200 })]);
+    const response = await fetchPastEdgeCache(base, undefined, network);
+    expect(response.status).toBe(200);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toMatch(/[?&]_read=\d+/);
+    expect(urls[1]!.startsWith(`${base}?`)).toBe(true);
+  });
+
+  test("a 5xx is read once more, a 4xx is the address's own answer", async () => {
+    const retried = recordingNetwork([new Response("busy", { status: 503 }), new Response("ok", { status: 200 })]);
+    expect((await fetchPastEdgeCache(base, undefined, retried.network)).status).toBe(200);
+    expect(retried.urls).toHaveLength(2);
+
+    const refused = recordingNetwork([new Response("missing", { status: 404 })]);
+    expect((await fetchPastEdgeCache(base, undefined, refused.network)).status).toBe(404);
+    expect(refused.urls).toHaveLength(1);
+  });
+
+  test("an aborted caller is not retried", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { network, urls } = recordingNetwork([new DOMException("The operation was aborted.", "AbortError")]);
+    await expect(fetchPastEdgeCache(base, { signal: controller.signal }, network)).rejects.toThrow();
+    expect(urls).toHaveLength(1);
+  });
+
+  test("isEdgeFailure names 5xx only", () => {
+    expect(isEdgeFailure(new Response(null, { status: 500 }))).toBe(true);
+    expect(isEdgeFailure(new Response(null, { status: 499 }))).toBe(false);
+  });
+});
