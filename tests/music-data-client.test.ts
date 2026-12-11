@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createMusicDataLoader, MUSIC_DATA_CACHE_TTL_MS, MUSIC_DATA_FORMAT } from "../src/lib/chart-data/client";
+import { createMusicDataLoader, fetchMusicReplayResource, MUSIC_DATA_CACHE_TTL_MS, MUSIC_DATA_FORMAT } from "../src/lib/chart-data/client";
 import type { AssetCacheEntry } from "../src/lib/cache/asset-cache";
 
 const SOURCE_A = "https://a.invalid/music-data/music-data.json";
@@ -160,6 +160,17 @@ describe("music-data short-lived snapshot cache", () => {
     expect([...env.disk.values()][0]!.url).toBe(SOURCE_A);
   });
 
+  test("the retry address is not shared between readers", async () => {
+    // A UUID, not the clock: two readers retrying in the same millisecond must not share one edge entry.
+    const env = environment(), load = env.page();
+    env.fetch.mockImplementation(async () => new Response("unavailable", { status: 503 }));
+    await expect(load(SOURCE_A)).rejects.toThrow("HTTP 503");
+    await expect(load(SOURCE_A)).rejects.toThrow("HTTP 503");
+    const retried = env.fetch.mock.calls.map(([url]) => String(url)).filter(url => url.includes("_read="));
+    expect(retried).toHaveLength(2);
+    expect(retried[0]).not.toBe(retried[1]);
+  });
+
   test("invalid network responses are never remembered or written", async () => {
     const cases = [
       [() => new Response("unavailable", { status: 503 }), 2],
@@ -232,5 +243,35 @@ describe("music-data short-lived snapshot cache", () => {
     write.resolve();
     await Promise.resolve();
     expect(env.disk.size).toBe(1);
+  });
+});
+
+describe("replay runtime resources", () => {
+  const url = "https://storage.bdon.moe/moenotes/music-data/replay/manifest.json";
+
+  test("a failed read is tried once more past the CDN cache", async () => {
+    const saved = globalThis.fetch, urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      if (urls.length === 1) throw new TypeError("Failed to fetch");
+      return new Response(new Uint8Array([1, 2, 3]));
+    }) as typeof fetch;
+    try {
+      expect([...new Uint8Array(await fetchMusicReplayResource(url))]).toEqual([1, 2, 3]);
+      expect(urls).toHaveLength(2);
+      expect(urls[1]).toContain("_read=");
+    } finally { globalThis.fetch = saved; }
+  });
+
+  test("a missing resource is not read again", async () => {
+    const saved = globalThis.fetch, urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response("missing", { status: 404 });
+    }) as typeof fetch;
+    try {
+      await expect(fetchMusicReplayResource(url)).rejects.toThrow("HTTP 404");
+      expect(urls).toHaveLength(1);
+    } finally { globalThis.fetch = saved; }
   });
 });

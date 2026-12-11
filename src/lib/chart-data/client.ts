@@ -34,6 +34,9 @@ function validateMusicData(data: unknown): MusicData {
   return data as MusicData;
 }
 
+/** A 4xx, an incompatible format or an allocation failure is the file's own answer; a CORS refusal, a cut-short body or a 5xx may pass. */
+const worthRetrying = (error: unknown) => !(error instanceof RangeError) && (!(error instanceof MusicDataError) || /HTTP 5\d\d/.test(error.message));
+
 /** A caller can leave a shared load without cancelling the other readers or losing its eventual cache entry. */
 function forCaller<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return task;
@@ -74,22 +77,24 @@ export function createMusicDataLoader(overrides: Partial<MusicDataCacheDependenc
   const readOnce = async (target: string): Promise<{ response: Response; blob: Blob; data: MusicData }> => {
     // Do not give a shared fetch one reader's signal. Bypass also avoids the global release-asset wrapper.
     const response = await dependencies.fetch(target, { credentials: "omit", headers: { Accept: "application/json" } });
-    if (!response.ok) throw new MusicDataError(`music-data.json: HTTP ${response.status}`);
+    if (!response.ok) {
+      // The edge's answer is not the file's: drop the body before a retry asks the origin.
+      void response.body?.cancel().catch(() => undefined);
+      throw new MusicDataError(`music-data.json: HTTP ${response.status}`);
+    }
     // Read as bytes: some browsers fail a Blob read of a body this large (TypeError: Failed to fetch) while the
     // same bytes as an ArrayBuffer arrive whole. The kept snapshot is a Blob either way.
     const bytes = await response.arrayBuffer();
     const blob = new Blob([bytes], { type: "application/json" });
     return { response, blob, data: validateMusicData(JSON.parse(new TextDecoder().decode(bytes))) };
   };
-  /** A 4xx, an incompatible format or an allocation failure is the file's own answer; a CORS refusal, a cut-short body or a 5xx may pass. */
-  const worthRetrying = (error: unknown) => !(error instanceof RangeError) && (!(error instanceof MusicDataError) || /HTTP 5\d\d/.test(error.message));
   const network = async (url: string, key: string, cache: boolean): Promise<MusicData> => {
     let read: { response: Response; blob: Blob; data: MusicData };
     try {
       read = await readOnce(url);
     } catch (error) {
       if (!worthRetrying(error)) throw error;
-      read = await readOnce(pastEdgeCache(url, dependencies.now()));
+      read = await readOnce(pastEdgeCache(url));
     }
     const { response, blob, data } = read;
     if (cache && !dependencies.bypass()) {
@@ -148,9 +153,24 @@ export async function fetchMusicData(signal?: AbortSignal): Promise<MusicData> {
   return loadMusicData(`${assetConfig.musicDataSite}/music-data.json`, signal);
 }
 
-/** Transport only. The replay bridge verifies the exact manifest SHA, size and snapshot identity. */
+/**
+ * Transport only. The replay bridge verifies the exact manifest SHA, size and snapshot identity. The replay runtime
+ * (manifest, deck data, engine JS and WASM) is read from the same bucket as the music data, so it gets the same one
+ * read past the CDN cache; the SHA-256 still decides what the engine sees.
+ */
 export async function fetchMusicReplayResource(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  try { return await readReplayResource(url, signal); }
+  catch (error) {
+    if (signal?.aborted || !worthRetrying(error)) throw error;
+    return readReplayResource(pastEdgeCache(url), signal);
+  }
+}
+async function readReplayResource(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   const response = await fetch(url, { credentials: "omit", signal: signal ?? null });
-  if (!response.ok) throw new MusicDataError(`Replay resource: HTTP ${response.status}`);
+  if (!response.ok) {
+    // The edge's answer is not the file's: drop the body before a retry asks the origin.
+    void response.body?.cancel().catch(() => undefined);
+    throw new MusicDataError(`Replay resource: HTTP ${response.status}`);
+  }
   return response.arrayBuffer();
 }

@@ -35,6 +35,8 @@ export async function fetchPastEdgeCache(
   try {
     const response = await network(input, init);
     if (!isEdgeFailure(response)) return response;
+    // The edge's answer, not the file's: drop the body before the origin is asked again.
+    void response.body?.cancel().catch(() => undefined);
   } catch (error) {
     if (init?.signal?.aborted) throw error;
   }

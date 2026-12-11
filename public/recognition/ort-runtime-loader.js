@@ -8,7 +8,11 @@
   const fetchPastCache = scope.moenotesFetchPastCache ?? ((url, signal, read) => read(url, signal));
   async function readRuntime(url, signal) {
     const response = await fetch(url, { signal, credentials: 'omit' });
-    if (!response.ok) { const error = new Error('runtimeHttp:' + response.status); error.status = response.status; throw error; }
+    if (!response.ok) {
+      // The edge's answer is not the file's: drop the body before the retry asks the origin.
+      void response.body?.cancel().catch(() => undefined);
+      const error = new Error('runtimeHttp:' + response.status); error.status = response.status; throw error;
+    }
     return response.arrayBuffer();
   }
   async function verified(record, control) {

@@ -53,6 +53,14 @@ describe("fetchPastEdgeCache", () => {
     expect(refused.urls).toHaveLength(1);
   });
 
+  test("the edge's failed answer is dropped before the origin is asked again", async () => {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel() { cancelled = true; } });
+    const { network } = recordingNetwork([new Response(body, { status: 503 }), new Response("ok", { status: 200 })]);
+    expect((await fetchPastEdgeCache(base, undefined, network)).status).toBe(200);
+    expect(cancelled).toBe(true);
+  });
+
   test("an aborted caller is not retried", async () => {
     const controller = new AbortController();
     controller.abort();

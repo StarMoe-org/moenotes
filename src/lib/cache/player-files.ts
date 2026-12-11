@@ -280,7 +280,11 @@ async function learnFromManifest(url: string, response: Response, again?: () => 
     text = await response.text();
   } catch {
     // The edge cut the body short: the manifest is read once more past the cache, as its files are.
-    const retried = again ? await again().catch(() => null) : null;
+    let retried: Response | null = null;
+    if (again) {
+      try { retried = await again(); }
+      catch (error) { if (isAbort(error)) throw error; }
+    }
     if (!retried) return response;
     if (!retried.ok) return retried;
     try { text = await retried.text(); } catch { return retried; }
@@ -426,9 +430,12 @@ async function readWithRetry(
 ): Promise<{ response: Response; blob: Blob | null }> {
   try {
     const read = await readNetwork(network, input, init);
-    if (!isEdgeFailure(read.response) || !retryable(input)) return read;
+    if (!isEdgeFailure(read.response)) return read;
+    if (!retryable(input, init)) return read;
+    // The edge's answer, not the file's: drop the body before the origin is asked again.
+    void read.response.body?.cancel().catch(() => undefined);
   } catch (error) {
-    if (wasAborted(input, init, error) || !retryable(input)) throw error;
+    if (wasAborted(input, init, error) || !retryable(input, init)) throw error;
   }
   return await readNetwork(network, pastEdgeCache(requestUrl(input)), retryInit(input, init));
 }
@@ -437,9 +444,11 @@ async function readWithRetry(
 async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
     const response = await network(input, init);
-    if (!isEdgeFailure(response) || !retryable(input)) return response;
+    if (!isEdgeFailure(response)) return response;
+    if (!retryable(input, init)) return response;
+    void response.body?.cancel().catch(() => undefined);
   } catch (error) {
-    if (wasAborted(input, init, error) || !retryable(input)) throw error;
+    if (wasAborted(input, init, error) || !retryable(input, init)) throw error;
   }
   return await network(pastEdgeCache(requestUrl(input)), retryInit(input, init));
 }
@@ -464,8 +473,9 @@ function wasAborted(input: RequestInfo | URL, init: RequestInit | undefined, err
 }
 
 /** A request with a body cannot be replayed at another address; the player's reads are GETs. */
-function retryable(input: RequestInfo | URL): boolean {
-  return !(input instanceof Request) || input.method === "GET" || input.method === "HEAD";
+function retryable(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  return (method === "GET" || method === "HEAD") && !init?.body;
 }
 
 /** The retry keeps a Request's own method, headers and signal: its caller expects an abort to stop both attempts. */

@@ -42,7 +42,11 @@ async function readOnce(url: string, signal: AbortSignal, init: RequestInit): Pr
   let response: Response;
   try { response = await fetch(url, { ...init, credentials: "omit", signal }); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
-  if (!response.ok) throw new RecognitionError("manifestFetch", `HTTP ${response.status}`);
+  if (!response.ok) {
+    // The edge's answer is not the file's: drop the body before a retry asks the origin.
+    void response.body?.cancel().catch(() => undefined);
+    throw new RecognitionError("manifestFetch", `HTTP ${response.status}`);
+  }
   try { return await response.arrayBuffer(); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
 }

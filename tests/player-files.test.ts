@@ -268,4 +268,33 @@ describe("player file fetch", () => {
       scope.window = original;
     }
   });
+
+  test("a request with a method or body that cannot be replayed is not tried again", async () => {
+    const urls: string[] = [];
+    const network = (async (input: RequestInfo | URL) => {
+      urls.push(url(input));
+      return new Response("unavailable", { status: 503 });
+    }) as typeof globalThis.fetch;
+    const response = await createPlayerFileFetch("chart", { network })(`${assetConfig.chartSite}/charts/1_expert.json`,
+      { method: "POST", body: "chart" });
+    expect(response.status).toBe(503);
+    expect(urls).toHaveLength(1);
+  });
+
+  test("an abort during the manifest retry reaches the caller", async () => {
+    // The first read's body was cut short; the retry is aborted, which must cancel the read rather than hand the
+    // broken response back to the player.
+    const controller = new AbortController(), urls: string[] = [];
+    const cut = () => ({ ok: true, status: 200, type: "cors", headers: new Headers(),
+      text: async () => { throw new TypeError("Failed to fetch"); } }) as unknown as Response;
+    const network = (async (input: RequestInfo | URL) => {
+      urls.push(url(input));
+      if (urls.length === 1) return cut();
+      controller.abort();
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }) as typeof globalThis.fetch;
+    const request = new Request(`${assetConfig.chartSite}/charts/1_expert.json`, { signal: controller.signal });
+    await expect(createPlayerFileFetch("chart", { network })(request)).rejects.toBeInstanceOf(DOMException);
+    expect(urls).toHaveLength(2);
+  });
 });

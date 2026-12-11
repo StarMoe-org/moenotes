@@ -10,7 +10,11 @@ const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest(
 // Bundle files are content-addressed (`<sha256>.<ext>`); a cached copy is used only if its bytes still match.
 async function readAsset(url, signal) {
   const response = await fetch(url, { signal, credentials: 'omit' });
-  if (!response.ok) { const error = new Error('assetHttp:' + response.status); error.status = response.status; throw error; }
+  if (!response.ok) {
+    // The edge's answer is not the file's: drop the body before the retry asks the origin.
+    void response.body?.cancel().catch(() => undefined);
+    const error = new Error('assetHttp:' + response.status); error.status = response.status; throw error;
+  }
   return response.arrayBuffer();
 }
 async function checkedFetch(url, expected, context, bytes) {
