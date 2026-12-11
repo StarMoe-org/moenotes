@@ -2,7 +2,7 @@ import type { AppLocale } from "@/config/locales";
 import { getAssetUrl } from "@/lib/assets/url";
 import { getCueUrl } from "@/lib/story/assets";
 import { isUsableMasterText, localizeMasterText, type MasterTextRow } from "@/lib/masterdata/localize-text";
-import { compareByStartDesc } from "@/lib/schedule";
+import { compareByStartDesc, parseMasterDate } from "@/lib/schedule";
 
 export interface MasterTable<T> {
   _allData: T[];
@@ -257,6 +257,81 @@ export function getMusicAudioUrl(sound: MusicSoundCue | undefined, locale: AppLo
   return sound ? getCueUrl(sound.cueSheetName, sound.cueName, locale) : undefined;
 }
 
+/** Minimal MasterEvent fields needed to determine when an event song first opens in-game. */
+export interface MusicEventSchedule {
+  id: number;
+  startAt: string;
+  musicId?: number;
+}
+
+/** Minimal MasterChallengeMusic fields linking a song to an event's Challenge Live. */
+export interface MusicChallengeEntry {
+  eventId: number;
+  liveMusicId: number;
+}
+
+/** Event tables used to resolve in-game song release dates before a song enters Free Live. */
+export interface MusicReleaseSources {
+  events?: readonly MusicEventSchedule[];
+  challengeMusic?: readonly MusicChallengeEntry[];
+}
+
+/**
+ * Maps each event-linked song id to its earliest associated event start timestamp.
+ * Event and Challenge Live songs open in-game at `MasterEvent.startAt`, whereas
+ * `MasterLiveMusic.startAt` often reflects when the track enters regular Free Live later.
+ */
+export function buildMusicEventStartMap(
+  events: readonly MusicEventSchedule[] = [],
+  challengeMusic: readonly MusicChallengeEntry[] = [],
+): Map<number, string> {
+  const eventStartById = new Map<number, string>();
+  for (const event of events) {
+    if (event.id > 0 && event.startAt) {
+      eventStartById.set(event.id, event.startAt);
+    }
+  }
+
+  const earliestByMusic = new Map<number, { startAt: string; time: number }>();
+  const record = (musicId: number | undefined, candidate: string | undefined) => {
+    if (!musicId || musicId <= 0 || !candidate) return;
+    const candidateTime = parseMasterDate(candidate);
+    if (candidateTime === null || candidateTime <= 0) return;
+    const current = earliestByMusic.get(musicId);
+    if (!current || candidateTime < current.time) {
+      earliestByMusic.set(musicId, { startAt: candidate, time: candidateTime });
+    }
+  };
+
+  for (const event of events) {
+    record(event.musicId, event.startAt);
+  }
+  for (const entry of challengeMusic) {
+    record(entry.liveMusicId, eventStartById.get(entry.eventId));
+  }
+
+  return new Map([...earliestByMusic.entries()].map(([musicId, value]) => [musicId, value.startAt]));
+}
+
+/**
+ * Resolves a song's effective in-game release timestamp as the earliest valid date
+ * between `MasterLiveMusic.startAt` and any associated event's `startAt`.
+ */
+export function effectiveMusicStartAt(musicStartAt: string, eventStartAt: string | undefined): string {
+  if (!eventStartAt) return musicStartAt;
+  const eventTime = parseMasterDate(eventStartAt);
+  if (eventTime === null || eventTime <= 0) return musicStartAt;
+
+  const trimmed = musicStartAt?.trim() ?? "";
+  if (trimmed === "" || trimmed.toLowerCase() === "null") {
+    return eventStartAt;
+  }
+
+  const musicTime = parseMasterDate(musicStartAt);
+  if (musicTime === null || musicTime <= 0) return musicStartAt;
+  return eventTime < musicTime ? eventStartAt : musicStartAt;
+}
+
 export function normalizeMusic(
   musicList: RawMusic[],
   scoresList: RawMusicScore[],
@@ -265,16 +340,21 @@ export function normalizeMusic(
   texts: RawText[],
   locale: AppLocale,
   sounds: MusicSoundCue[] = [],
+  releaseSources?: MusicReleaseSources,
 ): MusicViewModel[] {
   const soundMap = new Map(sounds.map((sound) => [sound.id, sound]));
   const textMap = new Map(texts.map((entry) => [entry.id, entry]));
   const characterMap = new Map(characters.map((entry) => [entry.id, entry]));
   const bandMap = new Map(bands.map((entry) => [entry.id, entry]));
   const scoreMap = new Map(scoresList.map((entry) => [entry.id, entry]));
+  const eventStartByMusic = releaseSources
+    ? buildMusicEventStartMap(releaseSources.events, releaseSources.challengeMusic)
+    : null;
 
   const resolveText = (id: string) => localizeMasterText(textMap.get(id), locale) || id;
 
   return musicList.map((music) => {
+    const startAt = effectiveMusicStartAt(music.startAt, eventStartByMusic?.get(music.id));
     const bandId = music.bandIDs[0] ?? 0;
     const band = bandMap.get(bandId);
     const bandName = music.bandNameTextID ? resolveText(music.bandNameTextID) : band ? resolveText(band.nameTextID) : "";
@@ -344,7 +424,7 @@ export function normalizeMusic(
       bandName,
       bandIds: music.bandIDs ?? [],
       musicType: music.musicType,
-      startAt: music.startAt,
+      startAt,
       sortOrder: typeof music.sortOrder === "number" ? music.sortOrder : 0,
       categoryIds: music.musicCategories ?? [],
       gekisouMissions: gekisouMissions(music),
