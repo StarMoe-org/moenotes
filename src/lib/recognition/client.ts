@@ -1,5 +1,6 @@
 import type { RecognitionArtIdentity, RecognitionConfiguration, RecognitionSource } from "./protocol";
 import { RecognitionError } from "./errors";
+import { pastEdgeCache } from "@/lib/cache/edge-retry";
 
 /** A gallery card's Master art reference, as recorded when the gallery was built. */
 export type RecognitionGalleryIdentity = Pick<RecognitionArtIdentity, "assetId" | "characterIds" | "rarity" | "cardType">;
@@ -23,14 +24,34 @@ export const recognitionDigest = async (bytes: ArrayBuffer): Promise<string> => 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const decimal = (value: unknown): value is string => typeof value === "string" && /^[1-9][0-9]*$/.test(value);
 
+/**
+ * The recognition site's CDN keeps one cached answer per compression variant and caches that answer's CORS origin
+ * with it: the copy a read lands on may have been cached for another origin (a preview deployment, a crawler), which
+ * the browser refuses, and the edge cuts a body short now and then. The origin always sends this page's origin, so a
+ * failed read is tried once more at an address the edge does not hold. The bytes still face the SHA-256 the previous
+ * manifest names, so the second read cannot smuggle in different content.
+ */
 async function download(url: string, signal: AbortSignal, init: RequestInit = {}): Promise<ArrayBuffer> {
+  try { return await readOnce(url, signal, init); }
+  catch (error) {
+    if (signal.aborted || !worthRetrying(error)) throw error;
+    return readOnce(pastEdgeCache(url), signal, init);
+  }
+}
+async function readOnce(url: string, signal: AbortSignal, init: RequestInit): Promise<ArrayBuffer> {
   let response: Response;
   try { response = await fetch(url, { ...init, credentials: "omit", signal }); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
-  if (!response.ok) throw new RecognitionError("manifestFetch", `HTTP ${response.status}`);
+  if (!response.ok) {
+    // The edge's answer is not the file's: drop the body before a retry asks the origin.
+    void response.body?.cancel().catch(() => undefined);
+    throw new RecognitionError("manifestFetch", `HTTP ${response.status}`);
+  }
   try { return await response.arrayBuffer(); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
 }
+/** A 4xx is the file's own answer; a refusal or a cut-short body (no status) or a 5xx may pass at the origin. */
+const worthRetrying = (error: unknown): boolean => !(error instanceof RecognitionError) || !error.detail || /^HTTP 5\d\d$/.test(error.detail);
 async function verified(url: string, expected: { sha256: string; bytes?: number }, signal: AbortSignal): Promise<ArrayBuffer> {
   const bytes = await download(url, signal);
   if (expected.bytes !== undefined && bytes.byteLength !== expected.bytes || await recognitionDigest(bytes) !== expected.sha256) throw new RecognitionError("manifestHash");

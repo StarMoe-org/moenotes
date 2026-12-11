@@ -95,9 +95,127 @@ test("pointer, bundle and gallery failures remain distinguishable", async () => 
   await expect(loadRecognitionBundle({ ...fixture.config, pointerUrl: "" }, signal)).rejects.toMatchObject({ code: "configuration" });
 });
 
+/** Answers `objects` and records the requested URLs; `first` may refuse or cut a read short. */
+async function withFlakyFetch(fixture: Awaited<ReturnType<typeof syntheticSite>>,
+  first: () => Promise<Response> | Response,
+  run: (requests: string[]) => Promise<void>) {
+  const saved = globalThis.fetch, requests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input); requests.push(url);
+    if (requests.length === 1) return first();
+    const body = fixture.objects.get(url.split("?")[0]!);
+    return body ? new Response(body.slice()) : new Response("missing", { status: 404 });
+  }) as typeof fetch;
+  try { await run(requests); } finally { globalThis.fetch = saved; }
+}
+
+test("a refused read is tried once more past the CDN cache, and the second read is still verified", async () => {
+  // The CDN caches an answer's CORS origin per compression variant; a copy cached for another origin refuses the
+  // page's read, while the origin answers it with this page's origin.
+  const fixture = await syntheticSite();
+  await withFlakyFetch(fixture, () => { throw new TypeError("Failed to fetch"); }, async requests => {
+    const loaded = await loadRecognitionBundle(fixture.config, new AbortController().signal);
+    expect(loaded.bundleSha256).toBe(fixture.bundleSha);
+    expect(requests[0]).toBe(fixture.config.pointerUrl);
+    expect(requests[1]).toStartWith(`${fixture.config.pointerUrl}?`);
+    expect(requests[1]).toContain("_read=");
+  });
+});
+
+test("a body the edge cut short or a 5xx is read again; a 4xx is the file's own answer", async () => {
+  const fixture = await syntheticSite();
+  const cut = () => ({ ok: true, status: 200, arrayBuffer: async () => { throw new TypeError("Failed to fetch"); } }) as unknown as Response;
+  await withFlakyFetch(fixture, cut, async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).resolves.toBeDefined();
+    expect(requests[1]).toStartWith(`${fixture.config.pointerUrl}?`);
+    expect(requests[1]).toContain("_read=");
+  });
+  await withFlakyFetch(fixture, () => new Response("unavailable", { status: 503 }), async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).resolves.toBeDefined();
+    expect(requests[1]).toContain("_read=");
+  });
+  await withFlakyFetch(fixture, () => new Response("missing", { status: 404 }), async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).rejects.toMatchObject({ code: "manifestFetch", detail: "HTTP 404" });
+    expect(requests).toHaveLength(1);
+  });
+});
+
+test("the bundle and gallery reads are retried too, and a second failure reaches the import", async () => {
+  const fixture = await syntheticSite(), saved = globalThis.fetch;
+  const urls: string[] = [];
+  let refusedBundle = false;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input); urls.push(url);
+    const bare = url.split("?")[0]!;
+    if (!refusedBundle && bare === `${fixture.site}/assets/${fixture.bundleSha}.json`) { refusedBundle = true; throw new TypeError("Failed to fetch"); }
+    const body = fixture.objects.get(bare);
+    return body ? new Response(body.slice()) : new Response("missing", { status: 404 });
+  }) as typeof fetch;
+  try { await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).resolves.toBeDefined(); }
+  finally { globalThis.fetch = saved; }
+  expect(urls.filter(url => url.includes(fixture.bundleSha))).toHaveLength(2);
+  expect(urls.some(url => url.includes(fixture.bundleSha) && url.includes("_read="))).toBe(true);
+
+  let attempts = 0;
+  globalThis.fetch = (async () => { attempts += 1; throw new TypeError("Failed to fetch"); }) as typeof fetch;
+  try { await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).rejects.toMatchObject({ code: "manifestFetch" }); }
+  finally { globalThis.fetch = saved; }
+  expect(attempts).toBe(2);
+});
+
+test("an aborted import is not read again", async () => {
+  const fixture = await syntheticSite(), saved = globalThis.fetch, controller = new AbortController(), urls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    controller.abort();
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }) as typeof fetch;
+  try { await expect(loadRecognitionBundle(fixture.config, controller.signal)).rejects.toBeInstanceOf(DOMException); }
+  finally { globalThis.fetch = saved; }
+  expect(urls).toHaveLength(1);
+});
+
 test("the Worker loads its pipeline and the hash-locked runtime loader from its own directory", () => {
   const worker = readFileSync(path.join(runtimeDir, "recognition-worker.js"), "utf8");
   expect(worker).toContain("new URL('./ort-runtime-loader.js', self.location.href)");
   expect(worker).toContain("import('./pipeline.mjs')");
   expect(readFileSync(path.join(runtimeDir, "pipeline.mjs"), "utf8")).toContain("'moenotes.recognition-models/1'");
+});
+
+test("the Worker and the runtime loader share the edge-cache retry", () => {
+  const worker = readFileSync(path.join(runtimeDir, "recognition-worker.js"), "utf8");
+  expect(worker).toContain("new URL('./edge-fetch.js', self.location.href)");
+  expect(worker).toContain("self.moenotesFetchPastCache");
+  expect(readFileSync(path.join(runtimeDir, "ort-runtime-loader.js"), "utf8")).toContain("moenotesFetchPastCache");
+});
+
+test("the shared edge fetch retries a refusal or a 5xx once past the cache and leaves a 4xx alone", async () => {
+  const scope = { location: { href: "https://moenotes.example/recognition/" }, crypto: globalThis.crypto } as Record<string, unknown>;
+  new Function("globalThis", readFileSync(path.join(runtimeDir, "edge-fetch.js"), "utf8"))(scope);
+  const fetchPastCache = scope.moenotesFetchPastCache as (url: string, signal: AbortSignal | undefined,
+    read: (url: string, signal?: AbortSignal) => Promise<ArrayBuffer>) => Promise<ArrayBuffer>;
+  const bytes = new TextEncoder().encode("body").buffer;
+  const http = (status: number) => { throw Object.assign(new Error(`http:${status}`), { status }); };
+  const attempt = async (first: () => ArrayBuffer) => {
+    const urls: string[] = [];
+    const read = async (target: string) => { urls.push(target); return urls.length === 1 ? first() : bytes; };
+    const outcome = await fetchPastCache("https://cdn.example/a.bin", undefined, read).then(() => "ok").catch((error: Error) => error.message);
+    return { urls, outcome };
+  };
+  const refused = await attempt(() => { throw new TypeError("Failed to fetch"); });
+  expect(refused.outcome).toBe("ok");
+  expect(refused.urls).toHaveLength(2);
+  expect(refused.urls[1]).toContain("_read=");
+  expect((await attempt(() => http(404))).urls).toHaveLength(1);
+  expect((await attempt(() => http(503))).urls).toHaveLength(2);
+  const controller = new AbortController(); controller.abort();
+  const aborted: string[] = [];
+  await expect(fetchPastCache("https://cdn.example/a.bin", controller.signal,
+    async target => { aborted.push(target); throw new TypeError("Failed to fetch"); })).rejects.toThrow();
+  expect(aborted).toHaveLength(1);
+  const past = scope.moenotesPastEdgeCache as (url: string) => string;
+  expect(past("https://cdn.example/a.bin")).not.toBe(past("https://cdn.example/a.bin"));
+  // The address's own query stays, the fragment stays last, and a relative path is completed against the Worker.
+  expect(past("https://cdn.example/a.bin?v=1#section")).toMatch(/^https:\/\/cdn\.example\/a\.bin\?v=1&_read=[\w-]+#section$/);
+  expect(past("objects/a.bin")).toMatch(/^https:\/\/moenotes\.example\/recognition\/objects\/a\.bin\?_read=[\w-]+$/);
 });

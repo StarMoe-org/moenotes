@@ -74,8 +74,9 @@ export async function downloadAssetFile(url: string, filename: string): Promise<
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
+    // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
+    // bytes as an ArrayBuffer arrive whole.
+    const objectUrl = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: response.headers.get("content-type") ?? "" }));
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
     anchor.download = filename;

@@ -130,7 +130,9 @@ async function storeCacheableAssetResponse(cacheKey: string, url: string, respon
   if (headerContentType && !isCacheableContentType(headerContentType)) return null;
 
   try {
-    const blob = await response.clone().blob();
+    // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
+    // bytes as an ArrayBuffer arrive whole.
+    const blob = new Blob([await response.clone().arrayBuffer()], { type: headerContentType });
     const contentType = normalizeContentType(headerContentType || blob.type);
     const replay = createReplayResponse(response, blob, contentType);
     if (blob.size > cacheConfig.assets.maxResponseBytes) return replay;

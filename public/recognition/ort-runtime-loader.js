@@ -4,12 +4,21 @@
   let runtimePromise, runtimeKey;
   const check = (control, phase) => control?.check(phase);
   const sha = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
+  // The Worker loads this script after edge-fetch.js, which reads a refused or 5xx answer once more past the CDN cache.
+  const fetchPastCache = scope.moenotesFetchPastCache ?? ((url, signal, read) => read(url, signal));
+  async function readRuntime(url, signal) {
+    const response = await fetch(url, { signal, credentials: 'omit' });
+    if (!response.ok) {
+      // The edge's answer is not the file's: drop the body before the retry asks the origin.
+      void response.body?.cancel().catch(() => undefined);
+      const error = new Error('runtimeHttp:' + response.status); error.status = response.status; throw error;
+    }
+    return response.arrayBuffer();
+  }
   async function verified(record, control) {
     if (!record || !/^[a-f0-9]{64}$/.test(record.sha256) || !Number.isSafeInteger(record.bytes)) throw new Error('invalidRuntimeIdentity');
     check(control, 'runtimeFetch');
-    const response = await fetch(record.url, { signal: control?.signal, credentials: 'omit' });
-    if (!response.ok) throw new Error('runtimeHttp:' + response.status);
-    const data = await response.arrayBuffer();
+    const data = await fetchPastCache(record.url, control?.signal, readRuntime);
     if (data.byteLength !== record.bytes || await sha(data) !== record.sha256) throw new Error('runtimeHashMismatch');
     check(control, 'runtimeVerified');
     return data;

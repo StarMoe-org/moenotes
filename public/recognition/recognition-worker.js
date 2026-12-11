@@ -1,16 +1,25 @@
 // Classic Worker. ONNX Runtime's glue runs only after its SHA-256 matches the bundle; the pipeline module and the
 // runtime loader are this site's own files next to the Worker. Every model, threshold and crop parameter comes from
 // the verified models manifest, every reference embedding from the verified gallery.
+// The retry past the CDN cache is shared with the runtime loader (edge-fetch.js, next to this script).
+importScripts(new URL('./edge-fetch.js', self.location.href).href);
 let latest = null, queue = Promise.resolve(), engine = null, engineKey = null;
 const clock = () => performance.timeOrigin + performance.now();
 const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v => v.toString(16).padStart(2, '0')).join('');
 
 // Bundle files are content-addressed (`<sha256>.<ext>`); a cached copy is used only if its bytes still match.
+async function readAsset(url, signal) {
+  const response = await fetch(url, { signal, credentials: 'omit' });
+  if (!response.ok) {
+    // The edge's answer is not the file's: drop the body before the retry asks the origin.
+    void response.body?.cancel().catch(() => undefined);
+    const error = new Error('assetHttp:' + response.status); error.status = response.status; throw error;
+  }
+  return response.arrayBuffer();
+}
 async function checkedFetch(url, expected, context, bytes) {
   context.check('assetFetch');
-  const response = await fetch(url, { signal: context.abort.signal, credentials: 'omit' });
-  if (!response.ok) throw new Error('assetHttp:' + response.status);
-  const body = await response.arrayBuffer();
+  const body = await self.moenotesFetchPastCache(url, context.abort.signal, readAsset);
   if (bytes !== undefined && body.byteLength !== bytes) throw new Error('assetLengthMismatch');
   if (await sha(body) !== expected) throw new Error('assetHashMismatch');
   context.check('assetVerified');
