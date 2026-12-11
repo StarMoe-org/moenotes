@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { assetConfig } from "../src/config/assets";
-import { PLAYER_FILE_KINDS, classifyManifestFiles, getPlayerFileKey, selectPlayerFilesToEvict, storyFileKind } from "../src/lib/cache/player-files";
+import { PLAYER_FILE_KINDS, classifyManifestFiles, createPlayerFileFetch, getPlayerFileKey, selectPlayerFilesToEvict, storyFileKind } from "../src/lib/cache/player-files";
 import { CACHE_CATEGORIES, PLAYER_KIND_CATEGORIES, assetCacheCategory } from "../src/lib/cache/usage";
 import { formatBytes } from "../src/lib/format/bytes";
 
@@ -153,5 +153,61 @@ describe("byte counts", () => {
     expect(formatBytes(15.3 * 1024 ** 2)).toBe("15.3 MB");
     expect(formatBytes(2 * 1024 ** 3)).toBe("2 GB");
     expect(formatBytes(1.25 * 1024 ** 3)).toBe("1.25 GB");
+  });
+});
+
+describe("player file fetch", () => {
+  const url = (input: RequestInfo | URL) => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+  const body = (text: string) => new Response(new TextEncoder().encode(text), { status: 200, headers: { "content-type": "application/json" } });
+
+  test("a failed read of a kept file is tried once more past the CDN cache", async () => {
+    // The kept-file path only runs where the browser has IndexedDB; without a store, every read falls back to it.
+    const scope = globalThis as { window?: unknown };
+    const original = scope.window;
+    scope.window = { indexedDB: {}, location: { href: "https://bdon.moe/" } };
+    try {
+      const urls: string[] = [];
+      const network = (async (input: RequestInfo | URL) => {
+        urls.push(url(input));
+        if (urls.length === 1) throw new TypeError("Failed to fetch");
+        return body("file");
+      }) as typeof globalThis.fetch;
+      const response = await createPlayerFileFetch("chart", { network })(`${assetConfig.chartSite}/assets/${hash}.json`);
+      expect(await response.text()).toBe("file");
+      expect(urls).toHaveLength(2);
+      expect(urls[1]).toStartWith(`${assetConfig.chartSite}/assets/${hash}.json?`);
+      expect(urls[1]).toContain("_read=");
+    } finally {
+      scope.window = original;
+    }
+  });
+
+  test("a body the edge cut short is read again, and a second failure reaches the player", async () => {
+    const scope = globalThis as { window?: unknown };
+    const original = scope.window;
+    scope.window = { indexedDB: {}, location: { href: "https://bdon.moe/" } };
+    try {
+      // A body the edge cut short rejects when it is read, not when the response arrives.
+      const cut = () => ({ status: 200, type: "cors", headers: new Headers(), arrayBuffer: async () => { throw new TypeError("Failed to fetch"); } }) as unknown as Response;
+      const attempts: string[] = [];
+      const failing = (async (input: RequestInfo | URL) => { attempts.push(url(input)); return cut(); }) as typeof globalThis.fetch;
+      await expect(createPlayerFileFetch("chart", { network: failing })(`${assetConfig.chartSite}/assets/${hash}.json`)).rejects.toThrow("Failed to fetch");
+      expect(attempts).toHaveLength(2);
+    } finally {
+      scope.window = original;
+    }
+  });
+
+  test("a manifest is read again too, and its query keeps the plain address", async () => {
+    const urls: string[] = [];
+    const network = (async (input: RequestInfo | URL) => {
+      urls.push(url(input));
+      if (urls.length === 1) throw new TypeError("Failed to fetch");
+      return body(JSON.stringify({ files: {} }));
+    }) as typeof globalThis.fetch;
+    const response = await createPlayerFileFetch("chart", { network })(`${assetConfig.chartSite}/charts/1_expert.json`);
+    expect(await response.json()).toEqual({ files: {} });
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain("_read=");
   });
 });

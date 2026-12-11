@@ -6,11 +6,25 @@ const clock = () => performance.timeOrigin + performance.now();
 const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v => v.toString(16).padStart(2, '0')).join('');
 
 // Bundle files are content-addressed (`<sha256>.<ext>`); a cached copy is used only if its bytes still match.
+// The site's CDN caches an answer's CORS origin with the compression variant it cached: a copy cached for another
+// origin refuses this Worker's read, and a large body may arrive cut short. The origin always sends this site's
+// origin, so a failed read is tried once more at an address the edge does not hold.
+async function fetchPastCache(url, signal) {
+  try { return await readAsset(url, signal); }
+  catch (error) {
+    if (signal.aborted) throw error;
+    const target = new URL(url); target.searchParams.set('_read', String(Date.now()));
+    return readAsset(target.href, signal);
+  }
+}
+async function readAsset(url, signal) {
+  const response = await fetch(url, { signal, credentials: 'omit' });
+  if (!response.ok) throw new Error('assetHttp:' + response.status);
+  return response.arrayBuffer();
+}
 async function checkedFetch(url, expected, context, bytes) {
   context.check('assetFetch');
-  const response = await fetch(url, { signal: context.abort.signal, credentials: 'omit' });
-  if (!response.ok) throw new Error('assetHttp:' + response.status);
-  const body = await response.arrayBuffer();
+  const body = await fetchPastCache(url, context.abort.signal);
   if (bytes !== undefined && body.byteLength !== bytes) throw new Error('assetLengthMismatch');
   if (await sha(body) !== expected) throw new Error('assetHashMismatch');
   context.check('assetVerified');

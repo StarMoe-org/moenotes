@@ -95,9 +95,62 @@ test("pointer, bundle and gallery failures remain distinguishable", async () => 
   await expect(loadRecognitionBundle({ ...fixture.config, pointerUrl: "" }, signal)).rejects.toMatchObject({ code: "configuration" });
 });
 
+/** Answers `objects` and records the requested URLs; `first` may refuse or cut a read short. */
+async function withFlakyFetch(fixture: Awaited<ReturnType<typeof syntheticSite>>,
+  first: () => Promise<Response> | Response,
+  run: (requests: string[]) => Promise<void>) {
+  const saved = globalThis.fetch, requests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input); requests.push(url);
+    if (requests.length === 1) return first();
+    const body = fixture.objects.get(url.split("?")[0]!);
+    return body ? new Response(body.slice()) : new Response("missing", { status: 404 });
+  }) as typeof fetch;
+  try { await run(requests); } finally { globalThis.fetch = saved; }
+}
+
+test("a refused read is tried once more past the CDN cache, and the second read is still verified", async () => {
+  // The CDN caches an answer's CORS origin per compression variant; a copy cached for another origin refuses the
+  // page's read, while the origin answers it with this page's origin.
+  const fixture = await syntheticSite();
+  await withFlakyFetch(fixture, () => { throw new TypeError("Failed to fetch"); }, async requests => {
+    const loaded = await loadRecognitionBundle(fixture.config, new AbortController().signal);
+    expect(loaded.bundleSha256).toBe(fixture.bundleSha);
+    expect(requests[0]).toBe(fixture.config.pointerUrl);
+    expect(requests[1]).toStartWith(`${fixture.config.pointerUrl}?`);
+    expect(requests[1]).toContain("_read=");
+  });
+});
+
+test("a body the edge cut short or a 5xx is read again; a 4xx is the file's own answer", async () => {
+  const fixture = await syntheticSite();
+  const cut = () => ({ ok: true, status: 200, arrayBuffer: async () => { throw new TypeError("Failed to fetch"); } }) as unknown as Response;
+  await withFlakyFetch(fixture, cut, async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).resolves.toBeDefined();
+    expect(requests[1]).toStartWith(`${fixture.config.pointerUrl}?`);
+    expect(requests[1]).toContain("_read=");
+  });
+  await withFlakyFetch(fixture, () => new Response("unavailable", { status: 503 }), async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).resolves.toBeDefined();
+    expect(requests[1]).toContain("_read=");
+  });
+  await withFlakyFetch(fixture, () => new Response("missing", { status: 404 }), async requests => {
+    await expect(loadRecognitionBundle(fixture.config, new AbortController().signal)).rejects.toMatchObject({ code: "manifestFetch", detail: "HTTP 404" });
+    expect(requests).toHaveLength(1);
+  });
+});
+
 test("the Worker loads its pipeline and the hash-locked runtime loader from its own directory", () => {
   const worker = readFileSync(path.join(runtimeDir, "recognition-worker.js"), "utf8");
   expect(worker).toContain("new URL('./ort-runtime-loader.js', self.location.href)");
   expect(worker).toContain("import('./pipeline.mjs')");
   expect(readFileSync(path.join(runtimeDir, "pipeline.mjs"), "utf8")).toContain("'moenotes.recognition-models/1'");
+});
+
+test("the Worker and the runtime loader read their bundle files past the CDN cache too", () => {
+  for (const file of ["recognition-worker.js", "ort-runtime-loader.js"]) {
+    const source = readFileSync(path.join(runtimeDir, file), "utf8");
+    expect(source).toContain("fetchPastCache");
+    expect(source).toContain("searchParams.set('_read'");
+  }
 });

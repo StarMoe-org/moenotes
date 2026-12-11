@@ -23,7 +23,21 @@ export const recognitionDigest = async (bytes: ArrayBuffer): Promise<string> => 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const decimal = (value: unknown): value is string => typeof value === "string" && /^[1-9][0-9]*$/.test(value);
 
+/**
+ * The recognition site's CDN keeps one cached answer per compression variant and caches that answer's CORS origin
+ * with it: the copy a read lands on may have been cached for another origin (a preview deployment, a crawler), which
+ * the browser refuses, and the edge cuts a body short now and then. The origin always sends this page's origin, so a
+ * failed read is tried once more at an address the edge does not hold. The bytes still face the SHA-256 the previous
+ * manifest names, so the second read cannot smuggle in different content.
+ */
 async function download(url: string, signal: AbortSignal, init: RequestInit = {}): Promise<ArrayBuffer> {
+  try { return await readOnce(url, signal, init); }
+  catch (error) {
+    if (signal.aborted || !worthRetrying(error)) throw error;
+    return readOnce(pastCache(url), signal, init);
+  }
+}
+async function readOnce(url: string, signal: AbortSignal, init: RequestInit): Promise<ArrayBuffer> {
   let response: Response;
   try { response = await fetch(url, { ...init, credentials: "omit", signal }); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
@@ -31,6 +45,10 @@ async function download(url: string, signal: AbortSignal, init: RequestInit = {}
   try { return await response.arrayBuffer(); }
   catch (error) { if (signal.aborted) throw error; throw new RecognitionError("manifestFetch"); }
 }
+/** A 4xx is the file's own answer; a refusal or a cut-short body (no status) or a 5xx may pass at the origin. */
+const worthRetrying = (error: unknown): boolean => !(error instanceof RecognitionError) || !error.detail || /^HTTP 5\d\d$/.test(error.detail);
+/** `url` addressed past the CDN cache: a query the edge does not hold, answered by the origin. */
+const pastCache = (url: string): string => { const target = new URL(url); target.searchParams.set("_read", String(Date.now())); return target.href; };
 async function verified(url: string, expected: { sha256: string; bytes?: number }, signal: AbortSignal): Promise<ArrayBuffer> {
   const bytes = await download(url, signal);
   if (expected.bytes !== undefined && bytes.byteLength !== expected.bytes || await recognitionDigest(bytes) !== expected.sha256) throw new RecognitionError("manifestHash");

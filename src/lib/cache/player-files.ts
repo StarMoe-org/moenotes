@@ -80,19 +80,23 @@ let pruning: Promise<void> | null = null;
  * files are answered from the cache, and fetched once and kept when missing; anything else goes to the network as is.
  * The manifests it fetches tell the kinds of the files they list; `fallback` is the kind of a file none of them named.
  */
-export function createPlayerFileFetch(fallback: PlayerFileKind): typeof globalThis.fetch {
+export interface PlayerFileFetchOptions {
+  /** The network side; the page's native fetch by default (the file cache wraps it). Tests pass their own. */
+  network?: typeof globalThis.fetch;
+}
+
+export function createPlayerFileFetch(fallback: PlayerFileKind, options: PlayerFileFetchOptions = {}): typeof globalThis.fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const network = getNativeFetch();
+    const network = options.network ?? getNativeFetch();
     const key = getCacheablePlayerFileKey(input, init);
-    if (!key) return learnFromManifest(requestUrl(input), await network(input, init));
+    if (!key) return learnFromManifest(requestUrl(input), await fetchWithRetry(network, input, init));
 
     const learned = manifestKinds.get(key);
     const cached = await readPlayerFile(key, learned);
     if (cached) return cached;
 
-    const response = await network(input, init);
-    if (response.status !== 200 || response.type === "opaque") return response;
-    const blob = await response.blob();
+    const { response, blob } = await readWithRetry(network, input, init);
+    if (!blob) return response;
     const contentType = normalizeContentType(response.headers.get("content-type") ?? blob.type);
     // An error page some proxy answered with 200 is not the file.
     if (contentType === "text/html") return fileResponse(blob, contentType, "miss");
@@ -399,6 +403,56 @@ async function flushTouches(): Promise<void> {
   } catch {
     // Access times only order the eviction; a kind left uncorrected is corrected at the next read.
   }
+}
+
+/**
+ * The player sites' CDN keeps one copy per compression variant and streams a large file without a length: a copy
+ * without CORS headers, or a body the edge cut short, rejects only when it is read. A chart loads six files at once
+ * and gives the whole chart up on the first failure (ournotes-player), so a file is read once more past the CDN cache
+ * — the origin sends the headers and the whole body — before the player is told it failed.
+ */
+async function readWithRetry(
+  network: typeof globalThis.fetch,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<{ response: Response; blob: Blob | null }> {
+  try {
+    return await readNetwork(network, input, init);
+  } catch (error) {
+    if (init?.signal?.aborted || isAbort(error)) throw error;
+    return await readNetwork(network, pastCache(input), init);
+  }
+}
+
+/** A response the player reads as is (a manifest, an error page) gets the same second attempt, body untouched. */
+async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await network(input, init);
+  } catch (error) {
+    if (init?.signal?.aborted || isAbort(error)) throw error;
+    return await network(pastCache(input), init);
+  }
+}
+
+/** One network read, body included: a body the edge cut short rejects here rather than in the player. */
+async function readNetwork(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<{ response: Response; blob: Blob | null }> {
+  const response = await network(input, init);
+  if (response.status !== 200 || response.type === "opaque") return { response, blob: null };
+  // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
+  // bytes as an ArrayBuffer arrive whole. A chart's files are tens of megabytes.
+  const bytes = await response.arrayBuffer();
+  return { response, blob: new Blob([bytes], { type: response.headers.get("content-type") ?? "" }) };
+}
+
+/** `input` addressed past the CDN cache, for the attempt after a failed read; the kept file's key stays the plain URL. */
+function pastCache(input: RequestInfo | URL): string {
+  const url = new URL(requestUrl(input), pageBase());
+  url.searchParams.set("_read", String(Date.now()));
+  return url.href;
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 function fileResponse(body: Blob | ArrayBuffer, contentType: string, cacheState: "hit" | "miss"): Response {

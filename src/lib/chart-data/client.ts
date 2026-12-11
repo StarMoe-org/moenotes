@@ -64,12 +64,35 @@ export function createMusicDataLoader(overrides: Partial<MusicDataCacheDependenc
     // A deployment normally has one source. Bound retained large objects if a caller switches sources.
     while (parsed.size > 2) parsed.delete(parsed.keys().next().value!);
   };
-  const network = async (url: string, key: string, cache: boolean): Promise<MusicData> => {
+  /**
+   * The CDN in front of the music data site keeps one copy per compression variant, and the copy a request lands on
+   * may lack the CORS headers a cross-origin read needs (the origin sends them, the cached copy does not); a body the
+   * edge cut short fails the same way. One read past that cache — a query parameter the edge does not know — answers
+   * from the origin, so a failed read is tried once more before the page is told it failed.
+   */
+  const readOnce = async (target: string): Promise<{ response: Response; blob: Blob; data: MusicData }> => {
     // Do not give a shared fetch one reader's signal. Bypass also avoids the global release-asset wrapper.
-    const response = await dependencies.fetch(url, { credentials: "omit", headers: { Accept: "application/json" } });
+    const response = await dependencies.fetch(target, { credentials: "omit", headers: { Accept: "application/json" } });
     if (!response.ok) throw new MusicDataError(`music-data.json: HTTP ${response.status}`);
-    const blob = await response.blob();
-    const data = validateMusicData(JSON.parse(await blob.text()));
+    // Read as bytes: some browsers fail a Blob read of a body this large (TypeError: Failed to fetch) while the
+    // same bytes as an ArrayBuffer arrive whole. The kept snapshot is a Blob either way.
+    const bytes = await response.arrayBuffer();
+    const blob = new Blob([bytes], { type: "application/json" });
+    return { response, blob, data: validateMusicData(JSON.parse(new TextDecoder().decode(bytes))) };
+  };
+  /** A 4xx or an incompatible format is the file's own answer; a CORS refusal, a cut-short body or a 5xx may pass. */
+  const worthRetrying = (error: unknown) => !(error instanceof MusicDataError) || /HTTP 5\d\d/.test(error.message);
+  const network = async (url: string, key: string, cache: boolean): Promise<MusicData> => {
+    let read: { response: Response; blob: Blob; data: MusicData };
+    try {
+      read = await readOnce(url);
+    } catch (error) {
+      if (!worthRetrying(error)) throw error;
+      const pastCache = new URL(url);
+      pastCache.searchParams.set("_read", String(dependencies.now()));
+      read = await readOnce(pastCache.href);
+    }
+    const { response, blob, data } = read;
     if (cache && !dependencies.bypass()) {
       const now = dependencies.now(), expiresAt = now + MUSIC_DATA_CACHE_TTL_MS;
       remember(url, data, expiresAt);

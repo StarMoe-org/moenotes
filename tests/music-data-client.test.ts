@@ -136,26 +136,46 @@ describe("music-data short-lived snapshot cache", () => {
   test("a failed shared request does not poison the next retry", async () => {
     const env = environment(), gate = deferred<Response>(), load = env.page();
     env.fetch.mockImplementationOnce(() => gate.promise);
+    env.fetch.mockImplementationOnce(() => gate.promise);
     const first = load(SOURCE_A).catch(error => error), second = load(SOURCE_A).catch(error => error);
     await Promise.resolve();
     gate.reject(new Error("offline"));
     expect(await first).toMatchObject({ message: "offline" });
     expect(await second).toMatchObject({ message: "offline" });
     expect(env.set).not.toHaveBeenCalled();
+    env.fetch.mockImplementation(async () => response());
+    expect(await load(SOURCE_A)).toEqual(snapshot("a"));
+    expect(env.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  test("a failed read is tried once more past the CDN cache", async () => {
+    const env = environment(), load = env.page();
+    env.fetch.mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); });
     expect(await load(SOURCE_A)).toEqual(snapshot("a"));
     expect(env.fetch).toHaveBeenCalledTimes(2);
+    const retried = env.fetch.mock.calls[1]![0] as string;
+    expect(retried.startsWith(`${SOURCE_A}?`)).toBe(true);
+    expect(retried).toContain("_read=");
+    // The kept snapshot still names the source, not the address the second attempt used.
+    expect([...env.disk.values()][0]!.url).toBe(SOURCE_A);
   });
 
   test("invalid network responses are never remembered or written", async () => {
-    for (const bad of [new Response("unavailable", { status: 503 }), new Response("{broken"),
-      new Response(JSON.stringify({ ...snapshot("a"), format: "nnnotes.music-data/99" }))]) {
+    const cases = [
+      [() => new Response("unavailable", { status: 503 }), 2],
+      [() => new Response("{broken"), 2],
+      [() => new Response(JSON.stringify({ ...snapshot("a"), format: "nnnotes.music-data/99" })), 1],
+    ] as const;
+    for (const [make, attempts] of cases) {
       const env = environment(), load = env.page();
-      env.fetch.mockImplementationOnce(async () => bad);
+      env.fetch.mockImplementation(async () => make());
       await expect(load(SOURCE_A)).rejects.toThrow();
+      expect(env.fetch).toHaveBeenCalledTimes(attempts);
       expect(env.disk.size).toBe(0);
       expect(env.set).not.toHaveBeenCalled();
+      env.fetch.mockImplementation(async () => response());
       expect(await load(SOURCE_A)).toEqual(snapshot("a"));
-      expect(env.fetch).toHaveBeenCalledTimes(2);
+      expect(env.fetch).toHaveBeenCalledTimes(attempts + 1);
     }
   });
 
@@ -163,10 +183,11 @@ describe("music-data short-lived snapshot cache", () => {
     const env = environment(), load = env.page();
     await load(SOURCE_A);
     env.time(1000 + MUSIC_DATA_CACHE_TTL_MS);
-    env.fetch.mockImplementationOnce(async () => new Response("unavailable", { status: 503 }));
+    env.fetch.mockImplementation(async () => new Response("unavailable", { status: 503 }));
     await expect(load(SOURCE_A)).rejects.toThrow("HTTP 503");
+    env.fetch.mockImplementation(async () => response());
     expect(await load(SOURCE_A)).toEqual(snapshot("a"));
-    expect(env.fetch).toHaveBeenCalledTimes(3);
+    expect(env.fetch).toHaveBeenCalledTimes(4);
   });
 
   test("cache bypass reads the network every time without reading or populating caches", async () => {
