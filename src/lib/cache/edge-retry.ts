@@ -13,7 +13,11 @@ const readToken = (): string => typeof crypto !== "undefined" && typeof crypto.r
 
 /** `url` addressed past the CDN cache: a query the edge has not seen, so the next read goes to the origin. */
 export function pastEdgeCache(url: string | URL, token: string | number = readToken()): string {
-  const target = new URL(String(url), typeof window === "undefined" ? undefined : window.location.href);
+  // The page's address, or a Worker's own: a relative address is completed against it.
+  const base = (typeof window === "undefined"
+    ? (globalThis as { location?: { href?: string } }).location
+    : window.location)?.href;
+  const target = new URL(String(url), base);
   target.searchParams.set("_read", String(token));
   return target.href;
 }

@@ -215,4 +215,7 @@ test("the shared edge fetch retries a refusal or a 5xx once past the cache and l
   expect(aborted).toHaveLength(1);
   const past = scope.moenotesPastEdgeCache as (url: string) => string;
   expect(past("https://cdn.example/a.bin")).not.toBe(past("https://cdn.example/a.bin"));
+  // The address's own query stays, the fragment stays last, and a relative path is completed against the Worker.
+  expect(past("https://cdn.example/a.bin?v=1#section")).toMatch(/^https:\/\/cdn\.example\/a\.bin\?v=1&_read=[\w-]+#section$/);
+  expect(past("objects/a.bin")).toMatch(/^https:\/\/moenotes\.example\/recognition\/objects\/a\.bin\?_read=[\w-]+$/);
 });

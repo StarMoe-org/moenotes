@@ -21,6 +21,28 @@ describe("pastEdgeCache", () => {
     expect(pastEdgeCache(base, 1234)).toBe(`${base}?_read=1234`);
   });
 
+  test("a fragment stays at the end, after the read query", () => {
+    expect(pastEdgeCache(`${base}?v=2#section`, 1234)).toBe(`${base}?v=2&_read=1234#section`);
+  });
+
+  test("a relative address is completed against the page or the Worker", () => {
+    const scope = globalThis as { window?: unknown; location?: unknown };
+    const window = scope.window, location = scope.location;
+    try {
+      scope.window = { location: { href: "https://bdon.moe/tools/chart-data" } };
+      expect(pastEdgeCache("/api/v1/meta", 1234)).toBe("https://bdon.moe/api/v1/meta?_read=1234");
+      expect(pastEdgeCache("./manifest.json", 1234)).toBe("https://bdon.moe/tools/manifest.json?_read=1234");
+      // A Worker has no window; its own location is the base.
+      scope.window = undefined;
+      scope.location = { href: "https://bdon.moe/recognition/" };
+      expect(pastEdgeCache("assets/a.json", 1234)).toBe("https://bdon.moe/recognition/assets/a.json?_read=1234");
+    } finally {
+      scope.window = window;
+      if (location === undefined) delete scope.location;
+      else scope.location = location;
+    }
+  });
+
   test("every read gets a query of its own, so no two readers share an edge entry", () => {
     expect(pastEdgeCache(base)).not.toBe(pastEdgeCache(base));
   });
