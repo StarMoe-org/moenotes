@@ -9,7 +9,7 @@ import { parsePlayerPagePath } from "@/config/players";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { GameAccountRequestError, loadPublicProfile } from "@/lib/account/game-accounts";
-import type { PlayerSnapshot } from "@/lib/account/player-profile";
+import type { PlayerRanks, PlayerSnapshot } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { getRoutePathById } from "@/lib/route/registry";
 
@@ -17,6 +17,8 @@ interface Props {
   locale: AppLocale;
   /** Build time data from profile-cards.ts. */
   cards: ProfileCardInfo[];
+  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
+  playerRanks?: PlayerRanks | undefined;
 }
 
 type PageState =
@@ -32,7 +34,7 @@ const panel = "md3-surface p-5 sm:p-6";
 const stampButton = "md3-button md3-button--tonal";
 
 /** A public player page, /u/{server}/{profileId}. Every player shares this page; it reads the player from the URL. */
-export default function PlayerPageView({ locale, cards }: Props) {
+export default function PlayerPageView({ locale, cards, playerRanks }: Props) {
   const cardMap = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const [state, setState] = useState<PageState>({ status: "loading" });
 
@@ -66,12 +68,12 @@ export default function PlayerPageView({ locale, cards }: Props) {
       <div className={panel}>
         {state.status === "ready" ? (
           <>
-            <PlayerProfileCard locale={locale} snapshot={state.snapshot} cards={cardMap} />
+            <PlayerProfileCard locale={locale} snapshot={state.snapshot} cards={cardMap} playerRanks={playerRanks} />
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-secondary-container px-2.5 py-1 text-label-small text-primary">
                 {t(locale, "player.verified")}
               </p>
-              <ShareImageButton locale={locale} snapshot={state.snapshot} cards={cardMap} isPublic stampButton={stampButton} />
+              <ShareImageButton locale={locale} snapshot={state.snapshot} cards={cardMap} playerRanks={playerRanks} isPublic stampButton={stampButton} />
             </div>
           </>
         ) : state.status === "loading" ? (

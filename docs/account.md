@@ -49,15 +49,18 @@ browser ── bdon.moe ── moenotes serve (server/, Go) ── static build
   [Android VM tutorial](starmoe-box-android-vm/README.md).
 - **Player profiles.** starmoe-api stores each verified account's gateway answers as a JSON file and serves it as
   is (its README, "Player profiles"); `src/lib/account/player-profile.ts` reads it (int64 values arrive as strings).
-  `PlayerProfileCard.tsx` shows it; the favorite card comes from a build-time card index (`profile-cards.ts`)
-  passed to the page. The holder can refresh it and make it public.
+  The level shown is starmoe-api's `rank`, computed from `profile.rankExp` with the server's `MasterPlayerRank` the
+  way the game does. The game's `brief.level` is a chat-brief value, not the rank on every server (JP sends rank
+  experience in thousands, and international briefs can lag behind a profile edit), so it is only a fallback for
+  older stored files. `PlayerProfileCard.tsx` shows the profile; the favorite card comes from a build-time card index
+  (`profile-cards.ts`) passed to the page. The holder can refresh it and make it public.
 - **Public player pages.** `/u/{server}/{profileId}` (under a locale prefix too) shows a public profile. A static
   build has no page per player, so the route `/u` builds one shell per locale and `PlayerPageView.tsx` reads the
   player from the URL. `src/config/players.ts` holds the path rules; it uses relative imports only, because
   `astro.config.mjs` (dev) imports it. The Go deploy server reads the same rules from
   `server/internal/siteconfig/site.json`, generated from it (`bun run gen:server-config`, checked by `bun run lint`).
   Unknown, unverified and private accounts all show the same "not found".
-- **Link previews.** Crawlers don't run scripts, so the deploy server (`server/internal/web/proxy.go`) writes the player's name and level into
+- **Link previews.** Crawlers don't run scripts, so the deploy server (`server/internal/web/proxy.go`) writes the player's name and rank into
   the shell's `<title>`, description and `og:*`/`twitter:*` tags, read from `/api/players/…` (1.5 s timeout, 5 minute
   cache, 30 seconds for misses). Any failure serves the plain shell. `og:image` stays the site default.
 - **Share image.** `src/lib/account/share-image.ts` draws a 1080 × 1440 PNG on a canvas in the browser: the favorite
@@ -98,7 +101,8 @@ The existing backend client uses the following gateway contract:
 | Purpose | Gateway GET route | Data used |
 | --- | --- | --- |
 | Add an account and verify its name | `/v1/{server}/profile/{profileId}` | `playerProfile.name` |
-| Player level and internal player ID | `/v1/{server}/profiles/{profileId}` | `players[0].level`, `players[0].playerId` |
+| Internal player ID | `/v1/{server}/profiles/{profileId}` | `players[0].playerId` |
+| Player rank | `/v1/{server}/profile/{profileId}` + the metadata service's `MasterPlayerRank` | `playerProfile.rankExp`, turned into `rank` the way the game does; `players[0].level` is a chat-brief value and only a fallback |
 | Favorites | `/v1/{server}/player/{playerId}/favorites` | `totalFavorite` |
 | Profile card image | `/v1/{server}/profile/{profileId}/card/{page}` | PNG; gateway pages start at 1, website indexes at 0 |
 

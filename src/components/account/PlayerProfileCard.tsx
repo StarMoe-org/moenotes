@@ -6,7 +6,8 @@ import { playerCardPath } from "@/config/account";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import type { PlayerSnapshot } from "@/lib/account/player-profile";
+import type { PlayerRanks, PlayerSnapshot } from "@/lib/account/player-profile";
+import { snapshotLevel } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { buildDynamicPath, findRouteById } from "@/lib/route/registry";
 import { ContentServerProvider } from "@/lib/servers/use-content-server";
@@ -15,6 +16,8 @@ interface Props {
   locale: AppLocale;
   snapshot: PlayerSnapshot;
   cards: ReadonlyMap<number, ProfileCardInfo>;
+  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
+  playerRanks?: PlayerRanks | undefined;
   /** Read the profile card images as the signed-in holder, so they show while the page is private too. */
   own?: boolean;
 }
@@ -23,17 +26,18 @@ interface Props {
  * A player's profile: favorite card, name, server, level, favorites and the profile card they designed in game.
  * Shared by the account page and the public page.
  */
-export default function PlayerProfileCard({ locale, snapshot, cards, own = false }: Props) {
+export default function PlayerProfileCard({ locale, snapshot, cards, playerRanks, own = false }: Props) {
   const card = snapshot.favoriteCard ? cards.get(snapshot.favoriteCard.cardId) : undefined;
   const cardPattern = findRouteById("card-detail")?.pattern;
   const name = snapshot.name ?? t(locale, "account.games.unnamed");
+  const level = snapshotLevel(snapshot, playerRanks);
   // Images the API could not serve (e.g. JP cards before the gateway can fetch them) are left out.
   // Keyed by the fetch, so a refreshed profile tries its images again.
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
   const imageKey = (index: number) => `${snapshot.fetchedAt}/${index}`;
   const cardImages = Array.from({ length: snapshot.profileCard?.images ?? 0 }, (_, index) => index).filter((index) => !failedImages.has(imageKey(index)));
   const stats = [
-    { label: t(locale, "account.profile.level"), value: snapshot.level === null ? "—" : `Lv.${snapshot.level}` },
+    { label: t(locale, "account.profile.level"), value: level === null ? "—" : `Lv.${level}` },
     { label: t(locale, "account.profile.favorites"), value: snapshot.favorites === null ? "—" : String(snapshot.favorites) },
   ];
 

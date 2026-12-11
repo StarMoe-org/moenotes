@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { type AccountAvatar as AvatarChoice, type AccountUser, saveAvatar } from "@/lib/account/client";
 import { accountAvatarUrl } from "@/lib/account/avatar-url";
+import type { PlayerRanks } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { useAccount } from "@/lib/account/use-account";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
@@ -31,12 +32,14 @@ interface Props {
   bands: AvatarBand[];
   /** Build time data from profile-cards.ts. */
   cards: ProfileCardInfo[];
+  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
+  playerRanks?: PlayerRanks | undefined;
 }
 
 import { accountSection as panel } from "./ui-styles";
 const stampButton = "md3-button md3-button--tonal";
 
-export default function AccountPanel({ locale, bands, cards }: Props) {
+export default function AccountPanel({ locale, bands, cards, playerRanks }: Props) {
   const account = useAccount();
   // The panel keeps its own copy: it is the only place that changes the profile.
   const [user, setUser] = useState<AccountUser | null>(null);
@@ -91,7 +94,7 @@ export default function AccountPanel({ locale, bands, cards }: Props) {
 
       <section>
         <SectionHeading title={t(locale, "account.gameAccountsTitle")} />
-        <div className="mt-4"><GameAccounts locale={locale} panel={panel} stampButton={stampButton} cards={cards} /></div>
+        <div className="mt-4"><GameAccounts locale={locale} panel={panel} stampButton={stampButton} cards={cards} playerRanks={playerRanks} /></div>
       </section>
 
       <section>
