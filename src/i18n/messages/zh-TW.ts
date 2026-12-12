@@ -2963,6 +2963,8 @@ export const zhTW = {
     centerLayer: "置中",
     fitCanvasCover: "填滿畫布",
     deselectLayer: "取消選取",
+    moreActions: "更多操作",
+    filtersToggle: "篩選",
 
     exportImportTitle: "匯出與匯入",
     tabExportPng: "匯出 PNG",

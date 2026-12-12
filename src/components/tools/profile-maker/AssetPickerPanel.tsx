@@ -152,9 +152,14 @@ export default memo(function AssetPickerPanel({
   const deferredQuery = useDeferredValue(query);
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [bandId, setBandId] = useState<number | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_PAGE_SIZE);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+
+  const activeFilterCount =
+    (characterId !== null ? 1 : 0) + (bandId !== null ? 1 : 0);
+  const showSelectFilters = filtersOpen || activeFilterCount > 0;
 
   useEffect(() => {
     setVisibleCount(INITIAL_PAGE_SIZE);
@@ -202,9 +207,9 @@ export default memo(function AssetPickerPanel({
   return (
     <section
       aria-label={strings.assetsHeading}
-      className="outlined-card flex h-full min-h-0 flex-col overflow-hidden"
+      className="outlined-card pm-asset-picker flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between border-b border-divider px-3 py-2">
+      <div className="hidden items-center justify-between border-b border-divider px-3 py-2 lg:flex">
         <h2 className="text-label font-medium text-ink">{strings.assetsHeading}</h2>
         <span className="text-xs text-muted">{filteredItems.length}</span>
       </div>
@@ -212,7 +217,7 @@ export default memo(function AssetPickerPanel({
       <div
         role="tablist"
         aria-label={strings.assetsHeading}
-        className="grid shrink-0 grid-cols-4 gap-1 border-b border-divider bg-subtle/40 p-1.5"
+        className="grid shrink-0 grid-cols-4 gap-1 border-b border-divider bg-subtle/40 p-1 lg:p-1.5"
       >
         {ASSET_CATEGORIES.map((category) => {
           const isSelected = activeCategory === category;
@@ -223,7 +228,7 @@ export default memo(function AssetPickerPanel({
               role="tab"
               aria-selected={isSelected}
               onClick={() => setActiveCategory(category)}
-              className={`min-h-[32px] truncate rounded-[2px] border px-1.5 py-1 text-center text-xs font-medium transition-colors ${
+              className={`min-h-[28px] truncate rounded-[2px] border px-1 py-0.5 text-center text-[11px] font-medium transition-colors lg:min-h-[32px] lg:px-1.5 lg:py-1 lg:text-xs ${
                 isSelected
                   ? "border-primary bg-primary text-on-primary"
                   : "border-divider bg-paper text-muted hover:border-control hover:text-ink"
@@ -236,24 +241,49 @@ export default memo(function AssetPickerPanel({
         })}
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 border-b border-divider p-3">
-        <div className="relative flex items-center">
-          <Icon
-            name="search"
-            className="pointer-events-none absolute left-0 h-4 w-4 text-muted"
-            strokeWidth={1.75}
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={strings.searchPlaceholder}
-            aria-label={strings.searchPlaceholder}
-            className="text-field pl-6 text-sm"
-          />
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-divider p-2 lg:gap-2 lg:p-3">
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <Icon
+              name="search"
+              className="pointer-events-none absolute left-0 h-4 w-4 text-muted"
+              strokeWidth={1.75}
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={strings.searchPlaceholder}
+              aria-label={strings.searchPlaceholder}
+              className="text-field h-8 pl-6 text-base sm:h-9 sm:text-sm"
+            />
+          </div>
+
+          <button
+            type="button"
+            aria-expanded={showSelectFilters}
+            onClick={() => setFiltersOpen((prev) => !prev)}
+            className={`button button-outline button-small shrink-0 gap-1 px-2 text-xs lg:hidden ${
+              activeFilterCount > 0
+                ? "border-primary/50 bg-primary-light text-primary-text"
+                : ""
+            }`}
+          >
+            <Icon name="tune" className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{strings.filtersToggle}</span>
+            {activeFilterCount > 0 && <span>{`(${activeFilterCount})`}</span>}
+          </button>
+
+          <span className="shrink-0 px-0.5 text-[11px] text-muted lg:hidden">
+            {filteredItems.length}
+          </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div
+          className={`${
+            showSelectFilters ? "grid" : "hidden"
+          } grid-cols-2 gap-2 lg:grid`}
+        >
           <select
             value={characterId ?? ""}
             onChange={(e) => {
@@ -261,7 +291,7 @@ export default memo(function AssetPickerPanel({
               setCharacterId(raw ? Number(raw) : null);
             }}
             aria-label={strings.allCharacters}
-            className="select-field w-full text-xs"
+            className="select-field h-8 w-full text-base sm:h-9 sm:text-xs"
           >
             <option value="">{strings.allCharacters}</option>
             {characters.map((ch) => (
@@ -278,7 +308,7 @@ export default memo(function AssetPickerPanel({
               setBandId(raw ? Number(raw) : null);
             }}
             aria-label={strings.allBands}
-            className="select-field w-full text-xs"
+            className="select-field h-8 w-full text-base sm:h-9 sm:text-xs"
           >
             <option value="">{strings.allBands}</option>
             {bands.map((band) => (
@@ -290,14 +320,17 @@ export default memo(function AssetPickerPanel({
         </div>
       </div>
 
-      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div
+        ref={scrollContainerRef}
+        className="pm-asset-picker-scroll min-h-0 flex-1 overflow-y-auto p-2 lg:p-3"
+      >
         {visibleItems.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted">
             {strings.noAssetsFound}
           </p>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5 min-[560px]:max-lg:landscape:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
               {visibleItems.map((asset) => (
                 <AssetTile
                   key={asset.key}

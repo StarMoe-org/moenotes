@@ -331,8 +331,8 @@ export default function SelectionGizmoOverlay({
               className="pointer-events-none absolute left-1/2 bg-primary"
               style={{
                 width: Math.max(1.5, 1.5 * invScale),
-                height: 36 * invScale,
-                top: -36 * invScale,
+                height: 30 * invScale,
+                top: -30 * invScale,
                 transform: "translateX(-50%)",
               }}
             />
@@ -349,7 +349,7 @@ export default function SelectionGizmoOverlay({
               style={{
                 width: 44,
                 height: 44,
-                top: -42 * invScale,
+                top: -36 * invScale,
                 transform: `translate(-50%, -50%) scale(${invScale})`,
                 cursor: "grab",
                 touchAction: "none",

@@ -270,9 +270,11 @@ export default memo(function LayerListPanel({
       aria-label={strings.layersHeading}
       className="outlined-card flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-2.5 py-1 lg:px-3 lg:py-1.5">
         <div className="flex items-center gap-2">
-          <h2 className="text-label font-medium text-ink">{strings.layersHeading}</h2>
+          <h2 className="hidden text-label font-medium text-ink lg:block">
+            {strings.layersHeading}
+          </h2>
           <span className="rounded-[2px] bg-subtle px-1.5 py-0.5 text-xs text-muted">
             {`${count} / ${PROFILE_MAX_ITEMS}`}
           </span>
@@ -443,7 +445,7 @@ export default memo(function LayerListPanel({
                   onPointerMove={handleGripPointerMove}
                   onPointerUp={(e) => finishDrag(e, true)}
                   onPointerCancel={(e) => finishDrag(e, false)}
-                  className="flex h-7 w-5 shrink-0 touch-none items-center justify-center rounded-[2px] text-muted hover:text-ink cursor-grab active:cursor-grabbing disabled:cursor-default disabled:opacity-25"
+                  className="flex h-9 w-8 shrink-0 touch-none items-center justify-center rounded-[2px] text-muted hover:text-ink cursor-grab active:cursor-grabbing disabled:cursor-default disabled:opacity-25 sm:h-7 sm:w-6"
                 >
                   <svg
                     className="h-3.5 w-3.5"

@@ -111,7 +111,7 @@ function ColorControl({
               e.currentTarget.blur();
             }
           }}
-          className="text-field h-8 text-xs font-mono"
+          className="text-field h-8 font-mono text-base sm:text-xs"
         />
       </div>
     </div>
@@ -177,7 +177,7 @@ function NumberInput({
             e.currentTarget.blur();
           }
         }}
-        className="text-field h-8 text-sm"
+        className="text-field h-8 text-base sm:text-sm"
       />
     </label>
   );
@@ -343,13 +343,13 @@ export default memo(function LayerInspectorPanel({
         aria-label={strings.canvasSettingsHeading}
         className="outlined-card flex min-h-0 flex-col overflow-hidden"
       >
-        <div className="border-b border-divider px-3 py-2">
+        <div className="border-b border-divider px-2.5 py-1.5 lg:px-3 lg:py-2">
           <h2 className="text-label font-medium text-ink">
             {strings.canvasSettingsHeading}
           </h2>
         </div>
 
-        <div className="flex flex-col gap-4 overflow-y-auto p-3">
+        <div className="flex flex-col gap-3 overflow-y-auto p-2.5 pb-4 lg:gap-4 lg:p-3">
           <p className="text-xs text-muted">{strings.canvasEmptyHint}</p>
 
           <label className="flex flex-col gap-1">
@@ -370,7 +370,7 @@ export default memo(function LayerInspectorPanel({
                   e.currentTarget.blur();
                 }
               }}
-              className="text-field h-9 text-sm"
+              className="text-field h-9 text-base sm:text-sm"
             />
           </label>
 
@@ -410,24 +410,26 @@ export default memo(function LayerInspectorPanel({
       aria-label={strings.inspectorHeading}
       className="outlined-card flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-divider px-3 py-1.5">
-        <h2 className="text-label font-medium text-ink">
+      <div className="flex items-center justify-between gap-2 border-b border-divider px-2.5 py-1 lg:px-3 lg:py-1.5">
+        <h2 className="hidden text-label font-medium text-ink lg:block">
           {strings.inspectorHeading}
         </h2>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs text-muted">{selectedLayer.name}</span>
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5 lg:flex-none lg:justify-end">
+          <span className="truncate text-xs font-medium text-ink lg:font-normal lg:text-muted">
+            {selectedLayer.name}
+          </span>
           <button
             type="button"
             onClick={() => actions.selectLayer(null)}
             title={strings.canvasSettingsButton}
-            className="button button-outline button-small px-1.5 py-0.5 text-[11px] leading-4"
+            className="button button-outline button-small shrink-0 px-1.5 py-0.5 text-[11px] leading-4"
           >
             {strings.canvasSettingsButton}
           </button>
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5 pb-4 lg:gap-3 lg:p-3">
         {disabled && (
           <div className="flex items-center justify-between gap-2 rounded-[2px] border border-divider bg-subtle px-2.5 py-2 text-xs text-muted">
             <span>{strings.layerLockedNotice}</span>
@@ -459,7 +461,7 @@ export default memo(function LayerInspectorPanel({
                 e.currentTarget.blur();
               }
             }}
-            className="text-field h-8 text-sm"
+            className="text-field h-8 text-base sm:text-sm"
           />
         </label>
 
@@ -543,23 +545,25 @@ export default memo(function LayerInspectorPanel({
             <span className="text-muted">{strings.rotation}</span>
             <span className="text-ink">{`${Math.round(selectedLayer.rotation)}\u00b0`}</span>
           </div>
-          <Slider
-            size="small"
-            disabled={disabled}
-            min={-180}
-            max={180}
-            step={1}
-            value={clamp(selectedLayer.rotation, -180, 180)}
-            aria-label={strings.rotation}
-            onChange={(_, val) => {
-              const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
-              beginLivePatch(selectedLayer.id, "rotation", { rotation });
-            }}
-            onChangeCommitted={(_, val) => {
-              const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
-              commitLivePatch(selectedLayer.id, "rotation", { rotation });
-            }}
-          />
+          <div className="px-2 sm:px-1.5">
+            <Slider
+              size="small"
+              disabled={disabled}
+              min={-180}
+              max={180}
+              step={1}
+              value={clamp(selectedLayer.rotation, -180, 180)}
+              aria-label={strings.rotation}
+              onChange={(_, val) => {
+                const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
+                beginLivePatch(selectedLayer.id, "rotation", { rotation });
+              }}
+              onChangeCommitted={(_, val) => {
+                const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
+                commitLivePatch(selectedLayer.id, "rotation", { rotation });
+              }}
+            />
+          </div>
         </div>
 
         <div className="flex flex-col gap-1">
@@ -567,23 +571,25 @@ export default memo(function LayerInspectorPanel({
             <span className="text-muted">{strings.opacity}</span>
             <span className="text-ink">{`${Math.round(selectedLayer.opacity * 100)}%`}</span>
           </div>
-          <Slider
-            size="small"
-            disabled={disabled}
-            min={0}
-            max={1}
-            step={0.01}
-            value={clamp(selectedLayer.opacity, 0, 1)}
-            aria-label={strings.opacity}
-            onChange={(_, val) => {
-              const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
-              beginLivePatch(selectedLayer.id, "opacity", { opacity });
-            }}
-            onChangeCommitted={(_, val) => {
-              const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
-              commitLivePatch(selectedLayer.id, "opacity", { opacity });
-            }}
-          />
+          <div className="px-2 sm:px-1.5">
+            <Slider
+              size="small"
+              disabled={disabled}
+              min={0}
+              max={1}
+              step={0.01}
+              value={clamp(selectedLayer.opacity, 0, 1)}
+              aria-label={strings.opacity}
+              onChange={(_, val) => {
+                const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
+                beginLivePatch(selectedLayer.id, "opacity", { opacity });
+              }}
+              onChangeCommitted={(_, val) => {
+                const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
+                commitLivePatch(selectedLayer.id, "opacity", { opacity });
+              }}
+            />
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -705,7 +711,7 @@ export default memo(function LayerInspectorPanel({
                 onBlur={(e) =>
                   commitTextEdit(selectedLayer.id, "text", { text: e.target.value })
                 }
-                className="w-full rounded-[2px] border border-control bg-transparent p-2 text-sm text-ink focus:border-primary focus:outline-none disabled:opacity-45"
+                className="w-full rounded-[2px] border border-control bg-transparent p-2 text-base text-ink focus:border-primary focus:outline-none disabled:opacity-45 sm:text-sm"
               />
             </label>
 
@@ -714,23 +720,25 @@ export default memo(function LayerInspectorPanel({
                 <span className="text-muted">{strings.fontSize}</span>
                 <span className="text-ink">{selectedLayer.fontSize}</span>
               </div>
-              <Slider
-                size="small"
-                disabled={disabled}
-                min={10}
-                max={160}
-                step={1}
-                value={clamp(selectedLayer.fontSize, 10, 160)}
-                aria-label={strings.fontSize}
-                onChange={(_, val) => {
-                  const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
-                  beginLivePatch(selectedLayer.id, "fontSize", { fontSize });
-                }}
-                onChangeCommitted={(_, val) => {
-                  const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
-                  commitLivePatch(selectedLayer.id, "fontSize", { fontSize });
-                }}
-              />
+              <div className="px-2 sm:px-1.5">
+                <Slider
+                  size="small"
+                  disabled={disabled}
+                  min={10}
+                  max={160}
+                  step={1}
+                  value={clamp(selectedLayer.fontSize, 10, 160)}
+                  aria-label={strings.fontSize}
+                  onChange={(_, val) => {
+                    const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
+                    beginLivePatch(selectedLayer.id, "fontSize", { fontSize });
+                  }}
+                  onChangeCommitted={(_, val) => {
+                    const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
+                    commitLivePatch(selectedLayer.id, "fontSize", { fontSize });
+                  }}
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-1">
@@ -738,23 +746,25 @@ export default memo(function LayerInspectorPanel({
                 <span className="text-muted">{strings.lineSpacing}</span>
                 <span className="text-ink">{selectedLayer.lineSpacing}</span>
               </div>
-              <Slider
-                size="small"
-                disabled={disabled}
-                min={-20}
-                max={60}
-                step={1}
-                value={clamp(selectedLayer.lineSpacing, -20, 60)}
-                aria-label={strings.lineSpacing}
-                onChange={(_, val) => {
-                  const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
-                }}
-                onChangeCommitted={(_, val) => {
-                  const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
-                }}
-              />
+              <div className="px-2 sm:px-1.5">
+                <Slider
+                  size="small"
+                  disabled={disabled}
+                  min={-20}
+                  max={60}
+                  step={1}
+                  value={clamp(selectedLayer.lineSpacing, -20, 60)}
+                  aria-label={strings.lineSpacing}
+                  onChange={(_, val) => {
+                    const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    beginLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
+                  }}
+                  onChangeCommitted={(_, val) => {
+                    const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    commitLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
+                  }}
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-1">
@@ -787,7 +797,7 @@ export default memo(function LayerInspectorPanel({
                     fontPreset: Number(e.target.value) as ProfileFontPreset,
                   })
                 }
-                className="select-field w-full text-sm"
+                className="select-field w-full text-base sm:text-sm"
               >
                 {FONT_PRESETS.map((preset) => (
                   <option key={preset} value={preset}>
@@ -828,23 +838,25 @@ export default memo(function LayerInspectorPanel({
                   {`${Math.round(selectedLayer.outlineThickness * 100)}%`}
                 </span>
               </div>
-              <Slider
-                size="small"
-                disabled={disabled}
-                min={0}
-                max={1}
-                step={0.02}
-                value={clamp(selectedLayer.outlineThickness, 0, 1)}
-                aria-label={strings.outlineThickness}
-                onChange={(_, val) => {
-                  const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
-                }}
-                onChangeCommitted={(_, val) => {
-                  const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
-                }}
-              />
+              <div className="px-2 sm:px-1.5">
+                <Slider
+                  size="small"
+                  disabled={disabled}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={clamp(selectedLayer.outlineThickness, 0, 1)}
+                  aria-label={strings.outlineThickness}
+                  onChange={(_, val) => {
+                    const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    beginLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
+                  }}
+                  onChangeCommitted={(_, val) => {
+                    const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    commitLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
+                  }}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -861,7 +873,7 @@ export default memo(function LayerInspectorPanel({
                     shape: e.target.value as ProfileShapeKind,
                   })
                 }
-                className="select-field w-full text-sm"
+                className="select-field w-full text-base sm:text-sm"
               >
                 {SHAPE_KINDS.map((shape) => (
                   <option key={shape} value={shape}>
@@ -902,23 +914,25 @@ export default memo(function LayerInspectorPanel({
                   {`${Math.round(selectedLayer.outlineThickness * 100)}%`}
                 </span>
               </div>
-              <Slider
-                size="small"
-                disabled={disabled}
-                min={0}
-                max={1}
-                step={0.02}
-                value={clamp(selectedLayer.outlineThickness, 0, 1)}
-                aria-label={strings.outlineThickness}
-                onChange={(_, val) => {
-                  const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
-                }}
-                onChangeCommitted={(_, val) => {
-                  const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
-                }}
-              />
+              <div className="px-2 sm:px-1.5">
+                <Slider
+                  size="small"
+                  disabled={disabled}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={clamp(selectedLayer.outlineThickness, 0, 1)}
+                  aria-label={strings.outlineThickness}
+                  onChange={(_, val) => {
+                    const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    beginLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
+                  }}
+                  onChangeCommitted={(_, val) => {
+                    const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
+                    commitLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
+                  }}
+                />
+              </div>
             </div>
           </div>
         )}

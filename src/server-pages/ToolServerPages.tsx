@@ -343,6 +343,8 @@ function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
     centerLayer: t(locale, "profileMaker.centerLayer"),
     fitCanvasCover: t(locale, "profileMaker.fitCanvasCover"),
     deselectLayer: t(locale, "profileMaker.deselectLayer"),
+    moreActions: t(locale, "profileMaker.moreActions"),
+    filtersToggle: t(locale, "profileMaker.filtersToggle"),
 
     exportImportTitle: t(locale, "profileMaker.exportImportTitle"),
     tabExportPng: t(locale, "profileMaker.tabExportPng"),

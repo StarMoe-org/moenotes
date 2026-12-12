@@ -2964,6 +2964,8 @@ export const zhCN = {
     centerLayer: "居中",
     fitCanvasCover: "铺满画布",
     deselectLayer: "取消选中",
+    moreActions: "更多操作",
+    filtersToggle: "筛选",
 
     exportImportTitle: "导出与导入",
     tabExportPng: "导出 PNG",

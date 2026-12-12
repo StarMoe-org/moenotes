@@ -146,6 +146,8 @@ export interface ProfileMakerStrings {
   centerLayer: string;
   fitCanvasCover: string;
   deselectLayer: string;
+  moreActions: string;
+  filtersToggle: string;
 
   exportImportTitle: string;
   tabExportPng: string;
@@ -329,7 +331,7 @@ export default function ProfileMakerTool({
 
   const handleZoomFit = useCallback(() => {
     const { width, height } = viewportSizeRef.current;
-    const pad = width < 640 ? 16 : 32;
+    const pad = width < 640 || height < 280 ? 12 : 32;
     const canvasW = state.document.canvas.width || PROFILE_CANVAS_WIDTH;
     const canvasH = state.document.canvas.height || PROFILE_CANVAS_HEIGHT;
     const fitZoom = clamp(
@@ -568,182 +570,349 @@ export default function ProfileMakerTool({
 
   const atLayerLimit = state.document.layers.length >= PROFILE_MAX_ITEMS;
   const zoomPercent = Math.round(state.viewport.zoom * 100);
+  const layerCount = state.document.layers.length;
 
   return (
-    <div className="flex h-[calc(100dvh-var(--app-bar-height)-20px-var(--mn-audio-dock-offset,0px)-env(safe-area-inset-bottom,0px))] min-h-[380px] flex-col gap-2 sm:min-h-[210px] lg:min-h-[260px]">
-      {/* Compact studio toolbar (grouped to prevent orphan dividers; scrolls cleanly until xl) */}
+    <div className="@container flex h-[calc(100dvh-var(--app-bar-height)-16px-var(--mn-audio-dock-offset,0px)-env(safe-area-inset-bottom,0px))] min-h-[260px] flex-col gap-1.5 sm:h-[calc(100dvh-var(--app-bar-height)-20px-var(--mn-audio-dock-offset,0px)-env(safe-area-inset-bottom,0px))] sm:gap-2">
+      {/* Studio toolbar: container-query responsive so sidebar open/closed never causes overlaps */}
       <div
         role="toolbar"
         aria-label={strings.toolbarAriaLabel}
-        className="outlined-card flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto scrollbar-none px-2 py-1.5 xl:flex-wrap xl:overflow-visible"
+        className="outlined-card flex shrink-0 items-center justify-between gap-1.5 px-2 py-1 @[1000px]:justify-start @[1000px]:gap-2 @[1000px]:py-1.5 xl:flex-wrap"
       >
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={actions.undo}
-            disabled={!canUndo}
-            title={strings.undo}
-            aria-label={strings.undo}
-            className="button button-outline button-small text-xs"
-          >
-            <Icon name="arrowBack" className="h-4 w-4" strokeWidth={1.75} />
-            <span className="hidden xl:inline">{strings.undo}</span>
-          </button>
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none @[1000px]:flex-none @[1000px]:gap-2 @[1000px]:overflow-visible">
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={actions.undo}
+              disabled={!canUndo}
+              title={strings.undo}
+              aria-label={strings.undo}
+              className="button button-outline button-small px-2 text-xs"
+            >
+              <Icon name="arrowBack" className="h-4 w-4" strokeWidth={1.75} />
+              <span className="hidden xl:inline">{strings.undo}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={actions.redo}
-            disabled={!canRedo}
-            title={strings.redo}
-            aria-label={strings.redo}
-            className="button button-outline button-small text-xs"
-          >
-            <Icon name="arrowForward" className="h-4 w-4" strokeWidth={1.75} />
-            <span className="hidden xl:inline">{strings.redo}</span>
-          </button>
+            <button
+              type="button"
+              onClick={actions.redo}
+              disabled={!canRedo}
+              title={strings.redo}
+              aria-label={strings.redo}
+              className="button button-outline button-small px-2 text-xs"
+            >
+              <Icon name="arrowForward" className="h-4 w-4" strokeWidth={1.75} />
+              <span className="hidden xl:inline">{strings.redo}</span>
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1 border-l border-divider pl-1.5 @[460px]:pl-2">
+            <button
+              type="button"
+              onClick={() => actions.addTextLayer()}
+              disabled={atLayerLimit}
+              title={strings.addText}
+              aria-label={strings.addText}
+              className="button button-outline button-small whitespace-nowrap px-2 text-xs"
+            >
+              <svg
+                className="h-4 w-4 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7V4h16v3" />
+                <path d="M9 20h6" />
+                <path d="M12 4v16" />
+              </svg>
+              <span className="hidden @[460px]:inline">{strings.addText}</span>
+            </button>
+
+            <Popover
+              minWidth={176}
+              trigger={({ ref, onClick, ...aria }) => (
+                <button
+                  ref={ref}
+                  type="button"
+                  onClick={onClick}
+                  disabled={atLayerLimit}
+                  title={strings.addShape}
+                  aria-label={strings.addShape}
+                  className="button button-outline button-small whitespace-nowrap px-2 text-xs"
+                  {...aria}
+                >
+                  <ShapeMenuIcon shape="star" />
+                  <span className="hidden @[460px]:inline">{strings.addShape}</span>
+                  <Icon name="chevronDown" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                </button>
+              )}
+            >
+              {({ close }) => (
+                <div className="flex flex-col">
+                  {SHAPE_OPTIONS.map((shape) => (
+                    <button
+                      key={shape}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        actions.addShapeLayer(shape);
+                        close();
+                      }}
+                      className="menu-item min-h-[40px] gap-3 text-sm"
+                    >
+                      <ShapeMenuIcon shape={shape} />
+                      <span>{strings.shapes[shape]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Popover>
+          </div>
+
+          {/* Intermediate quick toggles shown once container is >= 780px */}
+          <div className="hidden shrink-0 items-center gap-1 border-l border-divider pl-2 @[780px]:flex">
+            <button
+              type="button"
+              aria-pressed={state.isPreviewMode}
+              onClick={() => setPreviewMode((prev) => !prev)}
+              className="button button-outline button-small whitespace-nowrap text-xs"
+            >
+              <span>{strings.previewMode}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={ensureBackgroundBottom}
+              disabled={layerCount < 2}
+              className="button button-outline button-small whitespace-nowrap text-xs"
+            >
+              <span>{strings.backgroundToBottom}</span>
+            </button>
+          </div>
+
+          {/* Full desktop mode + zoom controls (hidden below 1000px container, inside More menu) */}
+          <div className="hidden shrink-0 items-center gap-1 @[1000px]:flex">
+            <button
+              type="button"
+              aria-pressed={state.viewport.showCornerMask}
+              onClick={() =>
+                setViewport((prev) => ({ showCornerMask: !prev.showCornerMask }))
+              }
+              className="button button-outline button-small whitespace-nowrap text-xs"
+            >
+              <span>{strings.cornerMask}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={state.viewport.snapAngles}
+              onClick={() =>
+                setViewport((prev) => ({ snapAngles: !prev.snapAngles }))
+              }
+              className="button button-outline button-small whitespace-nowrap text-xs"
+            >
+              <span>{strings.angleSnap}</span>
+            </button>
+          </div>
+
+          <div className="hidden shrink-0 items-center gap-1 border-l border-divider pl-2 @[1000px]:flex">
+            <button
+              type="button"
+              onClick={() => handleZoomStep(-PROFILE_VIEWPORT_ZOOM_STEP)}
+              title={strings.zoomOut}
+              aria-label={strings.zoomOut}
+              className="button button-outline button-small px-2 text-xs"
+            >
+              -
+            </button>
+            <span className="min-w-[40px] text-center text-xs text-muted">
+              {`${zoomPercent}%`}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleZoomStep(PROFILE_VIEWPORT_ZOOM_STEP)}
+              title={strings.zoomIn}
+              aria-label={strings.zoomIn}
+              className="button button-outline button-small px-2 text-xs"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomFit}
+              className="button button-outline button-small whitespace-nowrap text-xs"
+            >
+              {strings.zoomFit}
+            </button>
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 border-l border-divider pl-2">
-          <button
-            type="button"
-            onClick={() => actions.addTextLayer()}
-            disabled={atLayerLimit}
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 7V4h16v3" />
-              <path d="M9 20h6" />
-              <path d="M12 4v16" />
-            </svg>
-            <span>{strings.addText}</span>
-          </button>
-
+        <div className="flex shrink-0 items-center gap-1.5 @[1000px]:ml-auto">
+          {/* Secondary actions overflow menu (< 1000px container) */}
           <Popover
-            minWidth={176}
+            align="end"
+            minWidth={240}
+            panelClassName="max-h-[calc(100dvh-24px)] overflow-y-auto"
             trigger={({ ref, onClick, ...aria }) => (
               <button
                 ref={ref}
                 type="button"
                 onClick={onClick}
-                disabled={atLayerLimit}
-                className="button button-outline button-small whitespace-nowrap text-xs"
+                title={strings.moreActions}
+                aria-label={strings.moreActions}
+                className={`button button-outline button-small relative px-2 text-xs @[1000px]:hidden ${
+                  state.isPreviewMode ? "border-primary text-primary" : ""
+                }`}
                 {...aria}
               >
-                <ShapeMenuIcon shape="star" />
-                <span>{strings.addShape}</span>
-                <Icon name="chevronDown" className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="5" cy="12" r="1.75" />
+                  <circle cx="12" cy="12" r="1.75" />
+                  <circle cx="19" cy="12" r="1.75" />
+                </svg>
+                <span className="hidden @[640px]:inline">{strings.moreActions}</span>
               </button>
             )}
           >
             {({ close }) => (
-              <div className="flex flex-col">
-                {SHAPE_OPTIONS.map((shape) => (
+              <div className="flex flex-col text-sm">
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={state.isPreviewMode}
+                  onClick={() => {
+                    setPreviewMode((prev) => !prev);
+                    close();
+                  }}
+                  className="menu-item justify-between gap-3 @[780px]:hidden"
+                >
+                  <span>{strings.previewMode}</span>
+                  {state.isPreviewMode && (
+                    <Icon name="check" className="h-4 w-4 text-primary" strokeWidth={2} />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={state.viewport.showCornerMask}
+                  onClick={() =>
+                    setViewport((prev) => ({ showCornerMask: !prev.showCornerMask }))
+                  }
+                  className="menu-item justify-between gap-3"
+                >
+                  <span>{strings.cornerMask}</span>
+                  {state.viewport.showCornerMask && (
+                    <Icon name="check" className="h-4 w-4 text-primary" strokeWidth={2} />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={state.viewport.snapAngles}
+                  onClick={() =>
+                    setViewport((prev) => ({ snapAngles: !prev.snapAngles }))
+                  }
+                  className="menu-item justify-between gap-3"
+                >
+                  <span>{strings.angleSnap}</span>
+                  {state.viewport.snapAngles && (
+                    <Icon name="check" className="h-4 w-4 text-primary" strokeWidth={2} />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={layerCount < 2}
+                  onClick={() => {
+                    ensureBackgroundBottom();
+                    close();
+                  }}
+                  className="menu-item @[780px]:hidden"
+                >
+                  <span>{strings.backgroundToBottom}</span>
+                </button>
+
+                <div className="my-1 border-t border-divider" />
+
+                <div className="flex items-center justify-between gap-1.5 px-4 py-2">
                   <button
-                    key={shape}
                     type="button"
-                    role="menuitem"
+                    onClick={() => handleZoomStep(-PROFILE_VIEWPORT_ZOOM_STEP)}
+                    aria-label={strings.zoomOut}
+                    className="button button-outline button-small min-w-[36px] px-2 text-xs"
+                  >
+                    -
+                  </button>
+                  <span className="min-w-[44px] text-center text-xs text-muted">
+                    {`${zoomPercent}%`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleZoomStep(PROFILE_VIEWPORT_ZOOM_STEP)}
+                    aria-label={strings.zoomIn}
+                    className="button button-outline button-small min-w-[36px] px-2 text-xs"
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
-                      actions.addShapeLayer(shape);
+                      handleZoomFit();
                       close();
                     }}
-                    className="menu-item min-h-[40px] gap-3 text-sm"
+                    className="button button-outline button-small whitespace-nowrap px-2 text-xs"
                   >
-                    <ShapeMenuIcon shape={shape} />
-                    <span>{strings.shapes[shape]}</span>
+                    {strings.zoomFit}
                   </button>
-                ))}
+                </div>
+
+                <div className="my-1 border-t border-divider" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={quickCopying}
+                  onClick={() => {
+                    close();
+                    void handleQuickCopyPng();
+                  }}
+                  className="menu-item @[640px]:hidden"
+                >
+                  <span>{quickCopying ? strings.exporting : strings.copyPng}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    setResetConfirmOpen(true);
+                  }}
+                  className="menu-item !text-error"
+                >
+                  <span>{strings.resetCanvas}</span>
+                </button>
               </div>
             )}
           </Popover>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1 border-l border-divider pl-2">
-          <button
-            type="button"
-            aria-pressed={state.isPreviewMode}
-            onClick={() => setPreviewMode((prev) => !prev)}
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            <span>{strings.previewMode}</span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={state.viewport.showCornerMask}
-            onClick={() =>
-              setViewport((prev) => ({ showCornerMask: !prev.showCornerMask }))
-            }
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            <span>{strings.cornerMask}</span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={state.viewport.snapAngles}
-            onClick={() =>
-              setViewport((prev) => ({ snapAngles: !prev.snapAngles }))
-            }
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            <span>{strings.angleSnap}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={ensureBackgroundBottom}
-            disabled={state.document.layers.length < 2}
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            <span>{strings.backgroundToBottom}</span>
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1 border-l border-divider pl-2">
-          <button
-            type="button"
-            onClick={() => handleZoomStep(-PROFILE_VIEWPORT_ZOOM_STEP)}
-            title={strings.zoomOut}
-            aria-label={strings.zoomOut}
-            className="button button-outline button-small px-2 text-xs"
-          >
-            -
-          </button>
-          <span className="min-w-[40px] text-center text-xs text-muted">
-            {`${zoomPercent}%`}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleZoomStep(PROFILE_VIEWPORT_ZOOM_STEP)}
-            title={strings.zoomIn}
-            aria-label={strings.zoomIn}
-            className="button button-outline button-small px-2 text-xs"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={handleZoomFit}
-            className="button button-outline button-small whitespace-nowrap text-xs"
-          >
-            {strings.zoomFit}
-          </button>
-        </div>
-
-        <div className="ml-auto flex shrink-0 items-center gap-1.5 border-l border-divider pl-2 lg:border-l-0 lg:pl-0">
           <button
             type="button"
             onClick={() => setResetConfirmOpen(true)}
-            className="button button-outline button-small whitespace-nowrap text-xs text-error"
+            className="button button-outline button-small hidden whitespace-nowrap text-xs text-error @[1000px]:inline-flex"
           >
             {strings.resetCanvas}
           </button>
@@ -752,7 +921,7 @@ export default function ProfileMakerTool({
             type="button"
             disabled={quickCopying}
             onClick={handleQuickCopyPng}
-            className="button button-outline button-small whitespace-nowrap text-xs"
+            className="button button-outline button-small hidden whitespace-nowrap text-xs @[640px]:inline-flex"
           >
             {quickCopying ? strings.exporting : strings.copyPng}
           </button>
@@ -760,17 +929,17 @@ export default function ProfileMakerTool({
           <button
             type="button"
             onClick={() => setExportImportOpen(true)}
-            className="button button-primary button-small whitespace-nowrap text-xs"
+            className="button button-primary button-small whitespace-nowrap px-2.5 text-xs"
           >
             {strings.exportImport}
           </button>
         </div>
       </div>
 
-      {/* Responsive 3-col desktop / 2-col landscape tablet+phone / stacked portrait phone */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_284px] sm:grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_316px] lg:grid-cols-[276px_minmax(0,1fr)_300px] lg:grid-rows-1 xl:grid-cols-[312px_minmax(0,1fr)_328px]">
-        {/* Center canvas viewport (column 1 full height on sm..lg landscape, column 2 on lg+) */}
-        <div className="h-[34dvh] min-h-[190px] max-h-[280px] shrink-0 bg-page sm:col-start-1 sm:row-span-2 sm:row-start-1 sm:h-full sm:max-h-none sm:min-h-0 lg:col-start-2 lg:row-span-1 lg:row-start-1">
+      {/* Responsive: stacked portrait (< lg portrait & narrow phones), 2-col phone/tablet landscape, 3-col desktop */}
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 sm:gap-2 min-[560px]:max-lg:landscape:grid min-[560px]:max-lg:landscape:grid-cols-[minmax(0,1fr)_272px] min-[560px]:max-lg:landscape:grid-rows-[auto_minmax(0,1fr)] @[680px]:max-lg:landscape:grid-cols-[minmax(0,1fr)_316px] lg:grid lg:grid-cols-[276px_minmax(0,1fr)_300px] lg:grid-rows-1 xl:grid-cols-[312px_minmax(0,1fr)_328px]">
+        {/* Center canvas viewport */}
+        <div className="h-[clamp(136px,27dvh,232px)] shrink-0 bg-page sm:max-lg:portrait:h-[clamp(220px,36dvh,380px)] min-[560px]:max-lg:landscape:col-start-1 min-[560px]:max-lg:landscape:row-span-2 min-[560px]:max-lg:landscape:row-start-1 min-[560px]:max-lg:landscape:h-full min-[560px]:max-lg:landscape:min-h-0 lg:col-start-2 lg:row-span-1 lg:row-start-1 lg:h-full lg:min-h-0">
           <ProfileCanvasViewport
             document={state.document}
             selectedLayer={selectedLayer}
@@ -781,22 +950,23 @@ export default function ProfileMakerTool({
             actions={actions}
             setViewport={setViewport}
             onViewportSizeChange={handleViewportSizeChange}
+            onZoomFit={handleZoomFit}
             strings={strings}
           />
         </div>
 
-        {/* Panel switcher tabs (< lg: bottom bar on portrait, right-column header on landscape/tablet) */}
+        {/* Panel switcher tabs (< lg: bottom bar on portrait, right-column header on landscape) */}
         <div
           role="tablist"
           aria-label={strings.panelSwitcherAriaLabel}
-          className="tabs shrink-0 rounded-[2px] border border-divider bg-paper sm:col-start-2 sm:row-start-1 lg:hidden"
+          className="tabs shrink-0 rounded-[2px] border border-divider bg-paper min-[560px]:max-lg:landscape:col-start-2 min-[560px]:max-lg:landscape:row-start-1 lg:hidden"
         >
           <button
             type="button"
             role="tab"
             aria-selected={mobileTab === "assets"}
             onClick={() => setMobileTab("assets")}
-            className="tab min-h-[40px] flex-1 text-xs"
+            className="tab min-h-[38px] flex-1 px-2 text-xs min-[560px]:max-lg:landscape:min-h-[34px]"
           >
             {strings.tabAssets}
           </button>
@@ -805,18 +975,24 @@ export default function ProfileMakerTool({
             role="tab"
             aria-selected={mobileTab === "inspector"}
             onClick={() => setMobileTab("inspector")}
-            className="tab min-h-[40px] flex-1 text-xs"
+            className="tab min-h-[38px] flex-1 gap-1.5 px-2 text-xs min-[560px]:max-lg:landscape:min-h-[34px]"
           >
-            {strings.tabInspector}
+            <span>{strings.tabInspector}</span>
+            {selectedLayer && (
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-primary"
+              />
+            )}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={mobileTab === "layers"}
             onClick={() => setMobileTab("layers")}
-            className="tab min-h-[40px] flex-1 text-xs"
+            className="tab min-h-[38px] flex-1 px-2 text-xs min-[560px]:max-lg:landscape:min-h-[34px]"
           >
-            {strings.tabLayers}
+            {`${strings.tabLayers} (${layerCount})`}
           </button>
         </div>
 
@@ -824,7 +1000,7 @@ export default function ProfileMakerTool({
         <div
           className={`${
             mobileTab === "assets" ? "flex" : "hidden"
-          } min-h-0 flex-1 flex-col overflow-hidden sm:col-start-2 sm:row-start-2 sm:h-full lg:col-start-1 lg:row-start-1 lg:flex lg:h-full lg:min-h-0`}
+          } min-h-0 flex-1 flex-col overflow-hidden min-[560px]:max-lg:landscape:col-start-2 min-[560px]:max-lg:landscape:row-start-2 min-[560px]:max-lg:landscape:h-full lg:col-start-1 lg:row-start-1 lg:flex lg:h-full lg:min-h-0`}
         >
           <AssetPickerPanel
             catalog={resolvedCatalog}
@@ -841,7 +1017,7 @@ export default function ProfileMakerTool({
             mobileTab === "layers" || mobileTab === "inspector"
               ? "flex"
               : "hidden"
-          } min-h-0 flex-1 flex-col gap-2 overflow-hidden sm:col-start-2 sm:row-start-2 sm:h-full lg:col-start-3 lg:row-start-1 lg:flex lg:h-full lg:min-h-0`}
+          } min-h-0 flex-1 flex-col gap-2 overflow-hidden min-[560px]:max-lg:landscape:col-start-2 min-[560px]:max-lg:landscape:row-start-2 min-[560px]:max-lg:landscape:h-full lg:col-start-3 lg:row-start-1 lg:flex lg:h-full lg:min-h-0`}
         >
           <div
             className={`${

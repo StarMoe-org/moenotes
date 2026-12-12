@@ -2954,6 +2954,8 @@ export const jaJP = {
     centerLayer: "中央配置",
     fitCanvasCover: "キャンバスに合わせる",
     deselectLayer: "選択解除",
+    moreActions: "その他の操作",
+    filtersToggle: "絞り込み",
 
     exportImportTitle: "書き出し・読み込み",
     tabExportPng: "PNG 書き出し",

@@ -2919,6 +2919,8 @@ export const enUS = {
     centerLayer: "Center",
     fitCanvasCover: "Fill canvas",
     deselectLayer: "Deselect",
+    moreActions: "More actions",
+    filtersToggle: "Filters",
 
     exportImportTitle: "Export & Import",
     tabExportPng: "PNG Export",

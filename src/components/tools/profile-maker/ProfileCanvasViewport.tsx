@@ -147,6 +147,7 @@ export interface ProfileCanvasViewportProps {
   actions: ProfileEditorActions;
   setViewport: (patch: ProfileViewportPatch) => void;
   onViewportSizeChange?: (size: { width: number; height: number }) => void;
+  onZoomFit?: () => void;
   strings: ProfileMakerStrings;
 }
 
@@ -160,6 +161,7 @@ export default function ProfileCanvasViewport({
   actions,
   setViewport,
   onViewportSizeChange,
+  onZoomFit,
   strings,
 }: ProfileCanvasViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -218,7 +220,7 @@ export default function ProfileCanvasViewport({
       onViewportSizeChange?.({ width, height });
       if (!didInitialFitRef.current) {
         didInitialFitRef.current = true;
-        const pad = width < 640 ? 16 : 32;
+        const pad = width < 640 || height < 280 ? 12 : 32;
         const fitZoom = clamp(
           Math.min(
             (width - pad) / doc.canvas.width,
@@ -781,7 +783,7 @@ export default function ProfileCanvasViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
-      className={`transparency-grid relative flex h-full w-full min-h-[260px] flex-1 items-center justify-center overflow-hidden border border-divider select-none touch-none ${
+      className={`transparency-grid relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden border border-divider select-none touch-none ${
         spacePressed || isPreviewMode ? "cursor-grab" : "cursor-default"
       }`}
     >
@@ -795,6 +797,18 @@ export default function ProfileCanvasViewport({
         <div className="pointer-events-none absolute top-2 right-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs text-muted">
           {strings.cornerMaskIndicator}
         </div>
+      )}
+
+      {!isPreviewMode && onZoomFit && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={onZoomFit}
+          aria-label={strings.zoomFit}
+          className="pointer-events-auto absolute right-2 bottom-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-1 text-[11px] font-medium text-ink shadow-sm lg:hidden"
+        >
+          {`${Math.round(viewport.zoom * 100)}% · ${strings.zoomFit}`}
+        </button>
       )}
 
       <div

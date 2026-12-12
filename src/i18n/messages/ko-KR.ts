@@ -2908,6 +2908,8 @@ export const koKR = {
     centerLayer: "가운데 정렬",
     fitCanvasCover: "캔버스 채우기",
     deselectLayer: "선택 해제",
+    moreActions: "더 보기",
+    filtersToggle: "필터",
 
     exportImportTitle: "내보내기 및 가져오기",
     tabExportPng: "PNG 내보내기",
