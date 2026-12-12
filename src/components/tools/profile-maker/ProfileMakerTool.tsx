@@ -24,12 +24,14 @@ import {
   PROFILE_VIEWPORT_ZOOM_STEP,
 } from "@/lib/profile-maker/constants";
 import { ProfileImageLoader } from "@/lib/profile-maker/image-loader";
+import { copyProfilePngToClipboard } from "@/lib/profile-maker/exporter";
 import {
   clearDraftProfileDocument,
   loadDraftProfileDocument,
   saveDraftProfileDocument,
 } from "@/lib/profile-maker/storage";
 import { useProfileEditor } from "@/lib/profile-maker/store";
+import { showToast } from "@/lib/toast/toast";
 import type {
   ProfileAssetCategoryId,
   ProfileEditorSnapshot,
@@ -151,8 +153,12 @@ export interface ProfileMakerStrings {
   copyPng: string;
   copyPngSuccess: string;
   copyPngUnsupported: string;
+  copyPngFailed: string;
   exportPngFailed: string;
   exporting: string;
+  exportProgress: string;
+  exportEncoding: string;
+  exportPartialWarning: string;
   exportDocumentJson: string;
   exportDocumentJsonHint: string;
   exportGameSaveJson: string;
@@ -247,6 +253,7 @@ export default function ProfileMakerTool({
   const [mobileTab, setMobileTab] = useState<MobileTab>("assets");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [exportImportOpen, setExportImportOpen] = useState(false);
+  const [quickCopying, setQuickCopying] = useState(false);
   const viewportSizeRef = useRef<{ width: number; height: number }>({
     width: 800,
     height: 500,
@@ -468,6 +475,54 @@ export default function ProfileMakerTool({
     setExportImportOpen(false);
   }, []);
 
+  const handleQuickCopyPng = useCallback(async () => {
+    if (quickCopying) return;
+    setQuickCopying(true);
+    try {
+      const result = await copyProfilePngToClipboard(
+        stateRef.current.document,
+        imageLoader,
+        {
+          scale: 2,
+          applyCornerRadius: stateRef.current.viewport.showCornerMask,
+        },
+        resolveSourceUrl,
+      );
+      if (result.status === "copied") {
+        const warningSuffix =
+          result.failedUrls.length > 0
+            ? ` ${strings.exportPartialWarning.replace("{count}", String(result.failedUrls.length))}`
+            : "";
+        showToast({
+          id: "profile-maker-copy-png",
+          title: `${strings.copyPngSuccess}${warningSuffix}`,
+          icon: result.failedUrls.length > 0 ? "warning" : "success",
+          durationMs: 3000,
+        });
+      } else {
+        showToast({
+          id: "profile-maker-copy-png",
+          title:
+            result.status === "unsupported"
+              ? strings.copyPngUnsupported
+              : strings.copyPngFailed,
+          icon: "warning",
+          durationMs: 3500,
+        });
+      }
+    } finally {
+      setQuickCopying(false);
+    }
+  }, [
+    imageLoader,
+    quickCopying,
+    resolveSourceUrl,
+    strings.copyPngFailed,
+    strings.copyPngSuccess,
+    strings.copyPngUnsupported,
+    strings.exportPartialWarning,
+  ]);
+
   const atLayerLimit = state.document.layers.length >= PROFILE_MAX_ITEMS;
   const zoomPercent = Math.round(state.viewport.zoom * 100);
 
@@ -648,6 +703,15 @@ export default function ProfileMakerTool({
             className="button button-outline button-small text-xs text-error"
           >
             {strings.resetCanvas}
+          </button>
+
+          <button
+            type="button"
+            disabled={quickCopying}
+            onClick={handleQuickCopyPng}
+            className="button button-outline button-small text-xs"
+          >
+            {quickCopying ? strings.exporting : strings.copyPng}
           </button>
 
           <button

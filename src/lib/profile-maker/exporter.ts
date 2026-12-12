@@ -7,6 +7,26 @@ import type {
   ProfileImageSourceRef,
 } from "@/types/profile-maker";
 
+export interface ProfileExportProgress {
+  phase: "assets" | "encode";
+  loaded: number;
+  total: number;
+}
+
+export interface ProfileExportCallbacks {
+  onProgress?: ((progress: ProfileExportProgress) => void) | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+export interface ProfileExportReport {
+  failedUrls: string[];
+}
+
+export interface ProfileCopyPngResult {
+  status: "copied" | "unsupported" | "failed";
+  failedUrls: string[];
+}
+
 async function ensureDocumentFontsLoaded(doc: ProfileDocument): Promise<void> {
   if (typeof document === "undefined" || !("fonts" in document) || !document.fonts) {
     return;
@@ -62,15 +82,23 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
   }
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException("Export aborted", "AbortError");
+  }
+}
+
 /**
- * Preloads all visible image layers and renders the document onto an offscreen canvas at options.scale.
+ * Preloads visible image layers (falling back gracefully when individual assets fail)
+ * and renders the document onto an offscreen canvas at options.scale.
  */
-export async function renderProfileToCanvas(
+export async function renderProfileToCanvasWithReport(
   doc: ProfileDocument,
   loader: ProfileImageLoader,
   options: ProfileExportOptions,
   resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
-): Promise<HTMLCanvasElement> {
+  callbacks?: ProfileExportCallbacks,
+): Promise<{ canvas: HTMLCanvasElement; failedUrls: string[] }> {
   const urls = new Set<string>();
   for (const layer of doc.layers) {
     if (!layer.visible || layer.kind !== "image") continue;
@@ -78,11 +106,34 @@ export async function renderProfileToCanvas(
     if (url) urls.add(url);
   }
 
-  if (urls.size > 0) {
-    await Promise.all(Array.from(urls, (url) => loader.load(url)));
+  const urlList = Array.from(urls);
+  const failedUrls: string[] = [];
+  const total = urlList.length;
+  let loaded = 0;
+
+  callbacks?.onProgress?.({ phase: "assets", loaded: 0, total });
+
+  if (total > 0) {
+    await Promise.allSettled(
+      urlList.map((url) =>
+        loader
+          .load(url)
+          .catch(() => {
+            failedUrls.push(url);
+          })
+          .finally(() => {
+            loaded += 1;
+            callbacks?.onProgress?.({ phase: "assets", loaded, total });
+          }),
+      ),
+    );
   }
 
+  throwIfAborted(callbacks?.signal);
   await ensureDocumentFontsLoaded(doc);
+  throwIfAborted(callbacks?.signal);
+
+  callbacks?.onProgress?.({ phase: "encode", loaded: total, total });
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(doc.canvas.width * options.scale));
@@ -104,7 +155,57 @@ export async function renderProfileToCanvas(
     },
   );
 
+  return { canvas, failedUrls };
+}
+
+export async function renderProfileToCanvas(
+  doc: ProfileDocument,
+  loader: ProfileImageLoader,
+  options: ProfileExportOptions,
+  resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
+  callbacks?: ProfileExportCallbacks,
+): Promise<HTMLCanvasElement> {
+  const { canvas } = await renderProfileToCanvasWithReport(
+    doc,
+    loader,
+    options,
+    resolveImageUrl,
+    callbacks,
+  );
   return canvas;
+}
+
+export async function exportProfilePngBlobWithReport(
+  doc: ProfileDocument,
+  loader: ProfileImageLoader,
+  options: ProfileExportOptions,
+  resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
+  callbacks?: ProfileExportCallbacks,
+): Promise<{ blob: Blob; failedUrls: string[] }> {
+  const { canvas, failedUrls } = await renderProfileToCanvasWithReport(
+    doc,
+    loader,
+    options,
+    resolveImageUrl,
+    callbacks,
+  );
+
+  try {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((encoded) => {
+        if (encoded) {
+          resolve(encoded);
+        } else {
+          reject(new Error("Failed to encode profile card as PNG."));
+        }
+      }, "image/png");
+    });
+    throwIfAborted(callbacks?.signal);
+    return { blob, failedUrls };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 export async function exportProfilePngBlob(
@@ -112,17 +213,16 @@ export async function exportProfilePngBlob(
   loader: ProfileImageLoader,
   options: ProfileExportOptions,
   resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
+  callbacks?: ProfileExportCallbacks,
 ): Promise<Blob> {
-  const canvas = await renderProfileToCanvas(doc, loader, options, resolveImageUrl);
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error("Failed to encode profile card as PNG."));
-      }
-    }, "image/png");
-  });
+  const { blob } = await exportProfilePngBlobWithReport(
+    doc,
+    loader,
+    options,
+    resolveImageUrl,
+    callbacks,
+  );
+  return blob;
 }
 
 export async function downloadProfilePng(
@@ -130,11 +230,19 @@ export async function downloadProfilePng(
   loader: ProfileImageLoader,
   options: ProfileExportOptions,
   resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
-): Promise<void> {
-  const blob = await exportProfilePngBlob(doc, loader, options, resolveImageUrl);
+  callbacks?: ProfileExportCallbacks,
+): Promise<ProfileExportReport> {
+  const { blob, failedUrls } = await exportProfilePngBlobWithReport(
+    doc,
+    loader,
+    options,
+    resolveImageUrl,
+    callbacks,
+  );
   const rawName = options.fileName?.trim() || sanitizeFileBaseName(doc.meta.title);
   const fileName = ensureFileExtension(rawName, ".png");
   triggerBlobDownload(blob, fileName);
+  return { failedUrls };
 }
 
 export async function copyProfilePngToClipboard(
@@ -142,25 +250,47 @@ export async function copyProfilePngToClipboard(
   loader: ProfileImageLoader,
   options: ProfileExportOptions,
   resolveImageUrl?: (source: ProfileImageSourceRef) => string | null,
-): Promise<boolean> {
+  callbacks?: ProfileExportCallbacks,
+): Promise<ProfileCopyPngResult> {
   if (
     typeof navigator === "undefined" ||
     !navigator.clipboard?.write ||
     typeof ClipboardItem === "undefined"
   ) {
-    return false;
+    return { status: "unsupported", failedUrls: [] };
   }
 
-  const blob = await exportProfilePngBlob(doc, loader, options, resolveImageUrl);
+  // Start rendering inside the synchronous click turn and pass the Promise<Blob>
+  // directly into ClipboardItem so Safari/WebKit keeps user activation valid.
+  const blobTask = exportProfilePngBlobWithReport(
+    doc,
+    loader,
+    options,
+    resolveImageUrl,
+    callbacks,
+  );
+
   try {
     await navigator.clipboard.write([
       new ClipboardItem({
-        "image/png": blob,
+        "image/png": blobTask.then((result) => result.blob),
       }),
     ]);
-    return true;
+    const result = await blobTask;
+    return { status: "copied", failedUrls: result.failedUrls };
   } catch {
-    return false;
+    try {
+      const result = await blobTask;
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "image/png": result.blob,
+        }),
+      ]);
+      return { status: "copied", failedUrls: result.failedUrls };
+    } catch {
+      const settled = await blobTask.catch(() => null);
+      return { status: "failed", failedUrls: settled?.failedUrls ?? [] };
+    }
   }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import Switch from "@mui/material/Switch";
 import Modal from "@/components/shared/Modal";
 import type { GameServer } from "@/config/servers";
@@ -12,6 +12,7 @@ import {
   copyProfilePngToClipboard,
   downloadProfilePng,
   downloadTextFile,
+  type ProfileExportProgress,
 } from "@/lib/profile-maker/exporter";
 import {
   exportUnitySaveData,
@@ -63,17 +64,24 @@ export default function ExportImportDialog({
   const [scale, setScale] = useState<ProfileExportScale>(2);
   const [applyCornerRadius, setApplyCornerRadius] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [exportProgress, setExportProgress] = useState<ProfileExportProgress | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [importText, setImportText] = useState("");
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setStatusMessage(null);
     setErrorMessage(null);
+    setExportProgress(null);
     setImportWarnings([]);
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
   }, [isOpen]);
 
   const clearFeedback = () => {
@@ -81,50 +89,99 @@ export default function ExportImportDialog({
     setErrorMessage(null);
   };
 
+  const formatProgressLabel = (): string => {
+    if (!exportProgress) return strings.exporting;
+    if (exportProgress.phase === "assets" && exportProgress.total > 0) {
+      return strings.exportProgress
+        .replace("{loaded}", String(exportProgress.loaded))
+        .replace("{total}", String(exportProgress.total));
+    }
+    return strings.exportEncoding;
+  };
+
   const handleDownloadPng = async () => {
     clearFeedback();
+    setImportWarnings([]);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setBusy(true);
     try {
-      await downloadProfilePng(
+      const report = await downloadProfilePng(
         doc,
         imageLoader,
         { scale, applyCornerRadius },
         resolveSourceUrl,
+        { onProgress: setExportProgress, signal: controller.signal },
       );
-      onClose();
+      if (controller.signal.aborted) return;
+      if (report.failedUrls.length > 0) {
+        setImportWarnings([
+          strings.exportPartialWarning.replace(
+            "{count}",
+            String(report.failedUrls.length),
+          ),
+        ]);
+      } else {
+        onClose();
+      }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setErrorMessage(
         error instanceof Error && error.message
           ? `${strings.exportPngFailed}: ${error.message}`
           : strings.exportPngFailed,
       );
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setExportProgress(null);
       setBusy(false);
     }
   };
 
   const handleCopyPng = async () => {
     clearFeedback();
+    setImportWarnings([]);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setBusy(true);
     try {
-      const copied = await copyProfilePngToClipboard(
+      const result = await copyProfilePngToClipboard(
         doc,
         imageLoader,
         { scale, applyCornerRadius },
         resolveSourceUrl,
+        { onProgress: setExportProgress, signal: controller.signal },
       );
-      if (copied) {
+      if (controller.signal.aborted) return;
+      if (result.failedUrls.length > 0) {
+        setImportWarnings([
+          strings.exportPartialWarning.replace(
+            "{count}",
+            String(result.failedUrls.length),
+          ),
+        ]);
+      }
+      if (result.status === "copied") {
         setStatusMessage(strings.copyPngSuccess);
-      } else {
+      } else if (result.status === "unsupported") {
         setErrorMessage(strings.copyPngUnsupported);
+      } else {
+        setErrorMessage(strings.copyPngFailed);
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setErrorMessage(
         error instanceof Error && error.message
           ? `${strings.exportPngFailed}: ${error.message}`
           : strings.exportPngFailed,
       );
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setExportProgress(null);
       setBusy(false);
     }
   };
@@ -298,7 +355,7 @@ export default function ExportImportDialog({
                 onClick={handleCopyPng}
                 className="button button-outline"
               >
-                {busy ? strings.exporting : strings.copyPng}
+                {busy ? formatProgressLabel() : strings.copyPng}
               </button>
               <button
                 type="button"
@@ -306,7 +363,7 @@ export default function ExportImportDialog({
                 onClick={handleDownloadPng}
                 className="button button-primary"
               >
-                {busy ? strings.exporting : strings.downloadPng}
+                {busy ? formatProgressLabel() : strings.downloadPng}
               </button>
             </div>
           </div>
