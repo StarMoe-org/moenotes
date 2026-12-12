@@ -1,10 +1,37 @@
+import { PROFILE_FONT_STACKS } from "@/lib/profile-maker/constants";
 import type { ProfileImageLoader } from "@/lib/profile-maker/image-loader";
-import { renderProfileDocument } from "@/lib/profile-maker/renderer";
+import { clearTextWrapCache, renderProfileDocument } from "@/lib/profile-maker/renderer";
 import type {
   ProfileDocument,
   ProfileExportOptions,
   ProfileImageSourceRef,
 } from "@/types/profile-maker";
+
+async function ensureDocumentFontsLoaded(doc: ProfileDocument): Promise<void> {
+  if (typeof document === "undefined" || !("fonts" in document) || !document.fonts) {
+    return;
+  }
+
+  const fontRequests = new Map<string, string>();
+  for (const layer of doc.layers) {
+    if (!layer.visible || layer.kind !== "text") continue;
+    const stack = PROFILE_FONT_STACKS[layer.fontPreset] ?? PROFILE_FONT_STACKS[0];
+    const fontSpec = `${Math.max(1, Math.round(layer.fontSize))}px ${stack}`;
+    const existingText = fontRequests.get(fontSpec) ?? "";
+    fontRequests.set(fontSpec, existingText + layer.text);
+  }
+
+  if (fontRequests.size > 0) {
+    await Promise.allSettled(
+      Array.from(fontRequests.entries(), ([fontSpec, text]) =>
+        document.fonts.load(fontSpec, text || "Aa"),
+      ),
+    );
+  }
+
+  await document.fonts.ready;
+  clearTextWrapCache();
+}
 
 function sanitizeFileBaseName(name: string): string {
   const cleaned = name
@@ -54,6 +81,8 @@ export async function renderProfileToCanvas(
   if (urls.size > 0) {
     await Promise.all(Array.from(urls, (url) => loader.load(url)));
   }
+
+  await ensureDocumentFontsLoaded(doc);
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(doc.canvas.width * options.scale));

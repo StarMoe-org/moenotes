@@ -43,7 +43,7 @@ export const PROFILE_KIND_TO_SHAPE_CODE: Readonly<Record<ProfileShapeKind, numbe
 };
 
 export const PROFILE_FONT_STACKS: Readonly<Record<ProfileFontPreset, string>> = {
-  0: '"Roboto Flex", "PingFang SC", "Hiragino Sans", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei", system-ui, sans-serif',
+  0: '"Roboto Flex Variable", "Roboto Flex", "PingFang SC", "Hiragino Sans", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei", system-ui, sans-serif',
   1: '"Noto Serif SC", "Noto Serif JP", "Songti SC", "Yu Mincho", Georgia, "Times New Roman", serif',
   2: '"JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, ui-monospace, monospace',
 };

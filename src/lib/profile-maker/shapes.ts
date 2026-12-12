@@ -2,14 +2,11 @@ import type { ProfileShapeKind, ProfileShapeLayer } from "@/types/profile-maker"
 
 const STAR_POINTS = 5;
 const STAR_INNER_RATIO = 0.38196601125;
+const MAX_SHAPE_PATH_CACHE = 256;
+const shapePathCache = new Map<string, Path2D>();
 
-/**
- * Builds a Path2D centered at (0, 0) within [-width / 2, width / 2] x [-height / 2, height / 2].
- */
-export function createShapePath(shape: ProfileShapeKind, width: number, height: number): Path2D {
+function buildShapePath(shape: ProfileShapeKind, w: number, h: number): Path2D {
   const path = new Path2D();
-  const w = Math.max(0, width);
-  const h = Math.max(0, height);
   if (w === 0 || h === 0) return path;
 
   const hw = w / 2;
@@ -86,6 +83,33 @@ export function createShapePath(shape: ProfileShapeKind, width: number, height: 
       return path;
     }
   }
+}
+
+/**
+ * Builds a Path2D centered at (0, 0) within [-width / 2, width / 2] x [-height / 2, height / 2].
+ */
+export function createShapePath(shape: ProfileShapeKind, width: number, height: number): Path2D {
+  const w = Math.max(0, width);
+  const h = Math.max(0, height);
+  const cacheKey = `${shape}:${w}:${h}`;
+  const cached = shapePathCache.get(cacheKey);
+  if (cached) {
+    shapePathCache.delete(cacheKey);
+    shapePathCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const path = buildShapePath(shape, w, h);
+  if (w > 0 && h > 0) {
+    if (shapePathCache.size >= MAX_SHAPE_PATH_CACHE) {
+      const oldestKey = shapePathCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        shapePathCache.delete(oldestKey);
+      }
+    }
+    shapePathCache.set(cacheKey, path);
+  }
+  return path;
 }
 
 /**

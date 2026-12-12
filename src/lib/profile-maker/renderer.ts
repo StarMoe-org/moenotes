@@ -10,6 +10,12 @@ import type {
 
 const CJK_OR_FULLWIDTH_CHAR =
   /[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/;
+const MAX_TEXT_WRAP_CACHE = 512;
+const textWrapCache = new Map<string, string[]>();
+
+export function clearTextWrapCache(): void {
+  textWrapCache.clear();
+}
 
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -75,6 +81,14 @@ export function wrapTextLines(
     return paragraphs;
   }
 
+  const cacheKey = `${ctx.font}\0${maxWidth}\0${text}`;
+  const cached = textWrapCache.get(cacheKey);
+  if (cached) {
+    textWrapCache.delete(cacheKey);
+    textWrapCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const lines: string[] = [];
 
   for (const paragraph of paragraphs) {
@@ -133,7 +147,15 @@ export function wrapTextLines(
     }
   }
 
-  return lines.length > 0 ? lines : [""];
+  const result = lines.length > 0 ? lines : [""];
+  if (textWrapCache.size >= MAX_TEXT_WRAP_CACHE) {
+    const oldestKey = textWrapCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      textWrapCache.delete(oldestKey);
+    }
+  }
+  textWrapCache.set(cacheKey, result);
+  return result;
 }
 
 function drawImageLayer(
@@ -215,6 +237,8 @@ export function renderProfileDocument(
 
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
 
   try {
     if (options?.applyCornerRadius && doc.canvas.cornerRadius > 0) {

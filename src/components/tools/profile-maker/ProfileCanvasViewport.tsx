@@ -17,7 +17,7 @@ import {
   PROFILE_VIEWPORT_MIN_ZOOM,
 } from "@/lib/profile-maker/constants";
 import type { ProfileImageLoader } from "@/lib/profile-maker/image-loader";
-import { renderProfileDocument } from "@/lib/profile-maker/renderer";
+import { clearTextWrapCache, renderProfileDocument } from "@/lib/profile-maker/renderer";
 import type { ProfileViewportPatch } from "@/lib/profile-maker/store";
 import type {
   ProfileDocument,
@@ -248,6 +248,23 @@ export default function ProfileCanvasViewport({
     };
   }, [imageLoader, visibleImageUrls]);
 
+  // Re-render when document fonts finish loading so Canvas text metrics match loaded fonts
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document) || !document.fonts) return;
+    let active = true;
+    const handleFontsDone = () => {
+      if (!active) return;
+      clearTextWrapCache();
+      setRenderVersion((v) => v + 1);
+    };
+    void document.fonts.ready.then(handleFontsDone);
+    document.fonts.addEventListener?.("loadingdone", handleFontsDone);
+    return () => {
+      active = false;
+      document.fonts.removeEventListener?.("loadingdone", handleFontsDone);
+    };
+  }, []);
+
   // Draw logical canvas with devicePixelRatio scaling
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -263,7 +280,6 @@ export default function ProfileCanvasViewport({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, targetW, targetH);
     renderProfileDocument(
       ctx,
       doc,
