@@ -55,6 +55,42 @@ const ITEM_RESOURCE_TYPE = 1;
 
 export interface DeckChallengeMusic { id: number; musicId: number; musicType?: number }
 
+/** Whether an event defines at least one challenge live song. */
+export function eventHasChallengeSongs(event: Pick<DeckEvent, "challengeMusics"> | null | undefined): boolean {
+  return (event?.challengeMusics.length ?? 0) > 0;
+}
+
+/** Whether a goal is available for the given event (`challenge` / `challengeSkip` need challenge songs). */
+export function isGoalAvailableForEvent(
+  goal: DeckGoal,
+  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+): boolean {
+  return eventHasChallengeSongs(event) || (goal !== "challenge" && goal !== "challengeSkip");
+}
+
+/** Whether an event payoff venue is available for the given event (`challengeLive` / `challengeSkip` need challenge songs). */
+export function isVenueAvailableForEvent(
+  venue: DeckVenue,
+  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+): boolean {
+  return eventHasChallengeSongs(event) || (venue !== "challengeLive" && venue !== "challengeSkip");
+}
+
+/** Return a patch that switches away from challenge goals/venues when the active event has no challenge songs. */
+export function reconcileGoalForEvent(
+  input: Pick<DeckGoalInput, "goal" | "venue">,
+  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+): Partial<DeckGoalInput> | null {
+  if (!event || eventHasChallengeSongs(event)) return null;
+  if (input.goal === "challenge" || input.goal === "challengeSkip") {
+    return { goal: "eventPoints", venue: "freeLive" };
+  }
+  if (isEventPayoffGoal(input.goal) && (input.venue === "challengeLive" || input.venue === "challengeSkip")) {
+    return { venue: "freeLive" };
+  }
+  return null;
+}
+
 /** Return the common song attribute (`1..5` or `99`) when a challenge event sets one on all challenge songs; else `0`. */
 export function challengeEventMusicType(event: Pick<DeckEvent, "challengeMusics"> | null | undefined): number {
   const musics = event?.challengeMusics;

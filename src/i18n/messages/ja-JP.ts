@@ -670,6 +670,7 @@ export const jaJP = {
     "comingSoon": "計算対応中",
     "venue": "プレイ方法",
     "challengeSong": "チャレンジ曲",
+    "noChallengeSongs": "このイベントにはチャレンジ曲がありません。",
     "consumption": "消費",
     "challengePoints": "{n} CP",
     "boosts": "ブースト {n}",
@@ -760,6 +761,7 @@ export const jaJP = {
     "othersAverageSame": "空欄なら自分と同じスコア",
     "solver": {
       "allSongs": "すべての楽曲",
+      "allSongsHint": "すべての楽曲がオンのため、曲の選択は不要です。",
       "multiSongModeLabel": "複数曲の最適化",
       "multiSongIndividual": "曲ごとの最適編成",
       "multiSongMean": "全曲平均の共通編成",

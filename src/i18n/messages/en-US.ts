@@ -681,6 +681,7 @@ export const enUS = {
     "comingSoon": "Coming soon",
     "venue": "Play as",
     "challengeSong": "Challenge song",
+    "noChallengeSongs": "This event has no challenge songs.",
     "consumption": "Spend",
     "challengePoints": "{n} CP",
     "boosts": "{n} boosts",
@@ -771,6 +772,7 @@ export const enUS = {
     "othersAverageSame": "Leave empty for the same as yours",
     "solver": {
       "allSongs": "All songs",
+      "allSongsHint": "All songs is enabled; no single song needs to be picked.",
       "multiSongModeLabel": "Multi-song mode",
       "multiSongIndividual": "Best per song",
       "multiSongMean": "Shared mean team",
