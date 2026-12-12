@@ -239,6 +239,7 @@ export default function ProfileCanvasViewport({
 
   useEffect(() => {
     let active = true;
+    imageLoader.setPinnedUrls(visibleImageUrls);
     for (const url of visibleImageUrls) {
       if (imageLoader.getCached(url)) continue;
       imageLoader
