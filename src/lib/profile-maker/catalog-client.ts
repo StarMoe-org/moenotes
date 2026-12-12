@@ -85,6 +85,17 @@ export function resolveCatalogForServer(
   return { categories };
 }
 
+const assetHaystackCache = new WeakMap<ProfileAssetItem, string>();
+
+function getAssetHaystack(item: ProfileAssetItem): string {
+  let cached = assetHaystackCache.get(item);
+  if (cached === undefined) {
+    cached = `${item.searchText} ${item.name} ${String(item.assetId)}`.toLocaleLowerCase();
+    assetHaystackCache.set(item, cached);
+  }
+  return cached;
+}
+
 export function filterProfileAssets(
   items: readonly ProfileAssetItem[],
   query: string,
@@ -103,7 +114,7 @@ export function filterProfileAssets(
     }
     if (tokens.length === 0) return true;
 
-    const haystack = `${item.searchText} ${item.name} ${String(item.assetId)}`.toLocaleLowerCase();
+    const haystack = getAssetHaystack(item);
     return tokens.every((token) => haystack.includes(token));
   });
 }

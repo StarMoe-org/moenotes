@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Slider from "@mui/material/Slider";
 import Switch from "@mui/material/Switch";
 import {
@@ -199,7 +199,7 @@ export interface LayerInspectorPanelProps {
   strings: ProfileMakerStrings;
 }
 
-export default function LayerInspectorPanel({
+export default memo(function LayerInspectorPanel({
   document: doc,
   selectedLayer,
   selectedLayerId,
@@ -856,4 +856,4 @@ export default function LayerInspectorPanel({
       </div>
     </section>
   );
-}
+});

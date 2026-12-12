@@ -219,7 +219,8 @@ export default function ProfileCanvasViewport({
     return () => observer.disconnect();
   }, [doc.canvas.width, doc.canvas.height, onViewportSizeChange, setViewport]);
 
-  // Preload visible image layer URLs and re-render when each image completes
+  // Preload visible image layer URLs with stable URL list so move/rotate frames don't re-run
+  const visibleImageUrlsRef = useRef<string[]>([]);
   const visibleImageUrls = useMemo(() => {
     const urls = new Set<string>();
     for (const layer of doc.layers) {
@@ -227,7 +228,13 @@ export default function ProfileCanvasViewport({
       const url = resolveSourceUrl(layer.source) ?? layer.source.assetPath;
       if (url) urls.add(url);
     }
-    return Array.from(urls);
+    const next = Array.from(urls);
+    const prev = visibleImageUrlsRef.current;
+    if (prev.length === next.length && prev.every((url, idx) => url === next[idx])) {
+      return prev;
+    }
+    visibleImageUrlsRef.current = next;
+    return next;
   }, [doc.layers, resolveSourceUrl]);
 
   useEffect(() => {
@@ -265,31 +272,38 @@ export default function ProfileCanvasViewport({
     };
   }, []);
 
-  // Draw logical canvas with devicePixelRatio scaling
+  // Draw logical canvas with devicePixelRatio scaling, coalesced per animation frame
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr =
-      typeof window !== "undefined" ? clamp(window.devicePixelRatio || 1, 1, 2) : 1;
-    const targetW = Math.max(1, Math.round(doc.canvas.width * dpr));
-    const targetH = Math.max(1, Math.round(doc.canvas.height * dpr));
 
-    if (canvas.width !== targetW) canvas.width = targetW;
-    if (canvas.height !== targetH) canvas.height = targetH;
+    const rafId = window.requestAnimationFrame(() => {
+      const dpr =
+        typeof window !== "undefined" ? clamp(window.devicePixelRatio || 1, 1, 2) : 1;
+      const targetW = Math.max(1, Math.round(doc.canvas.width * dpr));
+      const targetH = Math.max(1, Math.round(doc.canvas.height * dpr));
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
 
-    renderProfileDocument(
-      ctx,
-      doc,
-      (url) => imageLoader.getCached(url),
-      dpr,
-      {
-        applyCornerRadius: viewport.showCornerMask,
-        resolveImageUrl: resolveSourceUrl,
-      },
-    );
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      renderProfileDocument(
+        ctx,
+        doc,
+        (url) => imageLoader.getCached(url),
+        dpr,
+        {
+          applyCornerRadius: viewport.showCornerMask,
+          resolveImageUrl: resolveSourceUrl,
+        },
+      );
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
   }, [
     doc,
     imageLoader,

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { Icon } from "@/components/shared/icons";
 import { PROFILE_MAX_ITEMS } from "@/lib/profile-maker/constants";
 import type { ProfileEditorActions, ProfileLayer } from "@/types/profile-maker";
@@ -65,7 +66,7 @@ function LayerKindGlyph({ kind }: { kind: ProfileLayer["kind"] }) {
   );
 }
 
-export default function LayerListPanel({
+export default memo(function LayerListPanel({
   layers,
   selectedLayerId,
   actions,
@@ -335,4 +336,4 @@ export default function LayerListPanel({
       </div>
     </section>
   );
-}
+});

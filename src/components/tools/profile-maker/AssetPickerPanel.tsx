@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/shared/icons";
 import { filterProfileAssets } from "@/lib/profile-maker/catalog-client";
 import type {
@@ -33,7 +33,7 @@ export interface AssetPickerPanelProps {
   strings: ProfileMakerStrings;
 }
 
-export default function AssetPickerPanel({
+export default memo(function AssetPickerPanel({
   catalog,
   characters,
   bands,
@@ -43,29 +43,55 @@ export default function AssetPickerPanel({
   const [activeCategory, setActiveCategory] =
     useState<ProfileAssetCategoryId>("backgrounds");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [bandId, setBandId] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(INITIAL_PAGE_SIZE);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setVisibleCount(INITIAL_PAGE_SIZE);
-  }, [activeCategory, query, characterId, bandId]);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [activeCategory, deferredQuery, characterId, bandId]);
 
   const categoryItems = catalog.categories[activeCategory] ?? [];
 
   const filteredItems = useMemo(
     () =>
-      filterProfileAssets(categoryItems, query, {
+      filterProfileAssets(categoryItems, deferredQuery, {
         characterId,
         bandId,
       }),
-    [categoryItems, query, characterId, bandId],
+    [categoryItems, deferredQuery, characterId, bandId],
   );
 
   const visibleItems = useMemo(
     () => filteredItems.slice(0, visibleCount),
     [filteredItems, visibleCount],
   );
+
+  const hasMore = visibleCount < filteredItems.length;
+
+  useEffect(() => {
+    if (!hasMore) return;
+    const root = scrollContainerRef.current;
+    const target = loadMoreSentinelRef.current;
+    if (!root || !target || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + INITIAL_PAGE_SIZE);
+        }
+      },
+      { root, rootMargin: "240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, visibleItems.length]);
 
   return (
     <section
@@ -153,7 +179,7 @@ export default function AssetPickerPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto p-3">
         {visibleItems.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted">
             {strings.noAssetsFound}
@@ -167,6 +193,7 @@ export default function AssetPickerPanel({
                   type="button"
                   title={asset.name}
                   onClick={() => onSelectAsset(asset)}
+                  style={{ contentVisibility: "auto", containIntrinsicSize: "120px" }}
                   className="interactive group flex flex-col overflow-hidden rounded-[2px] border border-divider bg-subtle p-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <div className="transparency-grid relative aspect-square w-full overflow-hidden rounded-[2px]">
@@ -186,8 +213,8 @@ export default function AssetPickerPanel({
               ))}
             </div>
 
-            {visibleCount < filteredItems.length && (
-              <div className="mt-3 flex justify-center">
+            {hasMore && (
+              <div ref={loadMoreSentinelRef} className="mt-3 flex justify-center">
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + INITIAL_PAGE_SIZE)}
@@ -202,4 +229,4 @@ export default function AssetPickerPanel({
       </div>
     </section>
   );
-}
+});

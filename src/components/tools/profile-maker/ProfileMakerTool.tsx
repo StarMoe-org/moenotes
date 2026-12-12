@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import Modal from "@/components/shared/Modal";
 import Popover from "@/components/shared/Popover";
 import { Icon } from "@/components/shared/icons";
@@ -39,10 +40,13 @@ import type {
   ProfileTextAlign,
 } from "@/types/profile-maker";
 import AssetPickerPanel from "./AssetPickerPanel";
-import ExportImportDialog from "./ExportImportDialog";
 import LayerInspectorPanel from "./LayerInspectorPanel";
 import LayerListPanel from "./LayerListPanel";
 import ProfileCanvasViewport from "./ProfileCanvasViewport";
+
+const ExportImportDialog = dynamic(() => import("./ExportImportDialog"), {
+  ssr: false,
+});
 
 export interface ProfileMakerStrings {
   toolbarAriaLabel: string;
@@ -446,6 +450,24 @@ export default function ProfileMakerTool({
     };
   }, [actions, exportImportOpen, flushNudge, resetConfirmOpen]);
 
+  const handleSelectAsset = useCallback(
+    (asset: Parameters<typeof actions.addImageLayer>[0]) => {
+      actions.addImageLayer(asset);
+    },
+    [actions],
+  );
+
+  const handleImportDocument = useCallback(
+    (doc: Parameters<typeof actions.replaceDocument>[0]) => {
+      actions.replaceDocument(doc, false);
+    },
+    [actions],
+  );
+
+  const handleCloseExportImport = useCallback(() => {
+    setExportImportOpen(false);
+  }, []);
+
   const atLayerLimit = state.document.layers.length >= PROFILE_MAX_ITEMS;
   const zoomPercent = Math.round(state.viewport.zoom * 100);
 
@@ -701,9 +723,7 @@ export default function ProfileMakerTool({
             catalog={resolvedCatalog}
             characters={characters}
             bands={bands}
-            onSelectAsset={(asset) => {
-              actions.addImageLayer(asset);
-            }}
+            onSelectAsset={handleSelectAsset}
             strings={strings}
           />
         </div>
@@ -781,20 +801,20 @@ export default function ProfileMakerTool({
         </div>
       </Modal>
 
-      {/* Export / Import dialog */}
-      <ExportImportDialog
-        isOpen={exportImportOpen}
-        onClose={() => setExportImportOpen(false)}
-        document={state.document}
-        imageLoader={imageLoader}
-        resolvedCatalog={resolvedCatalog}
-        server={server}
-        resolveSourceUrl={resolveSourceUrl}
-        onImportDocument={(doc) => {
-          actions.replaceDocument(doc, false);
-        }}
-        strings={strings}
-      />
+      {/* Export / Import dialog (lazy-loaded on demand) */}
+      {exportImportOpen && (
+        <ExportImportDialog
+          isOpen={exportImportOpen}
+          onClose={handleCloseExportImport}
+          document={state.document}
+          imageLoader={imageLoader}
+          resolvedCatalog={resolvedCatalog}
+          server={server}
+          resolveSourceUrl={resolveSourceUrl}
+          onImportDocument={handleImportDocument}
+          strings={strings}
+        />
+      )}
     </div>
   );
 }
