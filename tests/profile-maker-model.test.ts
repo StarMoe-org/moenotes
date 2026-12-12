@@ -3,6 +3,7 @@ import {
   PROFILE_CANVAS_HEIGHT,
   PROFILE_CANVAS_WIDTH,
   PROFILE_KIND_TO_SHAPE_CODE,
+  PROFILE_MAX_ITEMS,
   PROFILE_SHAPE_CODE_TO_KIND,
   PROFILE_STORAGE_KEY,
   getDefaultAspectRatioForMasterType,
@@ -649,5 +650,29 @@ describe("profile-maker draft storage", () => {
       },
     };
     expect(saveDraftProfileDocument(doc)).toEqual({ ok: false, quotaExceeded: true });
+  });
+});
+
+describe("profile-maker import bounds", () => {
+  test("rejects ProfileDocument exceeding PROFILE_MAX_ITEMS layers and truncates Unity imports", () => {
+    const baseDoc = createEmptyProfileDocument("Oversized");
+    const overDoc = {
+      ...baseDoc,
+      layers: Array.from({ length: PROFILE_MAX_ITEMS + 1 }, (_, i) =>
+        createDefaultTextLayer({ id: `layer-${i}`, text: `Item ${i}` }),
+      ),
+    };
+    expect(() => normalizeProfileDocument(overDoc)).toThrow(/maximum/i);
+
+    const overUnity: UnityProfileCardSaveData = {
+      items: Array.from({ length: PROFILE_MAX_ITEMS + 5 }, (_, i) => ({
+        itemType: "Text",
+        siblingIndex: i,
+        contentData: JSON.stringify({ text: `T${i}` }),
+      })),
+    };
+    const imported = importUnitySaveData(overUnity, makeEmptyCatalog(), "cn");
+    expect(imported.document.layers).toHaveLength(PROFILE_MAX_ITEMS);
+    expect(imported.warnings.some((w) => w.includes(String(PROFILE_MAX_ITEMS)))).toBe(true);
   });
 });
