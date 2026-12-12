@@ -123,7 +123,7 @@ describe("profile-maker store", () => {
     expect(s5.selectedLayerId).toBeNull();
   });
 
-  test("enforces 150-layer cap across addImageLayer, addTextLayer, addShapeLayer, duplicateLayer", () => {
+  test("enforces 200-layer cap across addImageLayer, addTextLayer, addShapeLayer, duplicateLayer", () => {
     let state = createInitialProfileEditorState();
     for (let i = 0; i < PROFILE_MAX_ITEMS; i++) {
       state = profileEditorReducer(state, { type: "addShapeLayer", shape: "circle" });

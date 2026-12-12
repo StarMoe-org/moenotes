@@ -51,7 +51,11 @@ export type ProfileViewportPatch =
 
 export type ProfileEditorAction =
   | { type: "selectLayer"; id: string | null }
-  | { type: "addImageLayer"; asset: ProfileAssetItem }
+  | {
+      type: "addImageLayer";
+      asset: ProfileAssetItem;
+      naturalSize?: { width: number; height: number } | undefined;
+    }
   | { type: "addTextLayer"; preset?: Partial<ProfileTextLayer> | undefined }
   | { type: "addShapeLayer"; shape: ProfileShapeKind }
   | { type: "duplicateLayer"; id: string }
@@ -415,7 +419,7 @@ export function profileEditorReducer(
 
     case "addImageLayer": {
       if (state.document.layers.length >= PROFILE_MAX_ITEMS) return state;
-      const layer = createImageLayerFromAsset(action.asset);
+      const layer = createImageLayerFromAsset(action.asset, action.naturalSize);
       return addLayerWithHistory(state, layer);
     }
 
@@ -842,7 +846,8 @@ export function useProfileEditor(initialDocument?: ProfileDocument): UseProfileE
   const actions = useMemo<ProfileEditorActions>(
     () => ({
       selectLayer: (id) => dispatch({ type: "selectLayer", id }),
-      addImageLayer: (asset) => dispatch({ type: "addImageLayer", asset }),
+      addImageLayer: (asset, naturalSize) =>
+        dispatch({ type: "addImageLayer", asset, naturalSize }),
       addTextLayer: (preset) => dispatch({ type: "addTextLayer", preset }),
       addShapeLayer: (shape) => dispatch({ type: "addShapeLayer", shape }),
       duplicateLayer: (id) => dispatch({ type: "duplicateLayer", id }),

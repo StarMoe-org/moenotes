@@ -87,5 +87,7 @@ html[data-density="compact"] .list-card :is(.p-3, .p-4, .sm\:p-4) { padding: var
 html[data-density="compact"] .list-card.p-3, html[data-density="compact"] .list-card-row.p-3 { padding: var(--mn-density-card-pad); }
 html[data-density="compact"] [data-density-section] { gap: var(--mn-density-section-gap); }
 
+html { --mn-audio-dock-offset: 0px; }
+html[data-audio-dock="open"] { --mn-audio-dock-offset: 5.5rem; }
 html[data-audio-dock="open"] body { padding-bottom: 5.5rem; }
 html[data-audio-dock="open"] .mn-scroll-top { bottom: 6rem; }

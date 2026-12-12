@@ -9,6 +9,7 @@ import {
 } from "../src/lib/profile-maker/constants";
 import {
   clampLayerToCanvasVisible,
+  computeBaseDimensionsForRatio,
   createDefaultShapeLayer,
   createDefaultTextLayer,
   createEmptyProfileDocument,
@@ -137,7 +138,16 @@ describe("profile-maker document factories & layer helpers", () => {
     expect(layer.width).toBe(660);
     expect(layer.x).toBe(PROFILE_CANVAS_WIDTH / 2);
     expect(layer.y).toBe(PROFILE_CANVAS_HEIGHT / 2);
-    expect(layer.source.variant).toBe("white");
+    const layerWithNatural = createImageLayerFromAsset(
+      makeSampleAsset({ assetKind: "degree", assetId: 9, defaultAspectRatio: 3.5 }),
+      { width: 200, height: 500 },
+    );
+    expect(layerWithNatural.width).toBe(120);
+    expect(layerWithNatural.height).toBe(300);
+
+    const wideDims = computeBaseDimensionsForRatio(5);
+    expect(wideDims.width).toBe(680);
+    expect(wideDims.height).toBe(136);
   });
 
   test("createDefaultTextLayer and createDefaultShapeLayer produce valid layers", () => {

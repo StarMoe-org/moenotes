@@ -1109,7 +1109,7 @@ export const zhCN = {
       chartPreview: "谱面预览器",
       exchange: "交换所",
       live2dViewer: "Live2D 浏览器",
-      storyPlayer: "剧情播放器", guessMusic: "猜歌曲", news: "游戏公告", eventTracker: "活动追踪器", musicRanking: "歌曲排行榜", songPuzzle: "乐曲华容道", profileMaker: "个人名片编辑器", roomCheck: "房间速览", chartData: "歌曲 Meta", search: "搜索",
+      storyPlayer: "剧情播放器", guessMusic: "猜歌曲", news: "游戏公告", eventTracker: "活动追踪器", musicRanking: "歌曲排行榜", songPuzzle: "乐曲华容道", profileMaker: "名片编辑器", roomCheck: "房间速览", chartData: "歌曲 Meta", search: "搜索",
       shop: "商店",
       missions: "任务",
       tgwCard: "T.G.W CARD",
@@ -2953,11 +2953,17 @@ export const zhCN = {
     shapeType: "图形样式",
     fillColor: "填充颜色",
 
-    canvasAriaLabel: "个人名片画布",
+    canvasAriaLabel: "名片画布",
     cornerMaskIndicator: "20px 圆角预览",
     rotateHandleLabel: "旋转图层",
     resizeHandleLabel: "缩放图层",
     previewModeBadge: "纯预览模式",
+    panelSwitcherAriaLabel: "面板切换",
+    dragToReorder: "拖动调整图层顺序",
+    canvasSettingsButton: "画布设置",
+    centerLayer: "居中",
+    fitCanvasCover: "铺满画布",
+    deselectLayer: "取消选中",
 
     exportImportTitle: "导出与导入",
     tabExportPng: "导出 PNG",
@@ -3458,8 +3464,8 @@ export const zhCN = {
       description: "BanG Dream! Our Notes 乐曲封面华容道全曲目各网格规格的最优与近最优解题回放演示。",
     },
     profileMaker: {
-      title: "个人名片编辑器",
-      description: "在线自由排版制作《BanG Dream! Our Notes》自定义个人名片，支持站内卡面立绘、贴纸、称号、矢量图形与 2x 高清 PNG 导出。",
+      title: "名片编辑器",
+      description: "在线自由排版制作《BanG Dream! Our Notes》自定义名片，支持站内卡面立绘、贴纸、称号、矢量图形与 2x 高清 PNG 导出。",
     },
     news: {
       title: "游戏公告",

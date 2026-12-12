@@ -170,13 +170,48 @@ export function createEmptyProfileDocument(
   };
 }
 
-export function createImageLayerFromAsset(asset: ProfileAssetItem): ProfileImageLayer {
+export function computeBaseDimensionsForRatio(ratio: number): { width: number; height: number } {
+  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+  let height = PROFILE_BASE_UNIT_HEIGHT;
+  let width = height * safeRatio;
+  const maxInitialWidth = 680;
+  const maxInitialHeight = 460;
+
+  if (width > maxInitialWidth) {
+    const shrink = maxInitialWidth / width;
+    width *= shrink;
+    height *= shrink;
+  }
+  if (height > maxInitialHeight) {
+    const shrink = maxInitialHeight / height;
+    width *= shrink;
+    height *= shrink;
+  }
+
+  return {
+    width: Math.max(1, Math.round(width)),
+    height: Math.max(1, Math.round(height)),
+  };
+}
+
+export function createImageLayerFromAsset(
+  asset: ProfileAssetItem,
+  naturalSize?: { width: number; height: number },
+): ProfileImageLayer {
+  const naturalRatio =
+    naturalSize &&
+    Number.isFinite(naturalSize.width) &&
+    Number.isFinite(naturalSize.height) &&
+    naturalSize.width > 0 &&
+    naturalSize.height > 0
+      ? naturalSize.width / naturalSize.height
+      : undefined;
   const ratio =
-    Number.isFinite(asset.defaultAspectRatio) && asset.defaultAspectRatio > 0
+    naturalRatio ??
+    (Number.isFinite(asset.defaultAspectRatio) && asset.defaultAspectRatio > 0
       ? asset.defaultAspectRatio
-      : getDefaultAspectRatioForAssetKind(asset.assetKind);
-  const baseHeight = PROFILE_BASE_UNIT_HEIGHT;
-  const baseWidth = Math.max(1, Math.round(baseHeight * ratio));
+      : getDefaultAspectRatioForAssetKind(asset.assetKind));
+  const { width: baseWidth, height: baseHeight } = computeBaseDimensionsForRatio(ratio);
 
   const source: ProfileImageSourceRef = {
     assetKind: asset.assetKind,

@@ -1108,7 +1108,7 @@ export const zhTW = {
       chartPreview: "譜面預覽器",
       exchange: "交換所",
       live2dViewer: "Live2D 瀏覽器",
-      storyPlayer: "劇情播放器", guessMusic: "猜歌曲", news: "遊戲公告", eventTracker: "活動追蹤器", musicRanking: "歌曲排行榜", songPuzzle: "樂曲華容道", profileMaker: "個人名片編輯器", roomCheck: "房間速覽", chartData: "歌曲 Meta", search: "搜尋",
+      storyPlayer: "劇情播放器", guessMusic: "猜歌曲", news: "遊戲公告", eventTracker: "活動追蹤器", musicRanking: "歌曲排行榜", songPuzzle: "樂曲華容道", profileMaker: "名片編輯器", roomCheck: "房間速覽", chartData: "歌曲 Meta", search: "搜尋",
       shop: "商店",
       missions: "任務",
       tgwCard: "T.G.W CARD",
@@ -2952,11 +2952,17 @@ export const zhTW = {
     shapeType: "圖形樣式",
     fillColor: "填充顏色",
 
-    canvasAriaLabel: "個人名片畫布",
+    canvasAriaLabel: "名片畫布",
     cornerMaskIndicator: "20px 圓角預覽",
     rotateHandleLabel: "旋轉圖層",
     resizeHandleLabel: "縮放圖層",
     previewModeBadge: "純預覽模式",
+    panelSwitcherAriaLabel: "面板切換",
+    dragToReorder: "拖曳調整圖層順序",
+    canvasSettingsButton: "畫布設定",
+    centerLayer: "置中",
+    fitCanvasCover: "填滿畫布",
+    deselectLayer: "取消選取",
 
     exportImportTitle: "匯出與匯入",
     tabExportPng: "匯出 PNG",
@@ -3457,8 +3463,8 @@ export const zhTW = {
       description: "BanG Dream! Our Notes 樂曲封面華容道全曲目各網格規格的最優與近最優解題重放演示。",
     },
     profileMaker: {
-      title: "個人名片編輯器",
-      description: "線上自由排版製作《BanG Dream! Our Notes》自訂個人名片，支援站內卡面立繪、貼圖、稱號、向量圖形與 2x 高畫質 PNG 匯出。",
+      title: "名片編輯器",
+      description: "線上自由排版製作《BanG Dream! Our Notes》自訂名片，支援站內卡面立繪、貼圖、稱號、向量圖形與 2x 高畫質 PNG 匯出。",
     },
     news: {
       title: "遊戲公告",

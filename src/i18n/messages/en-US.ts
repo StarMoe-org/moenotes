@@ -2913,6 +2913,12 @@ export const enUS = {
     rotateHandleLabel: "Rotate layer",
     resizeHandleLabel: "Resize layer",
     previewModeBadge: "Preview Mode",
+    panelSwitcherAriaLabel: "Panel switcher",
+    dragToReorder: "Drag to reorder layer",
+    canvasSettingsButton: "Canvas settings",
+    centerLayer: "Center",
+    fitCanvasCover: "Fill canvas",
+    deselectLayer: "Deselect",
 
     exportImportTitle: "Export & Import",
     tabExportPng: "PNG Export",

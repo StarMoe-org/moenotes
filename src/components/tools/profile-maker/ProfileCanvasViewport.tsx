@@ -9,13 +9,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  PROFILE_BASE_UNIT_HEIGHT,
   PROFILE_ELEMENT_MAX_SCALE,
   PROFILE_ELEMENT_MIN_SCALE,
   PROFILE_ROTATION_SNAP_DEGREES,
   PROFILE_ROTATION_SNAP_THRESHOLD,
   PROFILE_VIEWPORT_MAX_ZOOM,
   PROFILE_VIEWPORT_MIN_ZOOM,
+  getDefaultAspectRatioForAssetKind,
 } from "@/lib/profile-maker/constants";
+import { computeBaseDimensionsForRatio } from "@/lib/profile-maker/document";
 import type { ProfileImageLoader } from "@/lib/profile-maker/image-loader";
 import { clearTextWrapCache, renderProfileDocument } from "@/lib/profile-maker/renderer";
 import type { ProfileViewportPatch } from "@/lib/profile-maker/store";
@@ -258,15 +261,58 @@ export default function ProfileCanvasViewport({
     return next;
   }, [doc.layers, resolveSourceUrl]);
 
+  const syncedLayerUrlsRef = useRef(new Set<string>());
+  const layersRef = useRef(doc.layers);
+  layersRef.current = doc.layers;
+
+  const reconcileImageLayerAspects = useCallback(
+    (url: string, loadedWidth: number, loadedHeight: number) => {
+      if (loadedWidth <= 0 || loadedHeight <= 0) return;
+      const naturalRatio = loadedWidth / loadedHeight;
+
+      for (const layer of layersRef.current) {
+        if (layer.kind !== "image" || !layer.preserveAspectRatio || layer.locked) {
+          continue;
+        }
+        const layerUrl = resolveSourceUrl(layer.source) ?? layer.source.assetPath;
+        if (layerUrl !== url) continue;
+
+        const syncKey = `${layer.id}\0${url}`;
+        if (syncedLayerUrlsRef.current.has(syncKey)) continue;
+        syncedLayerUrlsRef.current.add(syncKey);
+
+        const currentRatio = layer.height > 0 ? layer.width / layer.height : 1;
+        if (Math.abs(currentRatio - naturalRatio) <= 0.015) continue;
+
+        const defaultRatio = getDefaultAspectRatioForAssetKind(layer.source.assetKind);
+        const looksLikePlaceholder =
+          layer.height === PROFILE_BASE_UNIT_HEIGHT ||
+          Math.abs(currentRatio - defaultRatio) <= 0.03 ||
+          Math.abs(currentRatio - 1) <= 0.02;
+        if (!looksLikePlaceholder) continue;
+
+        const nextDims = computeBaseDimensionsForRatio(naturalRatio);
+        actions.previewLayerPatch(layer.id, nextDims);
+      }
+    },
+    [actions, resolveSourceUrl],
+  );
+
   useEffect(() => {
     let active = true;
     imageLoader.setPinnedUrls(visibleImageUrls);
     for (const url of visibleImageUrls) {
-      if (imageLoader.getCached(url)) continue;
+      const cached = imageLoader.getCached(url);
+      if (cached) {
+        reconcileImageLayerAspects(url, cached.width, cached.height);
+        continue;
+      }
       imageLoader
         .load(url)
-        .then(() => {
-          if (active) setRenderVersion((v) => v + 1);
+        .then((loaded) => {
+          if (!active) return;
+          reconcileImageLayerAspects(url, loaded.width, loaded.height);
+          setRenderVersion((v) => v + 1);
         })
         .catch(() => {
           // Missing/failed image keeps placeholder state without crashing viewport.
@@ -275,7 +321,7 @@ export default function ProfileCanvasViewport({
     return () => {
       active = false;
     };
-  }, [imageLoader, visibleImageUrls]);
+  }, [imageLoader, reconcileImageLayerAspects, visibleImageUrls]);
 
   // Re-render when document fonts finish loading so Canvas text metrics match loaded fonts
   useEffect(() => {

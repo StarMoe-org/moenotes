@@ -5,7 +5,7 @@ export const PROFILE_CANVAS_HEIGHT = 688;
 export const PROFILE_PREVIEW_CORNER_RADIUS = 20;
 export const PROFILE_DEFAULT_BACKGROUND_COLOR = "#ffffff";
 
-export const PROFILE_MAX_ITEMS = 150;
+export const PROFILE_MAX_ITEMS = 200;
 export const PROFILE_MAX_HISTORY = 50;
 export const PROFILE_BASE_UNIT_HEIGHT = 300;
 

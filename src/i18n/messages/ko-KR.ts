@@ -2902,6 +2902,12 @@ export const koKR = {
     rotateHandleLabel: "레이어 회전",
     resizeHandleLabel: "레이어 크기 조절",
     previewModeBadge: "미리보기 모드",
+    panelSwitcherAriaLabel: "패널 전환",
+    dragToReorder: "드래그하여 레이어 순서 변경",
+    canvasSettingsButton: "캔버스 설정",
+    centerLayer: "가운데 정렬",
+    fitCanvasCover: "캔버스 채우기",
+    deselectLayer: "선택 해제",
 
     exportImportTitle: "내보내기 및 가져오기",
     tabExportPng: "PNG 내보내기",

@@ -337,6 +337,12 @@ function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
     rotateHandleLabel: t(locale, "profileMaker.rotateHandleLabel"),
     resizeHandleLabel: t(locale, "profileMaker.resizeHandleLabel"),
     previewModeBadge: t(locale, "profileMaker.previewModeBadge"),
+    panelSwitcherAriaLabel: t(locale, "profileMaker.panelSwitcherAriaLabel"),
+    dragToReorder: t(locale, "profileMaker.dragToReorder"),
+    canvasSettingsButton: t(locale, "profileMaker.canvasSettingsButton"),
+    centerLayer: t(locale, "profileMaker.centerLayer"),
+    fitCanvasCover: t(locale, "profileMaker.fitCanvasCover"),
+    deselectLayer: t(locale, "profileMaker.deselectLayer"),
 
     exportImportTitle: t(locale, "profileMaker.exportImportTitle"),
     tabExportPng: t(locale, "profileMaker.tabExportPng"),
@@ -374,7 +380,8 @@ function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
 export async function ProfileMakerServerPage({ locale }: { locale: AppLocale }) {
   const [catalog, servers] = await Promise.all([getBuildProfileCatalog(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="nav.items.profileMaker">
+    <PageHeader locale={locale} titleKey="nav.items.profileMaker" hideHeader>
+      <h1 className="sr-only">{t(locale, "nav.items.profileMaker")}</h1>
       <ProfileMakerTool locale={locale} servers={servers} catalog={catalog} strings={getProfileMakerStrings(locale)} />
     </PageHeader>
   );

@@ -210,7 +210,7 @@ export interface ProfileEditorState extends ProfileEditorSnapshot {
 
 export interface ProfileEditorActions {
   selectLayer: (id: string | null) => void;
-  addImageLayer: (asset: ProfileAssetItem) => void;
+  addImageLayer: (asset: ProfileAssetItem, naturalSize?: { width: number; height: number }) => void;
   addTextLayer: (preset?: Partial<ProfileTextLayer>) => void;
   addShapeLayer: (shape: ProfileShapeKind) => void;
   duplicateLayer: (id: string) => void;

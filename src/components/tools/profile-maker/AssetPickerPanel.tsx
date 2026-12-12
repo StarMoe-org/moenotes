@@ -29,8 +29,114 @@ export interface AssetPickerPanelProps {
   catalog: ProfileAssetCatalog;
   characters: ProfileCharacterFilterOption[];
   bands: ProfileBandFilterOption[];
-  onSelectAsset: (asset: ProfileAssetItem) => void;
+  onSelectAsset: (
+    asset: ProfileAssetItem,
+    naturalSize?: { width: number; height: number },
+  ) => void;
   strings: ProfileMakerStrings;
+}
+
+const WHITE_CHECKER_STYLE = {
+  backgroundColor: "#394150",
+  backgroundImage:
+    "conic-gradient(#475163 25%, transparent 0 50%, #475163 0 75%, transparent 0)",
+  backgroundSize: "16px 16px",
+} as const;
+
+function AssetTile({
+  asset,
+  onSelectAsset,
+}: {
+  asset: ProfileAssetItem;
+  onSelectAsset: AssetPickerPanelProps["onSelectAsset"];
+}) {
+  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    setFallbackStep(0);
+  }, [asset.key, asset.thumbnailUrl, asset.imageUrl]);
+
+  const primarySrc = asset.thumbnailUrl || asset.imageUrl;
+  const hasSeparateFullImage =
+    Boolean(asset.imageUrl) && asset.imageUrl !== primarySrc;
+  const imgSrc =
+    fallbackStep === 0
+      ? primarySrc
+      : fallbackStep === 1 && hasSeparateFullImage
+        ? asset.imageUrl
+        : "";
+
+  const isWhiteVariant = asset.variant === "white";
+  const sameAsFullImage = imgSrc === asset.imageUrl;
+
+  const handleClick = () => {
+    const img = imgRef.current;
+    if (
+      sameAsFullImage &&
+      img &&
+      img.complete &&
+      img.naturalWidth > 0 &&
+      img.naturalHeight > 0
+    ) {
+      onSelectAsset(asset, {
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      });
+      return;
+    }
+    onSelectAsset(asset);
+  };
+
+  return (
+    <button
+      type="button"
+      title={asset.name}
+      onClick={handleClick}
+      style={{ contentVisibility: "auto", containIntrinsicSize: "120px" }}
+      className="interactive group flex flex-col overflow-hidden rounded-[2px] border border-divider bg-subtle p-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <div
+        className={`${
+          isWhiteVariant ? "" : "transparency-grid"
+        } relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-[2px]`}
+        style={isWhiteVariant ? WHITE_CHECKER_STYLE : undefined}
+      >
+        {imgSrc ? (
+          <img
+            ref={imgRef}
+            src={imgSrc}
+            alt={asset.name}
+            crossOrigin="anonymous"
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              setFallbackStep((prev) =>
+                prev === 0 && hasSeparateFullImage ? 1 : 2,
+              );
+            }}
+            className="h-full w-full object-contain"
+          />
+        ) : (
+          <svg
+            className="h-6 w-6 text-muted/60"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <circle cx="9" cy="9" r="2" />
+            <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+          </svg>
+        )}
+      </div>
+      <span className="mt-1 line-clamp-1 text-[11px] leading-4 text-ink">
+        {asset.name}
+      </span>
+    </button>
+  );
 }
 
 export default memo(function AssetPickerPanel({
@@ -106,7 +212,7 @@ export default memo(function AssetPickerPanel({
       <div
         role="tablist"
         aria-label={strings.assetsHeading}
-        className="tabs shrink-0 border-b border-divider"
+        className="grid shrink-0 grid-cols-4 gap-1 border-b border-divider bg-subtle/40 p-1.5"
       >
         {ASSET_CATEGORIES.map((category) => {
           const isSelected = activeCategory === category;
@@ -117,7 +223,12 @@ export default memo(function AssetPickerPanel({
               role="tab"
               aria-selected={isSelected}
               onClick={() => setActiveCategory(category)}
-              className="tab min-h-[40px] px-3 text-xs"
+              className={`min-h-[32px] truncate rounded-[2px] border px-1.5 py-1 text-center text-xs font-medium transition-colors ${
+                isSelected
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-divider bg-paper text-muted hover:border-control hover:text-ink"
+              }`}
+              title={strings.categories[category]}
             >
               {strings.categories[category]}
             </button>
@@ -188,28 +299,11 @@ export default memo(function AssetPickerPanel({
           <>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3">
               {visibleItems.map((asset) => (
-                <button
+                <AssetTile
                   key={asset.key}
-                  type="button"
-                  title={asset.name}
-                  onClick={() => onSelectAsset(asset)}
-                  style={{ contentVisibility: "auto", containIntrinsicSize: "120px" }}
-                  className="interactive group flex flex-col overflow-hidden rounded-[2px] border border-divider bg-subtle p-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
-                >
-                  <div className="transparency-grid relative aspect-square w-full overflow-hidden rounded-[2px]">
-                    <img
-                      src={asset.thumbnailUrl}
-                      alt={asset.name}
-                      crossOrigin="anonymous"
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-contain"
-                    />
-                  </div>
-                  <span className="mt-1 line-clamp-1 text-[11px] leading-4 text-ink">
-                    {asset.name}
-                  </span>
-                </button>
+                  asset={asset}
+                  onSelectAsset={onSelectAsset}
+                />
               ))}
             </div>
 

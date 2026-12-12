@@ -407,16 +407,26 @@ export default memo(function LayerInspectorPanel({
   return (
     <section
       aria-label={strings.inspectorHeading}
-      className="outlined-card flex min-h-0 flex-col overflow-hidden"
+      className="outlined-card flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-divider px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-divider px-3 py-1.5">
         <h2 className="text-label font-medium text-ink">
           {strings.inspectorHeading}
         </h2>
-        <span className="truncate text-xs text-muted">{selectedLayer.name}</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-xs text-muted">{selectedLayer.name}</span>
+          <button
+            type="button"
+            onClick={() => actions.selectLayer(null)}
+            title={strings.canvasSettingsButton}
+            className="button button-outline button-small px-1.5 py-0.5 text-[11px] leading-4"
+          >
+            {strings.canvasSettingsButton}
+          </button>
+        </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2.5">
         {disabled && (
           <div className="flex items-center justify-between gap-2 rounded-[2px] border border-divider bg-subtle px-2.5 py-2 text-xs text-muted">
             <span>{strings.layerLockedNotice}</span>
@@ -588,6 +598,64 @@ export default memo(function LayerInspectorPanel({
               })
             }
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              actions.commitLayerPatch(selectedLayer.id, {
+                x: Math.round((doc.canvas.width / 2) * 100) / 100,
+                y: Math.round((doc.canvas.height / 2) * 100) / 100,
+              })
+            }
+            className="button button-outline button-small text-xs"
+          >
+            {strings.centerLayer}
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              const w = Math.max(1, selectedLayer.width);
+              const h = Math.max(1, selectedLayer.height);
+              const sx = clamp(
+                Math.round((doc.canvas.width / w) * 10000) / 10000,
+                PROFILE_ELEMENT_MIN_SCALE,
+                PROFILE_ELEMENT_MAX_SCALE,
+              );
+              const sy = clamp(
+                Math.round((doc.canvas.height / h) * 10000) / 10000,
+                PROFILE_ELEMENT_MIN_SCALE,
+                PROFILE_ELEMENT_MAX_SCALE,
+              );
+              if (selectedLayer.preserveAspectRatio) {
+                const uniform = clamp(
+                  Math.max(doc.canvas.width / w, doc.canvas.height / h),
+                  PROFILE_ELEMENT_MIN_SCALE,
+                  PROFILE_ELEMENT_MAX_SCALE,
+                );
+                const rounded = Math.round(uniform * 10000) / 10000;
+                actions.commitLayerPatch(selectedLayer.id, {
+                  x: Math.round((doc.canvas.width / 2) * 100) / 100,
+                  y: Math.round((doc.canvas.height / 2) * 100) / 100,
+                  scaleX: rounded,
+                  scaleY: rounded,
+                });
+              } else {
+                actions.commitLayerPatch(selectedLayer.id, {
+                  x: Math.round((doc.canvas.width / 2) * 100) / 100,
+                  y: Math.round((doc.canvas.height / 2) * 100) / 100,
+                  scaleX: sx,
+                  scaleY: sy,
+                });
+              }
+            }}
+            className="button button-outline button-small text-xs"
+          >
+            {strings.fitCanvasCover}
+          </button>
         </div>
 
         {selectedLayer.kind === "image" && (

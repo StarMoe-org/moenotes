@@ -2948,6 +2948,12 @@ export const jaJP = {
     rotateHandleLabel: "レイヤーを回転",
     resizeHandleLabel: "レイヤーをリサイズ",
     previewModeBadge: "プレビューモード",
+    panelSwitcherAriaLabel: "パネル切り替え",
+    dragToReorder: "ドラッグしてレイヤー順を変更",
+    canvasSettingsButton: "キャンバス設定",
+    centerLayer: "中央配置",
+    fitCanvasCover: "キャンバスに合わせる",
+    deselectLayer: "選択解除",
 
     exportImportTitle: "書き出し・読み込み",
     tabExportPng: "PNG 書き出し",

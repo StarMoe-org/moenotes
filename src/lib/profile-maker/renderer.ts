@@ -176,6 +176,27 @@ function drawImageLayer(
   const loaded = resolveLoadedImage(url);
   if (!loaded) return;
 
+  if (
+    layer.preserveAspectRatio &&
+    loaded.width > 0 &&
+    loaded.height > 0 &&
+    layer.width > 0 &&
+    layer.height > 0
+  ) {
+    const boxRatio = layer.width / layer.height;
+    const naturalRatio = loaded.width / loaded.height;
+    if (Math.abs(boxRatio - naturalRatio) > 0.015) {
+      let drawW = layer.width;
+      let drawH = layer.width / naturalRatio;
+      if (drawH > layer.height) {
+        drawH = layer.height;
+        drawW = layer.height * naturalRatio;
+      }
+      ctx.drawImage(loaded.bitmap, -drawW / 2, -drawH / 2, drawW, drawH);
+      return;
+    }
+  }
+
   ctx.drawImage(loaded.bitmap, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
 }
 
