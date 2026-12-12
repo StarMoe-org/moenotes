@@ -410,10 +410,33 @@ describe("profile-maker store", () => {
     // Second call is a no-op
     expect(profileEditorReducer(bgFixed, { type: "ensureBackgroundBottom" })).toBe(bgFixed);
 
+    // previewCanvasConfig + updateCanvasConfig coalesces color drag into 1 undo step
+    const canvasBase = snap(bgFixed);
+    const canvasPreview1 = profileEditorReducer(bgFixed, {
+      type: "previewCanvasConfig",
+      patch: { backgroundColor: "#aaaaaa" },
+    });
+    const canvasPreview2 = profileEditorReducer(canvasPreview1, {
+      type: "previewCanvasConfig",
+      patch: { backgroundColor: "#bbbbbb" },
+    });
+    expect(canvasPreview2.document.canvas.backgroundColor).toBe("#bbbbbb");
+    expect(canvasPreview2.undoStack.length).toBe(bgFixed.undoStack.length);
+
+    // Reverting back to base color pushes no empty undo entry
+    const canvasRevert = profileEditorReducer(canvasPreview2, {
+      type: "updateCanvasConfig",
+      patch: { backgroundColor: bgFixed.document.canvas.backgroundColor },
+      baseSnapshot: canvasBase,
+    });
+    expect(canvasRevert.document.canvas.backgroundColor).toBe(bgFixed.document.canvas.backgroundColor);
+    expect(canvasRevert.undoStack.length).toBe(bgFixed.undoStack.length);
+
     // updateCanvasConfig updates backgroundColor and title and pushes undo
     const canvasUpdated = profileEditorReducer(bgFixed, {
       type: "updateCanvasConfig",
       patch: { backgroundColor: "#112233", cornerRadius: 12, title: "My Card" },
+      baseSnapshot: canvasBase,
     });
     expect(canvasUpdated.document.canvas.backgroundColor).toBe("#112233");
     expect(canvasUpdated.document.canvas.cornerRadius).toBe(12);

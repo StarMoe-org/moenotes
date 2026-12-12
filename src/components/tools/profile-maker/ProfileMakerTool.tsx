@@ -31,7 +31,9 @@ import {
 import { useProfileEditor } from "@/lib/profile-maker/store";
 import type {
   ProfileAssetCategoryId,
+  ProfileEditorSnapshot,
   ProfileFontPreset,
+  ProfileLayer,
   ProfileServerCatalog,
   ProfileShapeKind,
   ProfileTextAlign,
@@ -229,6 +231,7 @@ export default function ProfileMakerTool({
     actions,
     setViewport,
     setPreviewMode,
+    previewCanvasConfig,
     updateCanvasConfig,
     ensureBackgroundBottom,
     markSaved,
@@ -303,6 +306,38 @@ export default function ProfileMakerTool({
     [setViewport],
   );
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const selectedLayerRef = useRef(selectedLayer);
+  selectedLayerRef.current = selectedLayer;
+  const nudgeRef = useRef<{
+    layerId: string;
+    x: number;
+    y: number;
+    baseSnapshot: ProfileEditorSnapshot;
+    timer: number | null;
+  } | null>(null);
+
+  const flushNudge = useCallback(() => {
+    const active = nudgeRef.current;
+    if (!active) return;
+    if (active.timer !== null) {
+      window.clearTimeout(active.timer);
+    }
+    nudgeRef.current = null;
+    actions.commitLayerPatch(
+      active.layerId,
+      { x: active.x, y: active.y },
+      active.baseSnapshot,
+    );
+  }, [actions]);
+
+  useEffect(() => {
+    if (nudgeRef.current && nudgeRef.current.layerId !== selectedLayer?.id) {
+      flushNudge();
+    }
+  }, [flushNudge, selectedLayer?.id]);
+
   // Global keyboard shortcuts (Undo/Redo, Delete, Arrow nudge)
   useEffect(() => {
     const isEditableTarget = (target: EventTarget | null) => {
@@ -316,6 +351,12 @@ export default function ProfileMakerTool({
       );
     };
 
+    const isArrowKey = (key: string) =>
+      key === "ArrowLeft" ||
+      key === "ArrowRight" ||
+      key === "ArrowUp" ||
+      key === "ArrowDown";
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (resetConfirmOpen || exportImportOpen) return;
       if (isEditableTarget(event.target)) return;
@@ -325,6 +366,7 @@ export default function ProfileMakerTool({
 
       if (mod && !event.shiftKey && lowerKey === "z") {
         event.preventDefault();
+        flushNudge();
         actions.undo();
         return;
       }
@@ -334,43 +376,75 @@ export default function ProfileMakerTool({
         (mod && !event.shiftKey && lowerKey === "y")
       ) {
         event.preventDefault();
+        flushNudge();
         actions.redo();
         return;
       }
 
-      if (state.isPreviewMode || !selectedLayer || selectedLayer.locked) return;
+      const layer = selectedLayerRef.current;
+      if (stateRef.current.isPreviewMode || !layer || layer.locked) return;
 
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        actions.removeLayer(selectedLayer.id);
+        nudgeRef.current = null;
+        actions.removeLayer(layer.id);
         return;
       }
 
+      if (!isArrowKey(event.key)) return;
+      event.preventDefault();
+
       const step = event.shiftKey ? 10 : 1;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        actions.commitLayerPatch(selectedLayer.id, { x: selectedLayer.x - step });
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        actions.commitLayerPatch(selectedLayer.id, { x: selectedLayer.x + step });
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        actions.commitLayerPatch(selectedLayer.id, { y: selectedLayer.y - step });
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        actions.commitLayerPatch(selectedLayer.id, { y: selectedLayer.y + step });
+      const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+      const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+
+      if (nudgeRef.current && nudgeRef.current.layerId !== layer.id) {
+        flushNudge();
+      }
+
+      if (!nudgeRef.current) {
+        nudgeRef.current = {
+          layerId: layer.id,
+          x: layer.x + dx,
+          y: layer.y + dy,
+          baseSnapshot: {
+            document: stateRef.current.document,
+            selectedLayerId: stateRef.current.selectedLayerId,
+          },
+          timer: null,
+        };
+      } else {
+        nudgeRef.current.x += dx;
+        nudgeRef.current.y += dy;
+        if (nudgeRef.current.timer !== null) {
+          window.clearTimeout(nudgeRef.current.timer);
+        }
+      }
+
+      const currentNudge = nudgeRef.current;
+      actions.previewLayerPatch(currentNudge.layerId, {
+        x: currentNudge.x,
+        y: currentNudge.y,
+      });
+      currentNudge.timer = window.setTimeout(flushNudge, 250);
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (isArrowKey(event.key)) {
+        flushNudge();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    actions,
-    exportImportOpen,
-    resetConfirmOpen,
-    selectedLayer,
-    state.isPreviewMode,
-  ]);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", flushNudge);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", flushNudge);
+      flushNudge();
+    };
+  }, [actions, exportImportOpen, flushNudge, resetConfirmOpen]);
 
   const atLayerLimit = state.document.layers.length >= PROFILE_MAX_ITEMS;
   const zoomPercent = Math.round(state.viewport.zoom * 100);
@@ -665,6 +739,7 @@ export default function ProfileMakerTool({
               selectedLayer={selectedLayer}
               selectedLayerId={state.selectedLayerId}
               actions={actions}
+              previewCanvasConfig={previewCanvasConfig}
               updateCanvasConfig={updateCanvasConfig}
               strings={strings}
             />

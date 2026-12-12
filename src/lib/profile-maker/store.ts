@@ -87,9 +87,15 @@ export type ProfileEditorAction =
       isPreviewMode: boolean | ((prev: boolean) => boolean);
     }
   | {
+      type: "previewCanvasConfig";
+      patch: ProfileCanvasConfigPatch;
+      metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">> | undefined;
+    }
+  | {
       type: "updateCanvasConfig";
       patch: ProfileCanvasConfigPatch;
       metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">> | undefined;
+      baseSnapshot?: ProfileEditorSnapshot | undefined;
     }
   | { type: "ensureBackgroundBottom" }
   | { type: "markSaved" };
@@ -308,6 +314,71 @@ function commitLayersMutation(
     redoStack: [],
     dirty: true,
   };
+}
+
+function resolveNextCanvasAndMeta(
+  doc: ProfileDocument,
+  patch: ProfileCanvasConfigPatch,
+  metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+): {
+  nextCanvas: ProfileCanvasConfig;
+  nextTitle: string;
+  nextServer: string | undefined;
+  changed: boolean;
+} {
+  const nextCanvas: ProfileCanvasConfig = {
+    width: patch.width !== undefined ? patch.width : doc.canvas.width,
+    height: patch.height !== undefined ? patch.height : doc.canvas.height,
+    cornerRadius:
+      patch.cornerRadius !== undefined ? patch.cornerRadius : doc.canvas.cornerRadius,
+    backgroundColor:
+      patch.backgroundColor !== undefined
+        ? patch.backgroundColor
+        : doc.canvas.backgroundColor,
+  };
+
+  const nextTitle =
+    metaPatch?.title !== undefined
+      ? metaPatch.title
+      : patch.title !== undefined
+        ? patch.title
+        : doc.meta.title;
+  const nextServer =
+    metaPatch?.server !== undefined
+      ? metaPatch.server
+      : patch.server !== undefined
+        ? patch.server
+        : doc.meta.server;
+
+  const canvasChanged =
+    nextCanvas.width !== doc.canvas.width ||
+    nextCanvas.height !== doc.canvas.height ||
+    nextCanvas.cornerRadius !== doc.canvas.cornerRadius ||
+    nextCanvas.backgroundColor !== doc.canvas.backgroundColor;
+  const metaChanged = nextTitle !== doc.meta.title || nextServer !== doc.meta.server;
+
+  return {
+    nextCanvas,
+    nextTitle,
+    nextServer,
+    changed: canvasChanged || metaChanged,
+  };
+}
+
+function areCanvasAndMetaEqual(
+  a: ProfileDocument,
+  bCanvas: ProfileCanvasConfig,
+  bTitle: string,
+  bServer: string | undefined,
+): boolean {
+  return (
+    a.canvas.width === bCanvas.width &&
+    a.canvas.height === bCanvas.height &&
+    a.canvas.cornerRadius === bCanvas.cornerRadius &&
+    a.canvas.backgroundColor === bCanvas.backgroundColor &&
+    a.meta.title === bTitle &&
+    a.meta.server === bServer
+  );
 }
 
 /**
@@ -642,41 +713,60 @@ export function profileEditorReducer(
       };
     }
 
-    case "updateCanvasConfig": {
-      const { patch, metaPatch } = action;
-      const nextCanvas: ProfileCanvasConfig = {
-        width: patch.width !== undefined ? patch.width : state.document.canvas.width,
-        height: patch.height !== undefined ? patch.height : state.document.canvas.height,
-        cornerRadius:
-          patch.cornerRadius !== undefined ? patch.cornerRadius : state.document.canvas.cornerRadius,
-        backgroundColor:
-          patch.backgroundColor !== undefined
-            ? patch.backgroundColor
-            : state.document.canvas.backgroundColor,
+    case "previewCanvasConfig": {
+      const { nextCanvas, nextTitle, nextServer, changed } = resolveNextCanvasAndMeta(
+        state.document,
+        action.patch,
+        action.metaPatch,
+      );
+      if (!changed) return state;
+
+      const nextMeta: ProfileDocumentMeta = {
+        ...state.document.meta,
+        title: nextTitle,
+        ...(nextServer !== undefined ? { server: nextServer } : {}),
       };
 
-      const nextTitle =
-        metaPatch?.title !== undefined
-          ? metaPatch.title
-          : patch.title !== undefined
-            ? patch.title
-            : state.document.meta.title;
-      const nextServer =
-        metaPatch?.server !== undefined
-          ? metaPatch.server
-          : patch.server !== undefined
-            ? patch.server
-            : state.document.meta.server;
+      return {
+        ...state,
+        document: {
+          ...state.document,
+          canvas: nextCanvas,
+          meta: nextMeta,
+        },
+      };
+    }
 
-      const canvasChanged =
-        nextCanvas.width !== state.document.canvas.width ||
-        nextCanvas.height !== state.document.canvas.height ||
-        nextCanvas.cornerRadius !== state.document.canvas.cornerRadius ||
-        nextCanvas.backgroundColor !== state.document.canvas.backgroundColor;
-      const metaChanged =
-        nextTitle !== state.document.meta.title || nextServer !== state.document.meta.server;
+    case "updateCanvasConfig": {
+      const { nextCanvas, nextTitle, nextServer, changed } = resolveNextCanvasAndMeta(
+        state.document,
+        action.patch,
+        action.metaPatch,
+      );
+      const comparisonSnapshot = action.baseSnapshot ?? createSnapshot(state);
+      const changedFromBase = !areCanvasAndMetaEqual(
+        comparisonSnapshot.document,
+        nextCanvas,
+        nextTitle,
+        nextServer,
+      );
 
-      if (!canvasChanged && !metaChanged) return state;
+      if (!changedFromBase) {
+        if (!changed) return state;
+        const revertedMeta: ProfileDocumentMeta = {
+          ...state.document.meta,
+          title: nextTitle,
+          ...(nextServer !== undefined ? { server: nextServer } : {}),
+        };
+        return {
+          ...state,
+          document: {
+            ...state.document,
+            canvas: nextCanvas,
+            meta: revertedMeta,
+          },
+        };
+      }
 
       const nextMeta: ProfileDocumentMeta = {
         ...state.document.meta,
@@ -692,7 +782,7 @@ export function profileEditorReducer(
           canvas: nextCanvas,
           meta: nextMeta,
         },
-        undoStack: pushHistorySnapshot(state.undoStack, createSnapshot(state)),
+        undoStack: pushHistorySnapshot(state.undoStack, comparisonSnapshot),
         redoStack: [],
         dirty: true,
       };
@@ -721,9 +811,14 @@ export interface UseProfileEditorResult {
   actions: ProfileEditorActions;
   setViewport: (patch: ProfileViewportPatch) => void;
   setPreviewMode: (isPreviewMode: boolean | ((prev: boolean) => boolean)) => void;
+  previewCanvasConfig: (
+    patch: ProfileCanvasConfigPatch,
+    metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+  ) => void;
   updateCanvasConfig: (
     patch: ProfileCanvasConfigPatch,
     metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+    baseSnapshot?: ProfileEditorSnapshot,
   ) => void;
   ensureBackgroundBottom: () => void;
   markSaved: () => void;
@@ -782,11 +877,20 @@ export function useProfileEditor(initialDocument?: ProfileDocument): UseProfileE
     [],
   );
 
+  const previewCanvasConfig = useCallback(
+    (
+      patch: ProfileCanvasConfigPatch,
+      metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+    ) => dispatch({ type: "previewCanvasConfig", patch, metaPatch }),
+    [],
+  );
+
   const updateCanvasConfig = useCallback(
     (
       patch: ProfileCanvasConfigPatch,
       metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
-    ) => dispatch({ type: "updateCanvasConfig", patch, metaPatch }),
+      baseSnapshot?: ProfileEditorSnapshot,
+    ) => dispatch({ type: "updateCanvasConfig", patch, metaPatch, baseSnapshot }),
     [],
   );
 
@@ -805,6 +909,7 @@ export function useProfileEditor(initialDocument?: ProfileDocument): UseProfileE
     actions,
     setViewport,
     setPreviewMode,
+    previewCanvasConfig,
     updateCanvasConfig,
     ensureBackgroundBottom,
     markSaved,

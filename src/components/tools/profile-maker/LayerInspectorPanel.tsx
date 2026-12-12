@@ -187,9 +187,14 @@ export interface LayerInspectorPanelProps {
   selectedLayer: ProfileLayer | null;
   selectedLayerId: string | null;
   actions: ProfileEditorActions;
+  previewCanvasConfig: (
+    patch: ProfileCanvasConfigPatch,
+    metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+  ) => void;
   updateCanvasConfig: (
     patch: ProfileCanvasConfigPatch,
     metaPatch?: Partial<Pick<ProfileDocumentMeta, "title" | "server">>,
+    baseSnapshot?: ProfileEditorSnapshot,
   ) => void;
   strings: ProfileMakerStrings;
 }
@@ -199,50 +204,136 @@ export default function LayerInspectorPanel({
   selectedLayer,
   selectedLayerId,
   actions,
+  previewCanvasConfig,
   updateCanvasConfig,
   strings,
 }: LayerInspectorPanelProps) {
-  const sliderBaseRef = useRef<ProfileEditorSnapshot | null>(null);
-  const textBaseRef = useRef<ProfileEditorSnapshot | null>(null);
+  const pendingLayerRef = useRef<{
+    layerId: string;
+    fieldKey: string;
+    baseSnapshot: ProfileEditorSnapshot;
+    latestPatch: Partial<ProfileLayer> | null;
+  } | null>(null);
+  const pendingCanvasBgRef = useRef<{
+    baseSnapshot: ProfileEditorSnapshot;
+    color: string | null;
+  } | null>(null);
   const [titleDraft, setTitleDraft] = useState(doc.meta.title);
+
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const selectedLayerIdRef = useRef(selectedLayerId);
+  selectedLayerIdRef.current = selectedLayerId;
 
   useEffect(() => {
     setTitleDraft(doc.meta.title);
   }, [doc.meta.title]);
 
+  const flushPendingLayerEdit = () => {
+    const pending = pendingLayerRef.current;
+    pendingLayerRef.current = null;
+    if (pending?.latestPatch) {
+      actions.commitLayerPatch(pending.layerId, pending.latestPatch, pending.baseSnapshot);
+    }
+  };
+
+  const flushPendingCanvasBg = () => {
+    const pending = pendingCanvasBgRef.current;
+    pendingCanvasBgRef.current = null;
+    if (pending?.color !== null && pending?.color !== undefined) {
+      updateCanvasConfig({ backgroundColor: pending.color }, undefined, pending.baseSnapshot);
+    }
+  };
+
   useEffect(() => {
-    sliderBaseRef.current = null;
-    textBaseRef.current = null;
+    return () => {
+      flushPendingLayerEdit();
+      flushPendingCanvasBg();
+    };
+    // Flush uncommitted slider/text/color previews before switching layers or unmounting.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLayer?.id]);
 
   const captureSnapshot = (): ProfileEditorSnapshot => ({
-    document: doc,
-    selectedLayerId,
+    document: docRef.current,
+    selectedLayerId: selectedLayerIdRef.current,
   });
 
-  const beginLivePatch = (layerId: string, patch: Partial<ProfileLayer>) => {
-    if (!sliderBaseRef.current) {
-      sliderBaseRef.current = captureSnapshot();
+  const beginLivePatch = (
+    layerId: string,
+    fieldKey: string,
+    patch: Partial<ProfileLayer>,
+  ) => {
+    const current = pendingLayerRef.current;
+    if (current && (current.layerId !== layerId || current.fieldKey !== fieldKey)) {
+      flushPendingLayerEdit();
+    }
+    if (!pendingLayerRef.current) {
+      pendingLayerRef.current = {
+        layerId,
+        fieldKey,
+        baseSnapshot: captureSnapshot(),
+        latestPatch: patch,
+      };
+    } else {
+      pendingLayerRef.current.latestPatch = patch;
     }
     actions.previewLayerPatch(layerId, patch);
   };
 
-  const commitLivePatch = (layerId: string, patch: Partial<ProfileLayer>) => {
-    const base = sliderBaseRef.current;
-    sliderBaseRef.current = null;
-    actions.commitLayerPatch(layerId, patch, base ?? undefined);
+  const commitLivePatch = (
+    layerId: string,
+    fieldKey: string,
+    patch: Partial<ProfileLayer>,
+  ) => {
+    const current = pendingLayerRef.current;
+    if (current && (current.layerId !== layerId || current.fieldKey !== fieldKey)) {
+      flushPendingLayerEdit();
+    }
+    const base = pendingLayerRef.current?.baseSnapshot;
+    pendingLayerRef.current = null;
+    actions.commitLayerPatch(layerId, patch, base);
   };
 
-  const beginTextEdit = () => {
-    if (!textBaseRef.current) {
-      textBaseRef.current = captureSnapshot();
+  const beginTextEdit = (layerId: string, fieldKey: string) => {
+    const current = pendingLayerRef.current;
+    if (current && (current.layerId !== layerId || current.fieldKey !== fieldKey)) {
+      flushPendingLayerEdit();
+    }
+    if (!pendingLayerRef.current) {
+      pendingLayerRef.current = {
+        layerId,
+        fieldKey,
+        baseSnapshot: captureSnapshot(),
+        latestPatch: null,
+      };
     }
   };
 
-  const commitTextEdit = (layerId: string, patch: Partial<ProfileLayer>) => {
-    const base = textBaseRef.current;
-    textBaseRef.current = null;
-    actions.commitLayerPatch(layerId, patch, base ?? undefined);
+  const previewTextEdit = (
+    layerId: string,
+    fieldKey: string,
+    patch: Partial<ProfileLayer>,
+  ) => {
+    beginTextEdit(layerId, fieldKey);
+    if (pendingLayerRef.current) {
+      pendingLayerRef.current.latestPatch = patch;
+    }
+    actions.previewLayerPatch(layerId, patch);
+  };
+
+  const commitTextEdit = (
+    layerId: string,
+    fieldKey: string,
+    patch: Partial<ProfileLayer>,
+  ) => {
+    const current = pendingLayerRef.current;
+    if (current && (current.layerId !== layerId || current.fieldKey !== fieldKey)) {
+      flushPendingLayerEdit();
+    }
+    const base = pendingLayerRef.current?.baseSnapshot;
+    pendingLayerRef.current = null;
+    actions.commitLayerPatch(layerId, patch, base);
   };
 
   if (!selectedLayer) {
@@ -286,13 +377,23 @@ export default function LayerInspectorPanel({
             label={strings.backgroundColor}
             value={doc.canvas.backgroundColor}
             onPreview={(color) => {
+              if (!pendingCanvasBgRef.current) {
+                pendingCanvasBgRef.current = {
+                  baseSnapshot: captureSnapshot(),
+                  color,
+                };
+              } else {
+                pendingCanvasBgRef.current.color = color;
+              }
               if (color !== doc.canvas.backgroundColor) {
-                updateCanvasConfig({ backgroundColor: color });
+                previewCanvasConfig({ backgroundColor: color });
               }
             }}
             onCommit={(color) => {
-              if (color !== doc.canvas.backgroundColor) {
-                updateCanvasConfig({ backgroundColor: color });
+              const base = pendingCanvasBgRef.current?.baseSnapshot;
+              pendingCanvasBgRef.current = null;
+              if (color !== doc.canvas.backgroundColor || base) {
+                updateCanvasConfig({ backgroundColor: color }, undefined, base);
               }
             }}
           />
@@ -335,13 +436,12 @@ export default function LayerInspectorPanel({
             type="text"
             disabled={disabled}
             value={selectedLayer.name}
-            onFocus={beginTextEdit}
+            onFocus={() => beginTextEdit(selectedLayer.id, "name")}
             onChange={(e) => {
-              beginTextEdit();
-              actions.previewLayerPatch(selectedLayer.id, { name: e.target.value });
+              previewTextEdit(selectedLayer.id, "name", { name: e.target.value });
             }}
             onBlur={(e) =>
-              commitTextEdit(selectedLayer.id, { name: e.target.value })
+              commitTextEdit(selectedLayer.id, "name", { name: e.target.value })
             }
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -442,11 +542,11 @@ export default function LayerInspectorPanel({
             aria-label={strings.rotation}
             onChange={(_, val) => {
               const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
-              beginLivePatch(selectedLayer.id, { rotation });
+              beginLivePatch(selectedLayer.id, "rotation", { rotation });
             }}
             onChangeCommitted={(_, val) => {
               const rotation = Array.isArray(val) ? (val[0] ?? 0) : val;
-              commitLivePatch(selectedLayer.id, { rotation });
+              commitLivePatch(selectedLayer.id, "rotation", { rotation });
             }}
           />
         </div>
@@ -466,11 +566,11 @@ export default function LayerInspectorPanel({
             aria-label={strings.opacity}
             onChange={(_, val) => {
               const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
-              beginLivePatch(selectedLayer.id, { opacity });
+              beginLivePatch(selectedLayer.id, "opacity", { opacity });
             }}
             onChangeCommitted={(_, val) => {
               const opacity = Array.isArray(val) ? (val[0] ?? 1) : val;
-              commitLivePatch(selectedLayer.id, { opacity });
+              commitLivePatch(selectedLayer.id, "opacity", { opacity });
             }}
           />
         </div>
@@ -527,15 +627,14 @@ export default function LayerInspectorPanel({
                 rows={3}
                 disabled={disabled}
                 value={selectedLayer.text}
-                onFocus={beginTextEdit}
+                onFocus={() => beginTextEdit(selectedLayer.id, "text")}
                 onChange={(e) => {
-                  beginTextEdit();
-                  actions.previewLayerPatch(selectedLayer.id, {
+                  previewTextEdit(selectedLayer.id, "text", {
                     text: e.target.value,
                   });
                 }}
                 onBlur={(e) =>
-                  commitTextEdit(selectedLayer.id, { text: e.target.value })
+                  commitTextEdit(selectedLayer.id, "text", { text: e.target.value })
                 }
                 className="w-full rounded-[2px] border border-control bg-transparent p-2 text-sm text-ink focus:border-primary focus:outline-none disabled:opacity-45"
               />
@@ -556,11 +655,11 @@ export default function LayerInspectorPanel({
                 aria-label={strings.fontSize}
                 onChange={(_, val) => {
                   const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
-                  beginLivePatch(selectedLayer.id, { fontSize });
+                  beginLivePatch(selectedLayer.id, "fontSize", { fontSize });
                 }}
                 onChangeCommitted={(_, val) => {
                   const fontSize = Array.isArray(val) ? (val[0] ?? 36) : val;
-                  commitLivePatch(selectedLayer.id, { fontSize });
+                  commitLivePatch(selectedLayer.id, "fontSize", { fontSize });
                 }}
               />
             </div>
@@ -580,11 +679,11 @@ export default function LayerInspectorPanel({
                 aria-label={strings.lineSpacing}
                 onChange={(_, val) => {
                   const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, { lineSpacing });
+                  beginLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
                 }}
                 onChangeCommitted={(_, val) => {
                   const lineSpacing = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, { lineSpacing });
+                  commitLivePatch(selectedLayer.id, "lineSpacing", { lineSpacing });
                 }}
               />
             </div>
@@ -634,11 +733,10 @@ export default function LayerInspectorPanel({
               value={selectedLayer.color}
               disabled={disabled}
               onPreview={(color) => {
-                beginTextEdit();
-                actions.previewLayerPatch(selectedLayer.id, { color });
+                previewTextEdit(selectedLayer.id, "textColor", { color });
               }}
               onCommit={(color) =>
-                commitTextEdit(selectedLayer.id, { color })
+                commitTextEdit(selectedLayer.id, "textColor", { color })
               }
             />
 
@@ -647,11 +745,10 @@ export default function LayerInspectorPanel({
               value={selectedLayer.outlineColor}
               disabled={disabled}
               onPreview={(outlineColor) => {
-                beginTextEdit();
-                actions.previewLayerPatch(selectedLayer.id, { outlineColor });
+                previewTextEdit(selectedLayer.id, "textOutlineColor", { outlineColor });
               }}
               onCommit={(outlineColor) =>
-                commitTextEdit(selectedLayer.id, { outlineColor })
+                commitTextEdit(selectedLayer.id, "textOutlineColor", { outlineColor })
               }
             />
 
@@ -672,11 +769,11 @@ export default function LayerInspectorPanel({
                 aria-label={strings.outlineThickness}
                 onChange={(_, val) => {
                   const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, { outlineThickness });
+                  beginLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
                 }}
                 onChangeCommitted={(_, val) => {
                   const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, { outlineThickness });
+                  commitLivePatch(selectedLayer.id, "textOutlineThickness", { outlineThickness });
                 }}
               />
             </div>
@@ -710,11 +807,10 @@ export default function LayerInspectorPanel({
               value={selectedLayer.fillColor}
               disabled={disabled}
               onPreview={(fillColor) => {
-                beginTextEdit();
-                actions.previewLayerPatch(selectedLayer.id, { fillColor });
+                previewTextEdit(selectedLayer.id, "shapeFillColor", { fillColor });
               }}
               onCommit={(fillColor) =>
-                commitTextEdit(selectedLayer.id, { fillColor })
+                commitTextEdit(selectedLayer.id, "shapeFillColor", { fillColor })
               }
             />
 
@@ -723,11 +819,10 @@ export default function LayerInspectorPanel({
               value={selectedLayer.outlineColor}
               disabled={disabled}
               onPreview={(outlineColor) => {
-                beginTextEdit();
-                actions.previewLayerPatch(selectedLayer.id, { outlineColor });
+                previewTextEdit(selectedLayer.id, "shapeOutlineColor", { outlineColor });
               }}
               onCommit={(outlineColor) =>
-                commitTextEdit(selectedLayer.id, { outlineColor })
+                commitTextEdit(selectedLayer.id, "shapeOutlineColor", { outlineColor })
               }
             />
 
@@ -748,11 +843,11 @@ export default function LayerInspectorPanel({
                 aria-label={strings.outlineThickness}
                 onChange={(_, val) => {
                   const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  beginLivePatch(selectedLayer.id, { outlineThickness });
+                  beginLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
                 }}
                 onChangeCommitted={(_, val) => {
                   const outlineThickness = Array.isArray(val) ? (val[0] ?? 0) : val;
-                  commitLivePatch(selectedLayer.id, { outlineThickness });
+                  commitLivePatch(selectedLayer.id, "shapeOutlineThickness", { outlineThickness });
                 }}
               />
             </div>
