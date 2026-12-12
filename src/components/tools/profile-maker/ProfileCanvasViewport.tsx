@@ -1,0 +1,704 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import {
+  PROFILE_ELEMENT_MAX_SCALE,
+  PROFILE_ELEMENT_MIN_SCALE,
+  PROFILE_ROTATION_SNAP_DEGREES,
+  PROFILE_ROTATION_SNAP_THRESHOLD,
+  PROFILE_VIEWPORT_MAX_ZOOM,
+  PROFILE_VIEWPORT_MIN_ZOOM,
+} from "@/lib/profile-maker/constants";
+import type { ProfileImageLoader } from "@/lib/profile-maker/image-loader";
+import { renderProfileDocument } from "@/lib/profile-maker/renderer";
+import type { ProfileViewportPatch } from "@/lib/profile-maker/store";
+import type {
+  ProfileDocument,
+  ProfileEditorActions,
+  ProfileEditorSnapshot,
+  ProfileImageSourceRef,
+  ProfileLayer,
+  ProfileViewportState,
+} from "@/types/profile-maker";
+import type { ProfileMakerStrings } from "./ProfileMakerTool";
+import SelectionGizmoOverlay from "./SelectionGizmoOverlay";
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+function normalizeDegrees(deg: number): number {
+  let result = deg % 360;
+  if (result > 180) result -= 360;
+  if (result <= -180) result += 360;
+  return result === 0 ? 0 : result;
+}
+
+function shortestAngleDiff(fromDeg: number, toDeg: number): number {
+  let diff = (toDeg - fromDeg) % 360;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
+  return diff;
+}
+
+function hitTestLayer(layer: ProfileLayer, px: number, py: number): boolean {
+  if (!layer.visible) return false;
+  const effW = Math.abs(layer.width * layer.scaleX);
+  const effH = Math.abs(layer.height * layer.scaleY);
+  if (effW <= 0 || effH <= 0) return false;
+
+  const dx = px - layer.x;
+  const dy = py - layer.y;
+  const rad = (-layer.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const localX = dx * cos - dy * sin;
+  const localY = dx * sin + dy * cos;
+
+  return Math.abs(localX) <= effW / 2 && Math.abs(localY) <= effH / 2;
+}
+
+function findTopLayerAt(
+  layers: readonly ProfileLayer[],
+  px: number,
+  py: number,
+): ProfileLayer | null {
+  for (let i = layers.length - 1; i >= 0; i -= 1) {
+    const layer = layers[i];
+    if (layer && hitTestLayer(layer, px, py)) {
+      return layer;
+    }
+  }
+  return null;
+}
+
+type GestureState =
+  | {
+      kind: "pan";
+      pointerId: number;
+      startClientX: number;
+      startClientY: number;
+      initPanX: number;
+      initPanY: number;
+    }
+  | {
+      kind: "move";
+      pointerId: number;
+      layerId: string;
+      startCanvasX: number;
+      startCanvasY: number;
+      initX: number;
+      initY: number;
+      baseSnapshot: ProfileEditorSnapshot;
+      latestPatch: Partial<ProfileLayer> | null;
+    }
+  | {
+      kind: "pinch-layer";
+      layerId: string;
+      initDist: number;
+      initAngle: number;
+      initMidX: number;
+      initMidY: number;
+      initX: number;
+      initY: number;
+      initScaleX: number;
+      initScaleY: number;
+      initRotation: number;
+      initZoom: number;
+      baseSnapshot: ProfileEditorSnapshot;
+      latestPatch: Partial<ProfileLayer> | null;
+    }
+  | {
+      kind: "pinch-viewport";
+      initDist: number;
+      initMidX: number;
+      initMidY: number;
+      initZoom: number;
+      initPanX: number;
+      initPanY: number;
+    };
+
+export interface ProfileCanvasViewportProps {
+  document: ProfileDocument;
+  selectedLayer: ProfileLayer | null;
+  viewport: ProfileViewportState;
+  isPreviewMode: boolean;
+  imageLoader: ProfileImageLoader;
+  resolveSourceUrl: (source: ProfileImageSourceRef) => string | null;
+  actions: ProfileEditorActions;
+  setViewport: (patch: ProfileViewportPatch) => void;
+  onViewportSizeChange?: (size: { width: number; height: number }) => void;
+  strings: ProfileMakerStrings;
+}
+
+export default function ProfileCanvasViewport({
+  document: doc,
+  selectedLayer,
+  viewport,
+  isPreviewMode,
+  imageLoader,
+  resolveSourceUrl,
+  actions,
+  setViewport,
+  onViewportSizeChange,
+  strings,
+}: ProfileCanvasViewportProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const activePointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const gestureRef = useRef<GestureState | null>(null);
+  const didInitialFitRef = useRef(false);
+
+  const [renderVersion, setRenderVersion] = useState(0);
+  const [spacePressed, setSpacePressed] = useState(false);
+
+  const stageToCanvas = useCallback(
+    (clientX: number, clientY: number) => {
+      const stage = stageRef.current;
+      if (!stage) return { x: doc.canvas.width / 2, y: doc.canvas.height / 2 };
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return { x: doc.canvas.width / 2, y: doc.canvas.height / 2 };
+      }
+      return {
+        x: ((clientX - rect.left) * doc.canvas.width) / rect.width,
+        y: ((clientY - rect.top) * doc.canvas.height) / rect.height,
+      };
+    },
+    [doc.canvas.width, doc.canvas.height],
+  );
+
+  // Track viewport size for initial auto-fit and toolbar Fit button
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return;
+      onViewportSizeChange?.({ width, height });
+      if (!didInitialFitRef.current) {
+        didInitialFitRef.current = true;
+        const pad = width < 640 ? 16 : 32;
+        const fitZoom = clamp(
+          Math.min(
+            (width - pad) / doc.canvas.width,
+            (height - pad) / doc.canvas.height,
+          ),
+          PROFILE_VIEWPORT_MIN_ZOOM,
+          PROFILE_VIEWPORT_MAX_ZOOM,
+        );
+        setViewport({ zoom: fitZoom, panX: 0, panY: 0 });
+      }
+    };
+
+    const rect = el.getBoundingClientRect();
+    updateSize(rect.width, rect.height);
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      updateSize(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [doc.canvas.width, doc.canvas.height, onViewportSizeChange, setViewport]);
+
+  // Preload visible image layer URLs and re-render when each image completes
+  const visibleImageUrls = useMemo(() => {
+    const urls = new Set<string>();
+    for (const layer of doc.layers) {
+      if (!layer.visible || layer.kind !== "image") continue;
+      const url = resolveSourceUrl(layer.source) ?? layer.source.assetPath;
+      if (url) urls.add(url);
+    }
+    return Array.from(urls);
+  }, [doc.layers, resolveSourceUrl]);
+
+  useEffect(() => {
+    let active = true;
+    for (const url of visibleImageUrls) {
+      if (imageLoader.getCached(url)) continue;
+      imageLoader
+        .load(url)
+        .then(() => {
+          if (active) setRenderVersion((v) => v + 1);
+        })
+        .catch(() => {
+          // Missing/failed image keeps placeholder state without crashing viewport.
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [imageLoader, visibleImageUrls]);
+
+  // Draw logical canvas with devicePixelRatio scaling
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr =
+      typeof window !== "undefined" ? clamp(window.devicePixelRatio || 1, 1, 2) : 1;
+    const targetW = Math.max(1, Math.round(doc.canvas.width * dpr));
+    const targetH = Math.max(1, Math.round(doc.canvas.height * dpr));
+
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, targetW, targetH);
+    renderProfileDocument(
+      ctx,
+      doc,
+      (url) => imageLoader.getCached(url),
+      dpr,
+      {
+        applyCornerRadius: viewport.showCornerMask,
+        resolveImageUrl: resolveSourceUrl,
+      },
+    );
+  }, [
+    doc,
+    imageLoader,
+    resolveSourceUrl,
+    viewport.showCornerMask,
+    renderVersion,
+  ]);
+
+  // Spacebar pan mode on desktop
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        tag === "BUTTON" ||
+        tag === "A" ||
+        target.isContentEditable
+      );
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Space" && !event.repeat && !isEditableTarget(event.target)) {
+        event.preventDefault();
+        setSpacePressed(true);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") {
+        setSpacePressed(false);
+      }
+    };
+    const onBlur = () => setSpacePressed(false);
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  // Non-passive wheel zoom toward cursor
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const cur = viewportRef.current;
+      const cursorOffsetX = event.clientX - (rect.left + rect.width / 2);
+      const cursorOffsetY = event.clientY - (rect.top + rect.height / 2);
+
+      const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZoom = clamp(
+        cur.zoom * factor,
+        PROFILE_VIEWPORT_MIN_ZOOM,
+        PROFILE_VIEWPORT_MAX_ZOOM,
+      );
+      if (nextZoom === cur.zoom) return;
+
+      const ratio = nextZoom / cur.zoom;
+      const nextPanX = cursorOffsetX - (cursorOffsetX - cur.panX) * ratio;
+      const nextPanY = cursorOffsetY - (cursorOffsetY - cur.panY) * ratio;
+
+      setViewport({
+        zoom: round4(nextZoom),
+        panX: round2(nextPanX),
+        panY: round2(nextPanY),
+      });
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [setViewport]);
+
+  const flushLayerGesture = useCallback(
+    (gesture: GestureState | null) => {
+      if (!gesture) return;
+      if (
+        (gesture.kind === "move" || gesture.kind === "pinch-layer") &&
+        gesture.latestPatch
+      ) {
+        actions.commitLayerPatch(
+          gesture.layerId,
+          gesture.latestPatch,
+          gesture.baseSnapshot,
+        );
+      }
+    },
+    [actions],
+  );
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // Allow middle click anywhere inside viewport; ignore right click
+    if (event.button === 2) return;
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    activePointersRef.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+
+    if (activePointersRef.current.size === 2) {
+      // Transition from any 1-finger gesture into a 2-finger pinch gesture
+      const existing = gestureRef.current;
+      const pointers = Array.from(activePointersRef.current.values());
+      const p1 = pointers[0];
+      const p2 = pointers[1];
+      if (!p1 || !p2) return;
+
+      const initDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const initAngle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+      const initMidX = (p1.x + p2.x) / 2;
+      const initMidY = (p1.y + p2.y) / 2;
+
+      const targetLayer =
+        existing?.kind === "move"
+          ? doc.layers.find((l) => l.id === existing.layerId) ?? selectedLayer
+          : selectedLayer;
+
+      if (!isPreviewMode && targetLayer && !targetLayer.locked) {
+        const baseSnapshot =
+          existing?.kind === "move"
+            ? existing.baseSnapshot
+            : { document: doc, selectedLayerId: targetLayer.id };
+        gestureRef.current = {
+          kind: "pinch-layer",
+          layerId: targetLayer.id,
+          initDist,
+          initAngle,
+          initMidX,
+          initMidY,
+          initX: targetLayer.x,
+          initY: targetLayer.y,
+          initScaleX: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(targetLayer.scaleX)),
+          initScaleY: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(targetLayer.scaleY)),
+          initRotation: targetLayer.rotation,
+          initZoom: viewport.zoom,
+          baseSnapshot,
+          latestPatch: null,
+        };
+      } else {
+        if (existing?.kind === "move") {
+          flushLayerGesture(existing);
+        }
+        gestureRef.current = {
+          kind: "pinch-viewport",
+          initDist,
+          initMidX,
+          initMidY,
+          initZoom: viewport.zoom,
+          initPanX: viewport.panX,
+          initPanY: viewport.panY,
+        };
+      }
+      return;
+    }
+
+    if (activePointersRef.current.size > 2) return;
+
+    const wantsPan = event.button === 1 || spacePressed || isPreviewMode;
+    if (wantsPan) {
+      gestureRef.current = {
+        kind: "pan",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        initPanX: viewport.panX,
+        initPanY: viewport.panY,
+      };
+      return;
+    }
+
+    const canvasPt = stageToCanvas(event.clientX, event.clientY);
+    const hit = findTopLayerAt(doc.layers, canvasPt.x, canvasPt.y);
+    if (!hit) {
+      actions.selectLayer(null);
+      gestureRef.current = {
+        kind: "pan",
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        initPanX: viewport.panX,
+        initPanY: viewport.panY,
+      };
+      return;
+    }
+
+    actions.selectLayer(hit.id);
+    if (hit.locked) {
+      gestureRef.current = null;
+      return;
+    }
+
+    gestureRef.current = {
+      kind: "move",
+      pointerId: event.pointerId,
+      layerId: hit.id,
+      startCanvasX: canvasPt.x,
+      startCanvasY: canvasPt.y,
+      initX: hit.x,
+      initY: hit.y,
+      baseSnapshot: {
+        document: doc,
+        selectedLayerId: hit.id,
+      },
+      latestPatch: null,
+    };
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(event.pointerId)) return;
+    activePointersRef.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+
+    if (gesture.kind === "pan" && gesture.pointerId === event.pointerId) {
+      const dx = event.clientX - gesture.startClientX;
+      const dy = event.clientY - gesture.startClientY;
+      setViewport({
+        panX: round2(gesture.initPanX + dx),
+        panY: round2(gesture.initPanY + dy),
+      });
+      return;
+    }
+
+    if (gesture.kind === "move" && gesture.pointerId === event.pointerId) {
+      const cur = stageToCanvas(event.clientX, event.clientY);
+      const dx = cur.x - gesture.startCanvasX;
+      const dy = cur.y - gesture.startCanvasY;
+      const patch: Partial<ProfileLayer> = {
+        x: round2(gesture.initX + dx),
+        y: round2(gesture.initY + dy),
+      };
+      gesture.latestPatch = patch;
+      actions.previewLayerPatch(gesture.layerId, patch);
+      return;
+    }
+
+    if (
+      (gesture.kind === "pinch-layer" || gesture.kind === "pinch-viewport") &&
+      activePointersRef.current.size >= 2
+    ) {
+      const pointers = Array.from(activePointersRef.current.values());
+      const p1 = pointers[0];
+      const p2 = pointers[1];
+      if (!p1 || !p2) return;
+
+      const curDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const curMidX = (p1.x + p2.x) / 2;
+      const curMidY = (p1.y + p2.y) / 2;
+
+      if (gesture.kind === "pinch-viewport") {
+        const nextZoom = clamp(
+          gesture.initZoom * (curDist / gesture.initDist),
+          PROFILE_VIEWPORT_MIN_ZOOM,
+          PROFILE_VIEWPORT_MAX_ZOOM,
+        );
+        setViewport({
+          zoom: round4(nextZoom),
+          panX: round2(gesture.initPanX + (curMidX - gesture.initMidX)),
+          panY: round2(gesture.initPanY + (curMidY - gesture.initMidY)),
+        });
+        return;
+      }
+
+      const ratio = curDist / gesture.initDist;
+      const curAngle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+      const deltaAngle = shortestAngleDiff(gesture.initAngle, curAngle);
+
+      const minR = Math.max(
+        PROFILE_ELEMENT_MIN_SCALE / gesture.initScaleX,
+        PROFILE_ELEMENT_MIN_SCALE / gesture.initScaleY,
+      );
+      const maxR = Math.min(
+        PROFILE_ELEMENT_MAX_SCALE / gesture.initScaleX,
+        PROFILE_ELEMENT_MAX_SCALE / gesture.initScaleY,
+      );
+      const clampedRatio = clamp(ratio, minR, maxR);
+      const nextScaleX = gesture.initScaleX * clampedRatio;
+      const nextScaleY = gesture.initScaleY * clampedRatio;
+
+      let nextRotation = normalizeDegrees(gesture.initRotation + deltaAngle);
+      if (viewport.snapAngles) {
+        const nearest =
+          Math.round(nextRotation / PROFILE_ROTATION_SNAP_DEGREES) *
+          PROFILE_ROTATION_SNAP_DEGREES;
+        if (Math.abs(nextRotation - nearest) <= PROFILE_ROTATION_SNAP_THRESHOLD) {
+          nextRotation = normalizeDegrees(nearest);
+        }
+      }
+
+      const panCanvasDx = (curMidX - gesture.initMidX) / Math.max(0.05, gesture.initZoom);
+      const panCanvasDy = (curMidY - gesture.initMidY) / Math.max(0.05, gesture.initZoom);
+
+      const patch: Partial<ProfileLayer> = {
+        x: round2(gesture.initX + panCanvasDx),
+        y: round2(gesture.initY + panCanvasDy),
+        scaleX: round4(nextScaleX),
+        scaleY: round4(nextScaleY),
+        rotation: round2(nextRotation),
+      };
+      gesture.latestPatch = patch;
+      actions.previewLayerPatch(gesture.layerId, patch);
+    }
+  };
+
+  const handlePointerUpOrCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(event.pointerId);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore capture release errors on detached elements.
+    }
+
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+
+    if (gesture.kind === "pinch-layer" && activePointersRef.current.size < 2) {
+      flushLayerGesture(gesture);
+      gestureRef.current = null;
+      return;
+    }
+
+    if (gesture.kind === "pinch-viewport" && activePointersRef.current.size < 2) {
+      gestureRef.current = null;
+      return;
+    }
+
+    if (
+      (gesture.kind === "move" || gesture.kind === "pan") &&
+      gesture.pointerId === event.pointerId
+    ) {
+      flushLayerGesture(gesture);
+      gestureRef.current = null;
+    }
+  };
+
+  const snapshotSource = useMemo(
+    () => ({ document: doc, selectedLayerId: selectedLayer?.id ?? null }),
+    [doc, selectedLayer?.id],
+  );
+
+  return (
+    <div
+      ref={containerRef}
+      role="region"
+      aria-label={strings.canvasAriaLabel}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+      className={`transparency-grid relative flex h-full w-full min-h-[260px] flex-1 items-center justify-center overflow-hidden border border-divider select-none touch-none ${
+        spacePressed || isPreviewMode ? "cursor-grab" : "cursor-default"
+      }`}
+    >
+      {isPreviewMode && (
+        <div className="pointer-events-none absolute top-2 left-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs font-medium text-ink shadow-sm">
+          {strings.previewModeBadge}
+        </div>
+      )}
+
+      {viewport.showCornerMask && !isPreviewMode && (
+        <div className="pointer-events-none absolute top-2 right-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs text-muted">
+          {strings.cornerMaskIndicator}
+        </div>
+      )}
+
+      <div
+        ref={stageRef}
+        className="relative shrink-0 shadow-md"
+        style={{
+          width: doc.canvas.width,
+          height: doc.canvas.height,
+          transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
+          transformOrigin: "center center",
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          className="block"
+          style={{
+            width: doc.canvas.width,
+            height: doc.canvas.height,
+          }}
+        />
+
+        {viewport.showCornerMask && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 border border-dashed border-control"
+            style={{
+              borderRadius: `${doc.canvas.cornerRadius}px`,
+            }}
+          />
+        )}
+
+        {!isPreviewMode && selectedLayer && selectedLayer.visible && (
+          <SelectionGizmoOverlay
+            layer={selectedLayer}
+            zoom={viewport.zoom}
+            snapAngles={viewport.snapAngles}
+            snapshotSource={snapshotSource}
+            stageToCanvas={stageToCanvas}
+            onPreviewPatch={actions.previewLayerPatch}
+            onCommitPatch={actions.commitLayerPatch}
+            strings={strings}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

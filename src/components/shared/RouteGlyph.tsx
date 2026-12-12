@@ -55,6 +55,7 @@ const routePaths: Record<string, ReactNode> = {
   "story-player": <><rect x="2.5" y="5" width="19" height="12" rx="2.5"/><path d="m10 8.5 4.5 2.5-4.5 2.5z"/><path d="M6 20.5h12"/></>,
   deck: <><rect x="2.5" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="9.25" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="16" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="5.75" y="13" width="5.5" height="7.5" rx="1.2"/><rect x="12.75" y="13" width="5.5" height="7.5" rx="1.2"/></>,
   "song-puzzle": <><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><path d="m15.5 17.5 2-2 2 2M17.5 15.5v5"/></>,
+  "profile-maker": <><rect x="2.5" y="5" width="19" height="14" rx="2"/><circle cx="8" cy="11" r="2.2"/><path d="M5 16c.6-1.6 1.7-2.4 3-2.4s2.4.8 3 2.4"/><path d="M13.5 9.5h5M13.5 13h5M13.5 16h3.5"/></>,
 
 };
 

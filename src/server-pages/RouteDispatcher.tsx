@@ -61,6 +61,7 @@ import {
   MusicRankingServerPage,
   NewsDetailServerPage,
   NewsServerPage,
+  ProfileMakerServerPage,
   SearchServerPage,
   SongPuzzleServerPage,
   StoryPlayerServerPage,
@@ -377,6 +378,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <SongPuzzleServerPage locale={locale} />
+        </>
+      );
+    case "profile-maker":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <ProfileMakerServerPage locale={locale} />
         </>
       );
     case "guess-music":

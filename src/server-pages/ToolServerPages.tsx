@@ -15,6 +15,7 @@ import AssetViewer from "@/components/tools/AssetViewer";
 import ChartPreview3D from "@/components/tools/ChartPreview3D";
 import Live2DViewer from "@/components/tools/Live2DViewer";
 import MusicRankingTool from "@/components/tools/MusicRankingTool";
+import ProfileMakerTool, { type ProfileMakerStrings } from "@/components/tools/profile-maker/ProfileMakerTool";
 import SongPuzzleTool from "@/components/tools/SongPuzzleTool";
 import StoryPlayerTool from "@/components/tools/StoryPlayerTool";
 import type { AppLocale } from "@/config/locales";
@@ -42,6 +43,7 @@ import { getBuildThemeBands } from "@/lib/masterdata/build-settings";
 import { getBuildPlayerCatalogue } from "@/lib/masterdata/player-fields";
 import { getBuildRecognitionSource } from "@/lib/masterdata/recognition-source";
 import { getBuildGameSaveTables } from "@/lib/masterdata/save-tables";
+import { getBuildProfileCatalog } from "@/lib/profile-maker/catalog-server";
 import { getRoutePathById } from "@/lib/route/registry";
 import { storyEpisodeLabel } from "@/lib/story/labels";
 import { isStoryReleasedAcrossServers, storyReleaseDates } from "@/lib/story/release";
@@ -217,6 +219,158 @@ export async function SongPuzzleServerPage({ locale }: { locale: AppLocale }) {
   return (
     <PageHeader locale={locale} titleKey="nav.items.songPuzzle">
       <SongPuzzleTool locale={locale} songs={songs} />
+    </PageHeader>
+  );
+}
+
+function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
+  return {
+    toolbarAriaLabel: t(locale, "profileMaker.toolbarAriaLabel"),
+    undo: t(locale, "profileMaker.undo"),
+    redo: t(locale, "profileMaker.redo"),
+    addText: t(locale, "profileMaker.addText"),
+    addShape: t(locale, "profileMaker.addShape"),
+    previewMode: t(locale, "profileMaker.previewMode"),
+    cornerMask: t(locale, "profileMaker.cornerMask"),
+    angleSnap: t(locale, "profileMaker.angleSnap"),
+    backgroundToBottom: t(locale, "profileMaker.backgroundToBottom"),
+    zoomOut: t(locale, "profileMaker.zoomOut"),
+    zoomIn: t(locale, "profileMaker.zoomIn"),
+    zoomFit: t(locale, "profileMaker.zoomFit"),
+    resetCanvas: t(locale, "profileMaker.resetCanvas"),
+    resetConfirmTitle: t(locale, "profileMaker.resetConfirmTitle"),
+    resetConfirmMessage: t(locale, "profileMaker.resetConfirmMessage"),
+    resetConfirmAction: t(locale, "profileMaker.resetConfirmAction"),
+    cancel: t(locale, "profileMaker.cancel"),
+    close: t(locale, "profileMaker.close"),
+    exportImport: t(locale, "profileMaker.exportImport"),
+
+    tabAssets: t(locale, "profileMaker.tabAssets"),
+    tabInspector: t(locale, "profileMaker.tabInspector"),
+    tabLayers: t(locale, "profileMaker.tabLayers"),
+
+    categories: {
+      backgrounds: t(locale, "profileMaker.categories.backgrounds"),
+      "member-characters": t(locale, "profileMaker.categories.memberCharacters"),
+      "member-cards": t(locale, "profileMaker.categories.memberCards"),
+      "support-cards": t(locale, "profileMaker.categories.supportCards"),
+      "character-sprites": t(locale, "profileMaker.categories.characterSprites"),
+      stamps: t(locale, "profileMaker.categories.stamps"),
+      degrees: t(locale, "profileMaker.categories.degrees"),
+      "band-logos": t(locale, "profileMaker.categories.bandLogos"),
+    },
+    shapes: {
+      circle: t(locale, "profileMaker.shapes.circle"),
+      square: t(locale, "profileMaker.shapes.square"),
+      star: t(locale, "profileMaker.shapes.star"),
+      heart: t(locale, "profileMaker.shapes.heart"),
+      speechBubble: t(locale, "profileMaker.shapes.speechBubble"),
+    },
+    fontPresets: {
+      0: t(locale, "profileMaker.fontPresets.sans"),
+      1: t(locale, "profileMaker.fontPresets.serif"),
+      2: t(locale, "profileMaker.fontPresets.mono"),
+    },
+    alignments: {
+      left: t(locale, "profileMaker.alignments.left"),
+      center: t(locale, "profileMaker.alignments.center"),
+      right: t(locale, "profileMaker.alignments.right"),
+    },
+
+    assetsHeading: t(locale, "profileMaker.assetsHeading"),
+    searchPlaceholder: t(locale, "profileMaker.searchPlaceholder"),
+    allCharacters: t(locale, "profileMaker.allCharacters"),
+    allBands: t(locale, "profileMaker.allBands"),
+    noAssetsFound: t(locale, "profileMaker.noAssetsFound"),
+    loadMoreAssets: t(locale, "profileMaker.loadMoreAssets"),
+
+    layersHeading: t(locale, "profileMaker.layersHeading"),
+    showAllLayers: t(locale, "profileMaker.showAllLayers"),
+    unlockAllLayers: t(locale, "profileMaker.unlockAllLayers"),
+    noLayers: t(locale, "profileMaker.noLayers"),
+    layerVisible: t(locale, "profileMaker.layerVisible"),
+    layerHidden: t(locale, "profileMaker.layerHidden"),
+    layerLocked: t(locale, "profileMaker.layerLocked"),
+    layerUnlocked: t(locale, "profileMaker.layerUnlocked"),
+    duplicateLayer: t(locale, "profileMaker.duplicateLayer"),
+    deleteLayer: t(locale, "profileMaker.deleteLayer"),
+    bringToFront: t(locale, "profileMaker.bringToFront"),
+    moveForward: t(locale, "profileMaker.moveForward"),
+    moveBackward: t(locale, "profileMaker.moveBackward"),
+    sendToBack: t(locale, "profileMaker.sendToBack"),
+    layerKindImage: t(locale, "profileMaker.layerKindImage"),
+    layerKindText: t(locale, "profileMaker.layerKindText"),
+    layerKindShape: t(locale, "profileMaker.layerKindShape"),
+
+    inspectorHeading: t(locale, "profileMaker.inspectorHeading"),
+    canvasSettingsHeading: t(locale, "profileMaker.canvasSettingsHeading"),
+    canvasEmptyHint: t(locale, "profileMaker.canvasEmptyHint"),
+    documentTitle: t(locale, "profileMaker.documentTitle"),
+    backgroundColor: t(locale, "profileMaker.backgroundColor"),
+    layerLockedNotice: t(locale, "profileMaker.layerLockedNotice"),
+    unlockLayer: t(locale, "profileMaker.unlockLayer"),
+    layerName: t(locale, "profileMaker.layerName"),
+    positionX: t(locale, "profileMaker.positionX"),
+    positionY: t(locale, "profileMaker.positionY"),
+    width: t(locale, "profileMaker.width"),
+    height: t(locale, "profileMaker.height"),
+    scaleX: t(locale, "profileMaker.scaleX"),
+    scaleY: t(locale, "profileMaker.scaleY"),
+    rotation: t(locale, "profileMaker.rotation"),
+    opacity: t(locale, "profileMaker.opacity"),
+    preserveAspectRatio: t(locale, "profileMaker.preserveAspectRatio"),
+    flipX: t(locale, "profileMaker.flipX"),
+    flipY: t(locale, "profileMaker.flipY"),
+    textContent: t(locale, "profileMaker.textContent"),
+    fontSize: t(locale, "profileMaker.fontSize"),
+    lineSpacing: t(locale, "profileMaker.lineSpacing"),
+    textAlign: t(locale, "profileMaker.textAlign"),
+    fontPreset: t(locale, "profileMaker.fontPreset"),
+    textColor: t(locale, "profileMaker.textColor"),
+    outlineColor: t(locale, "profileMaker.outlineColor"),
+    outlineThickness: t(locale, "profileMaker.outlineThickness"),
+    shapeType: t(locale, "profileMaker.shapeType"),
+    fillColor: t(locale, "profileMaker.fillColor"),
+
+    canvasAriaLabel: t(locale, "profileMaker.canvasAriaLabel"),
+    cornerMaskIndicator: t(locale, "profileMaker.cornerMaskIndicator"),
+    rotateHandleLabel: t(locale, "profileMaker.rotateHandleLabel"),
+    resizeHandleLabel: t(locale, "profileMaker.resizeHandleLabel"),
+    previewModeBadge: t(locale, "profileMaker.previewModeBadge"),
+
+    exportImportTitle: t(locale, "profileMaker.exportImportTitle"),
+    tabExportPng: t(locale, "profileMaker.tabExportPng"),
+    tabExportJson: t(locale, "profileMaker.tabExportJson"),
+    tabImportJson: t(locale, "profileMaker.tabImportJson"),
+    exportScale: t(locale, "profileMaker.exportScale"),
+    exportScale1x: t(locale, "profileMaker.exportScale1x"),
+    exportScale2x: t(locale, "profileMaker.exportScale2x"),
+    applyCornerRadius: t(locale, "profileMaker.applyCornerRadius"),
+    downloadPng: t(locale, "profileMaker.downloadPng"),
+    copyPng: t(locale, "profileMaker.copyPng"),
+    copyPngSuccess: t(locale, "profileMaker.copyPngSuccess"),
+    copyPngUnsupported: t(locale, "profileMaker.copyPngUnsupported"),
+    exportPngFailed: t(locale, "profileMaker.exportPngFailed"),
+    exporting: t(locale, "profileMaker.exporting"),
+    exportDocumentJson: t(locale, "profileMaker.exportDocumentJson"),
+    exportDocumentJsonHint: t(locale, "profileMaker.exportDocumentJsonHint"),
+    exportGameSaveJson: t(locale, "profileMaker.exportGameSaveJson"),
+    exportGameSaveJsonHint: t(locale, "profileMaker.exportGameSaveJsonHint"),
+    importFromFile: t(locale, "profileMaker.importFromFile"),
+    importJsonLabel: t(locale, "profileMaker.importJsonLabel"),
+    importJsonPlaceholder: t(locale, "profileMaker.importJsonPlaceholder"),
+    importButton: t(locale, "profileMaker.importButton"),
+    importSuccess: t(locale, "profileMaker.importSuccess"),
+    importInvalidError: t(locale, "profileMaker.importInvalidError"),
+    importWarningsHeading: t(locale, "profileMaker.importWarningsHeading"),
+  };
+}
+
+export async function ProfileMakerServerPage({ locale }: { locale: AppLocale }) {
+  const [catalog, servers] = await Promise.all([getBuildProfileCatalog(locale), getBuildServers()]);
+  return (
+    <PageHeader locale={locale} titleKey="nav.items.profileMaker">
+      <ProfileMakerTool locale={locale} servers={servers} catalog={catalog} strings={getProfileMakerStrings(locale)} />
     </PageHeader>
   );
 }

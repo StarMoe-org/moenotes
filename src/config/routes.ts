@@ -989,6 +989,27 @@ export const routeRegistry = [
         keywords: ["puzzle", "slide", "huarongdao", "game", "cover", "jacket"],
       },
       {
+        id: "profile-maker",
+        path: "/tools/profile-maker",
+        labelKey: "nav.items.profileMaker",
+        component: "profile-maker",
+        seo: {
+          titleKey: "seo.profileMaker.title",
+          descriptionKey: "seo.profileMaker.description",
+          keywords: [
+            "Our Notes profile maker",
+            "BanG Dream profile card",
+            "custom profile card editor",
+            "profile card PNG export",
+            "ProfileCardSaveData",
+          ],
+          sitemap: { priority: 0.6, changefreq: "weekly" },
+        },
+        nav: { order: 38, icon: "palette" },
+        searchable: true,
+        keywords: ["profile", "card", "maker", "editor", "namecard", "stamp", "degree", "png"],
+      },
+      {
         id: "design-system",
         path: "/tools/design-system",
         labelKey: "nav.items.designSystem",
