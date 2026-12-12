@@ -8,6 +8,10 @@
 
 考虑到大多数真机不易获取 Root 权限，本教程将指导你通过 Android 虚拟机完成存档读取与上传。
 
+本方案为非侵入式只读方案：不会修改游戏客户端、注入内存或拦截网络通信，StarMoe Box 也仅在本地解密后提取存档中的玩家与卡牌数据（`_player`）上传，不读取游戏日志或账号登录凭证；在独立虚拟机内操作，也无需对主力真机进行 Root 或开启无线调试、ADB、Shizuku。
+
+> **安全与风险提示**：游戏官方安全公告已明确提示请勿使用第三方工具读取游戏本地文件。本教程使用的 AndVM、Magisk、Via 均为第三方工具，请务必仅从下方官方链接获取，切勿向不可信的平台或个人提供原始存档、日志或账号凭证；若后续游戏版本进一步收紧限制，本方案也可能随时失效。请自行评估并承担使用风险。
+
 ## 准备工作
 
 开始操作前，请确保手机已准备好以下内容：
@@ -15,20 +19,21 @@
 - **可获取 Root 权限的 Android 虚拟机**：本教程以 **AndVM** 为例（虚拟机系统版本需高于 Android 8.0）。
 - **StarMoe Box** 与 **Our Notes 游戏客户端**：已安装在本机，便于直接导入虚拟机。
 - **Magisk（APK/ZIP）**：下载至本机备用，用于为虚拟机刷入 Root 权限。
-- **浏览器应用**：本教程使用的虚拟机未内置浏览器，建议提前准备好轻量化浏览器（推荐 **Via**，安装在本机或保留 APK 均可）。
+- **浏览器应用**：本教程使用的虚拟机未内置浏览器，建议提前准备好轻量化浏览器（推荐 **Via**，可用 Google Play 或直链 APK 下载，也可用其他常见浏览器替代）。
 
 安装包：
 
 - [AndVM 虚拟机](https://andvm.cn/app)
-- [StarMoe Box v0.1.5](https://github.com/StarMoe-org/StarMoe-box/releases/download/v0.1.5/app-release.apk)
+- [StarMoe Box 最新版（v0.1.5+）](https://github.com/StarMoe-org/StarMoe-box/releases/latest/download/app-release.apk)
 - [Magisk APK v31.1](https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk)
-- [Via 浏览器](https://res.viayoo.com/v1/via-release-cn.apk)
+- [Via 浏览器（Google Play，海外推荐）](https://play.google.com/store/apps/details?id=mark.via.gp)
+- [Via 浏览器（APK 直链，国内推荐）](https://res.viayoo.com/v1/via-release-cn.apk)
 
 ## 操作步骤
 
 ### 1. 解除子进程限制
 
-下载并安装 AndVM 后，点击右上角 **设置 → 运行权限 → 解除子进程限制**，按照内置教程解除子进程限制。
+下载并安装 AndVM 后，点击右上角 **设置 → 运行权限 → 解除子进程限制**，按照内置教程解除子进程限制（该限制主要针对 Android 12 及以上宿主机；若系统未提供对应选项或提示无需设置可跳过）。
 
 ![解除限制](../../public/guide/starmoe-box/kfz.jpg)
 
@@ -38,7 +43,7 @@
 
 1. 返回 AndVM 主页，点击右下角 **+** 号 → **ROM 市场**。
    ![选择 ROM](../../public/guide/starmoe-box/addrom.jpeg)
-2. 国际服：可使用邮箱登录，推荐 **AndVM Lite Android 17**（643MB）或 **AndVM Lite Android 12**（454MB）；如改用 Google 登录，需选择带 GMS 的 ROM。
+2. 国际服：可使用邮箱登录，推荐 **AndVM Lite Android 17**（643MB）；如改用 Google 登录，需选择带 GMS 的 ROM。
    日服：必须通过 Google Play 登录，请选择带有 GMS 的 ROM，例如 PixelOS，或 Android 18 Beta 1 GSI + GMS。
 3. 下载完成后点击 **导入 ROM**，按页面提示完成导入。
    ![导入 ROM](../../public/guide/starmoe-box/import-rom.png)
@@ -64,13 +69,14 @@
 
 ### 5. 登录游戏并上传存档
 
-1. 返回虚拟机桌面，打开 **Our Notes** 并正常登录账号，等待加载至下图所示界面即可，**无需下载后续游戏数据**。
+1. 返回虚拟机桌面，打开 **Our Notes** 并正常登录账号，等待加载至下图所示界面即可，**无需下载后续游戏数据**（此时账号存档已写入虚拟机本地，StarMoe Box 可直接读取，无需下载完整资源包）。
    ![游戏页面](../../public/guide/starmoe-box/game.jpg)
    > 若过程中出现闪退，重新打开游戏即可。
-2. 返回桌面，打开 **StarMoe Box** 并登录你的账号。
+2. 返回桌面，先打开一次刚导入的 **Via 浏览器**完成首次启动初始化（确认可以正常打开网页），再打开 **StarMoe Box** 并登录你的账号。
+   > 若未先初始化浏览器直接登录，可能出现人机验证失败或跳转无响应。
 3. 点击 **扫描本机**，待存档正常读取后，点击 **上传** 即可完成。
 
-当以后想要增量上传时，重复此步骤即可。
+上传完成后即可关闭虚拟机，不会影响你继续在真机上正常游玩；当以后想要增量上传时，重复此步骤即可。
 
 ## 常见问题排查
 
@@ -81,6 +87,11 @@
 ### StarMoe Box 登录时提示 `UNABLE_TO_LAUNCH_BROWSER`
 
 虚拟机内缺少可用的浏览器。请参考步骤 3 导入浏览器应用（如 Via）后重试。
+
+### StarMoe Box 登录加载极慢、提示 `session not found` 或人机验证（Captcha）失败
+
+1. 首先确认已在虚拟机内单独打开过一次 **Via** 等浏览器完成初始化并能正常访问网页。
+2. 该问题常与网络波动、代理拦截或授权跳转超时有关，可尝试在宿主机切换 Wi-Fi / 移动网络（或更换节点）后，回到 StarMoe Box 重新发起登录。
 
 ### 游戏或虚拟机闪退
 

@@ -11,9 +11,14 @@ test("the Android VM tutorial renders localized steps, screenshots and downloads
   expect(html).toContain("虚拟机教程");
   expect(html).toContain("使用安卓虚拟机获取游戏存档");
   expect(html).toContain("解除子进程限制");
+  expect(html).toContain("安全与风险提示");
   expect(html).toContain("/guide/starmoe-box/kfz.jpg");
   expect(html).toContain(BOX_TUTORIAL_DOWNLOADS.andvm);
-  expect(html).toContain("StarMoe Box v0.1.5");
+  expect(html).toContain(BOX_TUTORIAL_DOWNLOADS.starMoeBox);
+  expect(html).toContain(BOX_TUTORIAL_DOWNLOADS.viaPlay);
+  expect(html).toContain(BOX_TUTORIAL_DOWNLOADS.via);
+  expect(html).toContain("StarMoe Box 最新版（v0.1.5+）");
+  expect(html).toContain("session not found");
   expect(html).toContain("当以后想要增量上传时，重复此步骤即可");
   expect(html).toContain("国际服：可使用邮箱登录");
   expect(html).toContain("日服：必须通过 Google Play 登录");
