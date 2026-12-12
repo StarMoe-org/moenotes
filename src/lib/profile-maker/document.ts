@@ -5,6 +5,7 @@ import {
   PROFILE_DEFAULT_BACKGROUND_COLOR,
   PROFILE_DEFAULT_TEXT_FONT_SIZE,
   PROFILE_DEFAULT_TEXT_LINE_SPACING,
+  PROFILE_MAX_ITEMS,
   PROFILE_MIN_VISIBLE_RATIO,
   PROFILE_PREVIEW_CORNER_RADIUS,
   getDefaultAspectRatioForAssetKind,
@@ -565,6 +566,11 @@ export function normalizeProfileDocument(raw: unknown): ProfileDocument {
   }
   if (!Array.isArray(raw.layers)) {
     throw new Error("Invalid profile document: layers must be an array");
+  }
+  if (raw.layers.length > PROFILE_MAX_ITEMS) {
+    throw new Error(
+      `Invalid profile document: layer count exceeds maximum (${PROFILE_MAX_ITEMS})`,
+    );
   }
 
   const canvas = normalizeCanvasConfig(raw.canvas);

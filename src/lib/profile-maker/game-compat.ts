@@ -3,6 +3,7 @@ import {
   PROFILE_DEFAULT_TEXT_FONT_SIZE,
   PROFILE_DEFAULT_TEXT_LINE_SPACING,
   PROFILE_KIND_TO_SHAPE_CODE,
+  PROFILE_MAX_ITEMS,
   PROFILE_SHAPE_CODE_TO_KIND,
   getDefaultAspectRatioForMasterType,
 } from "./constants";
@@ -389,6 +390,10 @@ export function importUnitySaveData(
   const layers: ProfileLayer[] = [];
 
   for (const { item, originalIndex } of indexedItems) {
+    if (layers.length >= PROFILE_MAX_ITEMS) {
+      warnings.push(`Layer count truncated to maximum (${PROFILE_MAX_ITEMS})`);
+      break;
+    }
     if (!isRecord(item) || typeof item.itemType !== "string") {
       warnings.push(`Skipped malformed item at index ${originalIndex}`);
       continue;

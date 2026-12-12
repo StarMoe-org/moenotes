@@ -137,7 +137,7 @@ function NumberInput({
   disabled = false,
   onCommit,
 }: NumberInputProps) {
-  const formatted = Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+  const formatted = Number.isInteger(value) ? String(value) : String(Math.round(value * 10000) / 10000);
   const [draft, setDraft] = useState(formatted);
 
   useEffect(() => {
@@ -145,6 +145,7 @@ function NumberInput({
   }, [formatted]);
 
   const commitDraft = () => {
+    if (draft === formatted) return;
     const parsed = Number(draft);
     if (!Number.isFinite(parsed)) {
       setDraft(formatted);
@@ -153,7 +154,7 @@ function NumberInput({
     let next = parsed;
     if (min !== undefined) next = Math.max(min, next);
     if (max !== undefined) next = Math.min(max, next);
-    setDraft(String(Math.round(next * 1000) / 1000));
+    setDraft(String(Math.round(next * 10000) / 10000));
     if (next !== value) {
       onCommit(next);
     }

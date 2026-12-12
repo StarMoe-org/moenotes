@@ -168,6 +168,9 @@ export default memo(function LayerListPanel({
 
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  if (rowRefs.current.length > count) {
+    rowRefs.current.length = count;
+  }
   const dragRef = useRef<DragReorderState | null>(null);
   const [dragVisual, setDragVisual] = useState<{
     layerId: string;

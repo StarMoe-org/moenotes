@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import { DEFAULT_LOCALE, type AppLocale } from "@/config/locales";
+import { assetConfig } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { serverAssetUrl } from "@/lib/assets/release";
 import { getImageAssetUrl } from "@/lib/assets/url";
@@ -39,7 +40,12 @@ const PROFILE_ASSET_CATEGORY_IDS: readonly ProfileAssetCategoryId[] = [
 
 const STATIC_ASSETS_PATH_RE = /^\/assets\//;
 const HTTP_URL_RE = /^https?:\/\//i;
-const LOCAL_BLOB_OR_DATA_RE = /^(?:data|blob):/i;
+const SAFE_LOCAL_IMAGE_URL_RE = /^(?:blob:|data:image\/(?:png|jpeg|jpg|webp|gif|bmp|avif);)/i;
+
+function isAllowedAssetHttpUrl(url: string): boolean {
+  const apiRoot = `${assetConfig.api}/`;
+  return HTTP_URL_RE.test(url) && url.startsWith(apiRoot);
+}
 
 function preferredCategoriesForKind(kind: ProfileAssetKind): readonly ProfileAssetCategoryId[] {
   switch (kind) {
@@ -187,8 +193,8 @@ export function resolveLayerImageUrl(
   if (source.assetKind === "custom-local") {
     if (!rawPath) return null;
     if (
-      LOCAL_BLOB_OR_DATA_RE.test(rawPath) ||
-      HTTP_URL_RE.test(rawPath) ||
+      SAFE_LOCAL_IMAGE_URL_RE.test(rawPath) ||
+      isAllowedAssetHttpUrl(rawPath) ||
       STATIC_ASSETS_PATH_RE.test(rawPath)
     ) {
       return rawPath;
@@ -196,7 +202,7 @@ export function resolveLayerImageUrl(
     return null;
   }
 
-  if (LOCAL_BLOB_OR_DATA_RE.test(rawPath) || STATIC_ASSETS_PATH_RE.test(rawPath)) {
+  if (SAFE_LOCAL_IMAGE_URL_RE.test(rawPath) || STATIC_ASSETS_PATH_RE.test(rawPath)) {
     return rawPath;
   }
 
@@ -208,8 +214,11 @@ export function resolveLayerImageUrl(
   }
 
   if (rawPath) {
-    if (HTTP_URL_RE.test(rawPath)) {
+    if (isAllowedAssetHttpUrl(rawPath)) {
       return serverAssetUrl(rawPath, server);
+    }
+    if (HTTP_URL_RE.test(rawPath)) {
+      return null;
     }
     const resolved = getImageAssetUrl(rawPath, DEFAULT_LOCALE);
     return resolved ? serverAssetUrl(resolved, server) : null;
