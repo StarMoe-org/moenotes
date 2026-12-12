@@ -20,17 +20,13 @@ export interface SortControlProps {
   onChange: (value: string) => void;
 }
 
-/**
- * Sort order as M3 filter chips: one chip per field; choosing the selected chip again flips its direction, shown by
- * the trailing arrow.
- */
 export default function SortControl({ label, value, defaultOption, options, ascendingLabel, descendingLabel, onChange }: SortControlProps) {
   const id = useId();
   return (
     <div className="mn-sort-control">
-      <div id={id} className="mb-2 text-title-small text-on-surface-variant">{label}</div>
+      <div id={id} className="mb-2 text-label text-muted">{label}</div>
       <div role="group" aria-labelledby={id} className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={value === defaultOption.value} onClick={() => onChange(defaultOption.value)} className="md3-filter-chip md3-state">
+        <button type="button" aria-pressed={value === defaultOption.value} onClick={() => onChange(defaultOption.value)} className="filter-option">
           {value === defaultOption.value && <Icon name="check" className="h-[18px] w-[18px] shrink-0" />}
           {defaultOption.label}
         </button>
@@ -47,7 +43,7 @@ export default function SortControl({ label, value, defaultOption, options, asce
               aria-pressed={active}
               aria-label={active ? `${option.label}: ${directionLabel}` : option.label}
               onClick={() => onChange(value === option.value ? option.reverseValue : option.value)}
-              className="md3-filter-chip md3-state"
+              className="filter-option"
             >
               <span>{option.label}</span>
               {active && <Icon name="arrowUp" className={`h-[18px] w-[18px] shrink-0 transition-transform ${direction === "desc" ? "rotate-180" : ""}`} />}

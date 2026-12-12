@@ -179,7 +179,7 @@ export default function DeckShareImageButton({
       <button
         type="button"
         onClick={() => void generate()}
-        className="md3-button md3-button--tonal md3-button--small"
+        className="button button-secondary button-small"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="3" />
@@ -198,7 +198,7 @@ export default function DeckShareImageButton({
       >
         <div className="space-y-4">
           <div
-            className="mx-auto w-full overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-highest"
+            className="mx-auto w-full overflow-hidden bg-subtle"
             style={{ aspectRatio: `${DECK_SHARE_WIDTH} / ${shareHeight}` }}
           >
             {status === "ready" && preview ? (
@@ -206,7 +206,7 @@ export default function DeckShareImageButton({
             ) : status !== "failed" ? (
               <SiriusLoader locale={locale} label={t(locale, "deckShare.rendering")} className="h-full" />
             ) : (
-              <p className="grid h-full place-items-center p-6 text-center text-body-medium text-on-surface-variant">
+              <p className="grid h-full place-items-center p-6 text-center text-sm text-muted">
                 {t(locale, "deckShare.failed")}
               </p>
             )}
@@ -214,16 +214,16 @@ export default function DeckShareImageButton({
 
           {status === "ready" && preview && (
             <div className="flex flex-wrap justify-center gap-2">
-              <a href={preview} download={fileName} className="md3-button md3-button--filled">
+              <a href={preview} download={fileName} className="button button-primary">
                 {t(locale, "deckShare.download")}
               </a>
               {typeof ClipboardItem !== "undefined" && (
-                <button type="button" onClick={() => void copy()} className="md3-button md3-button--tonal">
+                <button type="button" onClick={() => void copy()} className="button button-secondary">
                   {t(locale, copied ? "deckShare.copied" : "deckShare.copy")}
                 </button>
               )}
               {canShare && (
-                <button type="button" onClick={() => void share()} className="md3-button md3-button--outlined">
+                <button type="button" onClick={() => void share()} className="button button-outline">
                   {t(locale, "deckShare.share")}
                 </button>
               )}

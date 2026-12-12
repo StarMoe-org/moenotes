@@ -34,6 +34,21 @@ export const routeRegistry = [
     keywords: ["home", "index", "moenotes"],
   },
   {
+    id: "blog",
+    path: "/blog",
+    labelKey: "nav.blog",
+    component: "blog",
+    seo: {
+      titleKey: "seo.blog.title",
+      descriptionKey: "seo.blog.description",
+      keywords: ["Moenotes blog", "Moenotes updates", "BanG Dream! Our Notes tools", "StarMoe"],
+      sitemap: { priority: 0.6, changefreq: "weekly" },
+    },
+    nav: false,
+    searchable: true,
+    keywords: ["blog", "posts", "updates", "changelog"],
+  },
+  {
     // Global content search: a shell the browser fills from /search-index.json, so the page itself has no content to index.
     id: "search",
     path: "/search",

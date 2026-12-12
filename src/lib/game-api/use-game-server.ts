@@ -4,23 +4,18 @@ import type { AppLocale } from "@/config/locales";
 import { resolveGameServer } from "@/lib/game-api/server";
 import { useSettings } from "@/lib/settings/use-settings";
 
-/**
- * The server a page shows: `requested` (e.g. from its address) on the first render in the browser, otherwise the
- * default server setting, which it follows when that setting changes. Picking another server on the page changes
- * only this page. Null until the browser has read the settings, so static builds bake in no server.
- */
-export function useGameServer(locale: AppLocale, requested?: () => GameServer | null): [GameServer | null, (server: GameServer) => void] {
+export function useGameServer(locale: AppLocale, requested?: () => GameServer | null): GameServer | null {
   const { settings } = useSettings();
-  const fallback = resolveGameServer(settings.gameServer, locale);
   const [server, setServer] = useState<GameServer | null>(null);
-  const first = useRef(true);
+  const previous = useRef<string | null>(null);
 
   useEffect(() => {
-    const initial = first.current ? requested?.() ?? null : null;
-    first.current = false;
-    setServer(initial ?? fallback);
-    // `requested` is read once, on mount.
-  }, [fallback]);
+    const key = `${locale}:${settings.gameServer}`;
+    if (previous.current === key) return;
+    const linked = previous.current === null ? requested?.() : null;
+    previous.current = key;
+    setServer(linked ?? resolveGameServer(settings.gameServer, locale));
+  }, [locale, settings.gameServer, requested]);
 
-  return [server, setServer];
+  return server;
 }

@@ -53,7 +53,7 @@ const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export default function CharactersExplorer({ locale, servers, initialCharacters }: Props) {
   const memory = useListPageMemory("characters");
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const assetUrl = useServerAssetUrl(server);
   const data = useMemo(() => ({
     characters: listForServer(initialCharacters.characters, server),
@@ -67,7 +67,6 @@ export default function CharactersExplorer({ locale, servers, initialCharacters 
   }, [memory.state?.filtersHash]);
 
   const filtered = useMemo(() => data.characters.filter((char) => matchesCharacterFilters(char, filters)), [data.characters, filters]);
-  // The default order groups the characters by band; any other sort lists them in one grid.
   const sorted = useMemo(() => sortEntries(filtered, sort.value, locale, { numeric: SORT_READERS }), [filtered, sort.value, locale]);
   const grouped = sort.value === "default";
   const positions = useMemo(() => positionOptions(data.characters), [data.characters]);
@@ -120,27 +119,27 @@ export default function CharactersExplorer({ locale, servers, initialCharacters 
       resetLabel={t(locale, "filter.reset")}
       expandLabel={t(locale, "filter.expand")}
     >
-      <BandFilter
+      <BandFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "characters.band")}
         bands={data.bands.map((band): [number, string] => [band.id, band.name])}
         selectedBands={filters.bands}
         onChange={(bands) => setFilters((current) => ({ ...current, bands }))}
       />
       <FilterSection title={t(locale, "characters.list.position")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={filters.positions.length === 0} onClick={() => setFilters((current) => ({ ...current, positions: [] }))}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={filters.positions.length === 0} onClick={() => setFilters((current) => ({ ...current, positions: [] }))}>{t(locale, "search.kinds.all")}</FilterButton>
           {positions.map((part) => <FilterButton key={part} active={filters.positions.includes(part)} onClick={() => toggle("positions", part)}>{part}</FilterButton>)}
         </div>
       </FilterSection>
       <FilterSection title={t(locale, "characters.list.school")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={filters.schools.length === 0} onClick={() => setFilters((current) => ({ ...current, schools: [] }))}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={filters.schools.length === 0} onClick={() => setFilters((current) => ({ ...current, schools: [] }))}>{t(locale, "search.kinds.all")}</FilterButton>
           {schools.map((school) => <FilterButton key={school.name} active={school.keys.some((key) => filters.schools.includes(key))} onClick={() => setFilters((current) => ({ ...current, schools: toggleSchool(current.schools, school.keys) }))}>{school.name}</FilterButton>)}
         </div>
       </FilterSection>
       <FilterSection title={t(locale, "characters.list.birthMonth")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={filters.months.length === 0} onClick={() => setFilters((current) => ({ ...current, months: [] }))}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={filters.months.length === 0} onClick={() => setFilters((current) => ({ ...current, months: [] }))}>{t(locale, "search.kinds.all")}</FilterButton>
           {MONTHS.map((month) => (
             <FilterButton key={month} active={filters.months.includes(month)} onClick={() => setFilters((current) => ({ ...current, months: toggleArrayItem(current.months, month) }))}>
               {monthName(month)}
@@ -152,46 +151,37 @@ export default function CharactersExplorer({ locale, servers, initialCharacters 
   ), [sort.value, filters, filtered.length, data.characters.length, data.bands, positions, schools, hasActiveFilters, locale]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       {filtered.length === 0 ? (
-        <div className="md3-surface p-8 text-center sm:p-12">
-          <p className="text-body-medium text-on-surface-variant">{t(locale, "characters.list.empty")}</p>
-          <button type="button" onClick={resetFilters} className="md3-button md3-button--tonal mt-6">
+        <div className="py-6 text-center">
+          <p className="text-sm text-muted">{t(locale, "characters.list.empty")}</p>
+          <button type="button" onClick={resetFilters} className="button button-flat mt-2">
             {t(locale, "characters.reset")}
           </button>
         </div>
       ) : !grouped ? (
-        <section className="md3-surface p-6 sm:p-8">
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-5">
-            {sorted.map((char) => <CharacterCard key={char.id} char={char} locale={locale} onClick={saveCurrentState} />)}
-          </div>
-        </section>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+          {sorted.map((char) => <CharacterCard key={char.id} char={char} locale={locale} onClick={saveCurrentState} />)}
+        </div>
       ) : (
-        <div className="space-y-12">
+        <div className="space-y-4">
           {data.bands.map((band) => {
             const bandChars = filtered.filter((char) => char.bandId === band.id);
             if (bandChars.length === 0) return null;
 
             return (
-              <section key={band.id} className="md3-surface p-6 sm:p-8" aria-labelledby={`band-title-${band.id}`}>
-                {/* Band Header (PJSK Style info box) */}
-                <div className="flex items-start gap-4 border-b-[1.5px] border-dashed border-outline-variant/30 pb-5 mb-6">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-low">
-                    <img className="h-9 w-auto object-contain" src={assetUrl(getBandSmallIconUrl(band.id))} alt="" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h2 id={`band-title-${band.id}`} className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface flex items-center gap-2">
+              <section key={band.id} aria-labelledby={`band-title-${band.id}`}>
+                <div className="mb-2 flex items-start gap-2">
+                  <img className="h-8 w-auto shrink-0 object-contain" src={assetUrl(getBandSmallIconUrl(band.id))} alt="" />
+                  <div className="min-w-0">
+                    <h2 id={`band-title-${band.id}`} className="flex items-center gap-2 text-subtitle">
                       {band.name}
-                      <span className="h-2.5 w-2.5 rounded-full border border-outline-variant/50" style={{ backgroundColor: band.color }} />
+                      <span className="size-2" style={{ backgroundColor: band.color }} aria-hidden="true" />
                     </h2>
-                    <p className="mt-1.5 text-label-medium text-on-surface-variant max-w-5xl">
-                      {band.description}
-                    </p>
+                    {band.description && <p className="text-caption text-muted">{band.description}</p>}
                   </div>
                 </div>
-
-                {/* Character Cards Horizontal/Grid Row */}
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
                   {bandChars.map((char) => (
                     <CharacterCard key={char.id} char={char} locale={locale} onClick={saveCurrentState} />
                   ))}
@@ -211,30 +201,22 @@ function CharacterCard({ char, locale, onClick }: { char: CharacterViewModel; lo
     <a
       href={localizePath(entityLinkPath({ routeId: "characters", detailId: char.id }), locale)}
       onClick={onClick}
-      className="md3-list-card group relative block aspect-[1/2.8] w-full overflow-hidden"
-      style={{ backgroundColor: char.mainColor }}
+      className="list-card block min-w-0 overflow-hidden"
       aria-label={char.name}
     >
-      {/* Position/Role Badge */}
-      <span className="absolute top-3 left-3 z-10 px-2 py-0.5 text-label-medium rounded-shape-sm border border-outline-variant bg-surface-container-low text-on-surface">
-        {char.bandPart}
-      </span>
-
-      {/* Character Thumbnail Artwork */}
-      <div className="absolute inset-0 flex items-center justify-center overflow-hidden pointer-events-none">
-        <img
-          className="h-full w-full object-cover object-top select-none transition-transform duration-300 group-hover:scale-105"
-          src={assetUrl(getCharacterThumbnailUrl(char.id))}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-        />
-      </div>
-
-      {/* Slanted Name tag sticker at the bottom */}
-      <div className="mn-list-caption absolute bottom-4 left-3 right-3 z-10 bg-surface-container-low border border-outline-variant rounded-shape-lg py-2.5 px-2 text-center transition-transform duration-300 group-hover:scale-102">
-        <span className="block text-label-medium text-on-surface truncate">{char.name}</span>
-        <span className="block text-label-medium text-on-surface-variant truncate mt-0.5">{char.enName}</span>
+      <img
+        className="aspect-[1/2.8] w-full select-none object-cover object-top"
+        style={{ backgroundColor: char.mainColor }}
+        src={assetUrl(getCharacterThumbnailUrl(char.id))}
+        alt=""
+        loading="lazy"
+      />
+      <div className="px-2 py-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+          <span className="truncate text-label" title={char.name}>{char.name}</span>
+          <span className="text-caption text-muted">{char.bandPart}</span>
+        </div>
+        {char.enName && char.enName !== char.name && <span className="block truncate text-caption text-muted" title={char.enName}>{char.enName}</span>}
       </div>
     </a>
   );

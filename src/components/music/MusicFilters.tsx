@@ -2,7 +2,6 @@
 
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
-import { Md3Provider } from "@/components/md3/Md3Provider";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
@@ -31,7 +30,6 @@ import {
 import { EMPTY_METRICS_INDEX, lookupMetrics, type ChartMetrics, type ChartMetricsIndex } from "@/lib/music/metrics";
 import { compareByStartDesc } from "@/lib/schedule";
 
-/** Numeric sorts of the music list: the focus chart's level / notes / BPM / NPS, the song's length and category. */
 const PANEL_SORT_FIELDS: readonly NumericSortField[] = [
   { key: "level", labelKey: "music.sorting.level" },
   { key: "notes", labelKey: "music.sorting.notes" },
@@ -40,38 +38,30 @@ const PANEL_SORT_FIELDS: readonly NumericSortField[] = [
   { key: "nps", labelKey: "music.sorting.nps" },
   { key: "category", labelKey: "music.sorting.category", initialDirection: "asc" },
 ];
-/** Per-difficulty level sorts, offered by the table's level columns only. */
 const TABLE_SORT_FIELDS: readonly NumericSortField[] = MUSIC_DIFFICULTIES.map((difficulty) => ({ key: `level-${difficulty}`, labelKey: `music.difficultyLevels.${difficulty}` }));
-/** Sorts that need music-data.json, left out where no figures are loaded (the song picker). */
 const METRIC_SORT_KEYS = new Set(["bpm", "duration", "nps"]);
 const SORT_FIELDS = [...PANEL_SORT_FIELDS, ...TABLE_SORT_FIELDS];
 const BASIC_SORT_FIELDS = SORT_FIELDS.filter((field) => !METRIC_SORT_KEYS.has(field.key));
 const PANEL_SORT_KEYS = new Set(PANEL_SORT_FIELDS.map((field) => field.key));
 
 export interface MusicFiltersOptions {
-  /** Chart figures (music-data.json) for the BPM / length / NPS sorts. */
   metrics?: ChartMetricsIndex;
-  /** MasterLiveMusicCategory names for the category filter; without them the filter is hidden. */
   categories?: ReadonlyMap<number, string>;
 }
 
-/** The chart the list's per-chart figures describe: the one difficulty filtered on, else Expert. */
 export function focusDifficulty(filters: MusicFilterState): MusicDifficulty {
   return filters.difficulties.length === 1 ? filters.difficulties[0]! : "expert";
 }
 
-/** A song's chart of a difficulty (null when the song lacks it). */
 export function focusChart(song: MusicViewModel, difficulty: MusicDifficulty) {
   return song.difficulties.find((entry) => entry.difficulty === difficulty) ?? null;
 }
 
-/** The figures of a song's chart. */
 export function chartMetricsOf(metrics: ChartMetricsIndex, song: MusicViewModel, difficulty: MusicDifficulty): ChartMetrics | null {
   const chart = focusChart(song, difficulty);
   return chart ? lookupMetrics(metrics, song.id, difficulty, chart.scoreId) : null;
 }
 
-/** Search, attribute, band, category, credit, difficulty, level and sort state over a song list; render the panel with <MusicFilters>. */
 export function useMusicFilters(songs: readonly MusicViewModel[], locale: AppLocale, sortPage: string, options: MusicFiltersOptions = {}) {
   const metrics = options.metrics ?? EMPTY_METRICS_INDEX;
   const withMetrics = options.metrics !== undefined;
@@ -124,14 +114,10 @@ interface MusicFiltersProps {
   locale: AppLocale;
   controller: MusicFiltersController;
   variant?: "card" | "plain";
-  /** Extra filter state outside the base music filters, counted in `hasActiveFilters`. */
   extraActive?: boolean;
-  /** Replaces the controller's reset, e.g. to also forget remembered state. */
   onReset?: () => void;
-  /** Further sections rendered inside the universal filter panel. */
   children?: ReactNode;
 }
-
 
 export default function MusicFilters({ locale, controller, variant = "plain", extraActive = false, onReset, children }: MusicFiltersProps) {
   const { songs, filters, setFilters, sort, bands, hasOtherBand, levelBounds, categories, credits, filtered, hasActiveFilters, reset } = controller;
@@ -157,7 +143,7 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
       expandLabel={t(locale, "filter.expand")}
     >
       {children}
-      <AttributeFilter
+      <AttributeFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.attribute")}
         attributes={MUSIC_TYPES}
         selectedAttributes={filters.types}
@@ -165,7 +151,7 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
         getAttributeLabel={(value) => t(locale, `cards.attributes.${value}`)}
       />
 
-      <BandFilter
+      <BandFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.band")}
         bands={bands}
         selectedBands={filters.bands}
@@ -175,9 +161,9 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
 
       {categories.length > 1 && (
         <FilterSection title={t(locale, "music.filters.category")}>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1">
             <FilterButton active={filters.categories.length === 0} onClick={() => setFilters((current) => ({ ...current, categories: [] }))}>
-              ALL
+              {t(locale, "search.kinds.all")}
             </FilterButton>
             {categories.map((category) => (
               <FilterButton
@@ -194,9 +180,9 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
       )}
 
       <FilterSection title={t(locale, "music.filters.difficulty")}>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1">
           <FilterButton active={filters.difficulties.length === 0} onClick={() => setFilters((current) => ({ ...current, difficulties: [] }))}>
-            ALL
+            {t(locale, "search.kinds.all")}
           </FilterButton>
           {MUSIC_DIFFICULTIES.map((difficulty) => {
             const active = filters.difficulties.includes(difficulty);
@@ -232,6 +218,7 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
 
       {MUSIC_CREDIT_FIELDS.map((field) => credits[field].length > 0 && (
         <CreditFilter
+          all={t(locale, "search.kinds.all")}
           key={field}
           title={t(locale, `music.${field}`)}
           options={credits[field]}
@@ -244,39 +231,45 @@ export default function MusicFilters({ locale, controller, variant = "plain", ex
 }
 
 function CountBadge({ count }: { count: number }) {
-  return <span className="ml-1.5 font-mono text-label-small opacity-70">{count}</span>;
+  return <span className="ml-1 text-caption tabular-nums">{count}</span>;
 }
 
-/** Compact popup multi-selects retain the existing multi-selection semantics. */
-function PeopleDropdown({ title, options, selected, onChange }: {
+function CreditFilter({ title, all, options, selected, onChange }: {
   title: string;
-  options: ReadonlyArray<{ value: string; label: string; count?: number }>;
-  selected: readonly string[];
-  onChange: (values: string[]) => void;
-}) {
-  return (
-    <FilterSection title={title}>
-      <Md3Provider>
-        <TextField select fullWidth size="small" value={[...selected]}
-          onChange={(event) => { const value = event.target.value as unknown; const values: string[] = Array.isArray(value) ? value : String(value).split(","); onChange(values.includes("__all__") ? [] : values); }}
-          slotProps={{ select: { multiple: true, displayEmpty: true,
-            renderValue: (value) => (value as string[]).map((id) => options.find((option) => option.value === id)?.label ?? id).join(", ") || "ALL" },
-            htmlInput: { "aria-label": title } }}>
-          <MenuItem value="__all__" selected={selected.length === 0}>ALL</MenuItem>
-          {options.map((option) => <MenuItem key={option.value} value={option.value}>
-            {option.label}{option.count !== undefined && <CountBadge count={option.count} />}
-          </MenuItem>)}
-        </TextField>
-      </Md3Provider>
-    </FilterSection>
-  );
-}
-
-function CreditFilter({ title, options, selected, onChange }: {
-  title: string;
+  all: string;
   options: ReadonlyArray<{ name: string; count: number }>;
   selected: readonly string[];
   onChange: (names: string[]) => void;
 }) {
-  return <PeopleDropdown title={title} options={options.map(({ name, count }) => ({ value: name, label: name, count }))} selected={selected} onChange={onChange} />;
+  return (
+    <FilterSection title={title}>
+      <TextField
+        select
+        fullWidth
+        size="small"
+        value={[...selected]}
+        onChange={(event) => {
+          const value = event.target.value as unknown;
+          const values: string[] = Array.isArray(value) ? value : String(value).split(",");
+          onChange(values.includes("__all__") ? [] : values);
+        }}
+        slotProps={{
+          select: {
+            multiple: true,
+            displayEmpty: true,
+            SelectDisplayProps: { "aria-label": title },
+            renderValue: (value) => (value as string[]).join(", ") || all,
+          },
+          htmlInput: { "aria-label": title },
+        }}
+      >
+        <MenuItem value="__all__" selected={selected.length === 0}>{all}</MenuItem>
+        {options.map(({ name, count }) => (
+          <MenuItem key={name} value={name}>
+            {name}<CountBadge count={count} />
+          </MenuItem>
+        ))}
+      </TextField>
+    </FilterSection>
+  );
 }

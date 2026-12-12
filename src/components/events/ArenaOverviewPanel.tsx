@@ -84,8 +84,8 @@ export default function ArenaOverviewPanel({
 
   if (!season || seasons.length === 0) {
     return (
-      <div className="md3-surface p-8 text-center sm:p-12">
-        <p className="text-body-large text-on-surface-variant">{t(locale, "arenaOverview.empty")}</p>
+      <div className="paper p-4 text-center">
+        <p className="text-sm text-muted">{t(locale, "arenaOverview.empty")}</p>
       </div>
     );
   }
@@ -99,10 +99,9 @@ export default function ArenaOverviewPanel({
     visibleLeagues.find((entry) => entry.id === selectedLeagueId) ?? visibleLeagues[0] ?? season.leagues[0] ?? null;
 
   return (
-    <div className="space-y-5">
-      {/* Season Header & Live Schedule Strip */}
-      <section className="md3-surface flex flex-col gap-3 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4">
+      <section className="paper flex flex-col gap-2 p-2 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {seasons.length > 1 ? (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(locale, "arenaOverview.seasonLabel")}>
@@ -117,21 +116,21 @@ export default function ArenaOverviewPanel({
                 ))}
               </div>
             ) : (
-              <h2 className="text-title-large font-semibold text-on-surface">{season.title}</h2>
+              <h2 className="text-subtitle text-ink">{season.title}</h2>
             )}
             <ScheduleBadge locale={locale} startAt={season.startAt} endAt={season.endAt} now={now} />
             <ScheduleCountdown locale={locale} startAt={season.startAt} endAt={season.endAt} now={now} />
           </div>
 
           {now !== null && nextTransition !== null && nextTransition > now && (
-            <div className="inline-flex items-center gap-2 rounded-shape-full bg-secondary-container px-3.5 py-1 text-label-medium text-on-secondary-container tabular-nums">
+            <div className="inline-flex items-center gap-2 text-caption text-primary tabular-nums">
               <span>{t(locale, "arenaOverview.nextTransition")}</span>
               <strong>{formatDurationLeft(nextTransition - now)}</strong>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-body-small text-on-surface-variant tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted tabular-nums">
           <span>{formatScheduleRange(season.startAt, season.endAt, locale, timeZone)}</span>
           {season.rankingEndAt && season.rankingEndAt !== season.endAt && (
             <span>
@@ -143,8 +142,7 @@ export default function ArenaOverviewPanel({
         </div>
       </section>
 
-      {/* 5-Band League Rotation Grid */}
-      <section className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+      <section className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-2">
         {visibleLeagues.map((league) => (
           <LeagueCard
             key={`${season.id}:${league.id}`}
@@ -158,13 +156,12 @@ export default function ArenaOverviewPanel({
         ))}
       </section>
 
-      {/* Consolidated Rank LP & Rewards Section */}
-      <section className="md3-surface space-y-4 p-4 sm:p-5">
-        <div className="space-y-3">
-          <h3 className="text-title-medium font-semibold text-on-surface">
+      <section className="paper space-y-4 p-2 sm:p-4">
+        <div className="space-y-2">
+          <h3 className="text-subtitle text-ink">
             {t(locale, "arenaOverview.rewardsHeading")}
           </h3>
-          <div className="md3-tabs" role="tablist" aria-label={t(locale, "arenaOverview.rewardsHeading")}>
+          <div className="tabs" role="tablist" aria-label={t(locale, "arenaOverview.rewardsHeading")}>
             {REWARD_TABS.map((key) => (
               <button
                 key={key}
@@ -172,7 +169,7 @@ export default function ArenaOverviewPanel({
                 role="tab"
                 aria-selected={rewardTab === key}
                 onClick={() => setRewardTab(key)}
-                className="md3-tab md3-state"
+                className="tab"
               >
                 {t(locale, `arenaOverview.rewardTabs.${key}`)}
               </button>
@@ -181,7 +178,7 @@ export default function ArenaOverviewPanel({
         </div>
 
         {rewardTab === "ranks" ? (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {visibleLeagues.length > 1 && (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(locale, "arenaOverview.rankBandLabel")}>
                 {visibleLeagues.map((league) => (
@@ -197,31 +194,31 @@ export default function ArenaOverviewPanel({
               </div>
             )}
             {!activeRewardLeague || activeRewardLeague.ranks.length === 0 ? (
-              <p className="text-body-medium text-on-surface-variant">{t(locale, "arenaOverview.noRewards")}</p>
+              <p className="text-sm text-muted">{t(locale, "arenaOverview.noRewards")}</p>
             ) : (
-              <div className="overflow-x-auto rounded-shape-md border border-outline-variant">
-                <table className="w-full min-w-[520px] border-collapse text-left text-body-small">
-                  <thead className="bg-surface-container text-label-medium text-on-surface-variant">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-left text-caption">
+                  <thead className="bg-subtle text-caption text-muted">
                     <tr>
-                      <th className="px-3.5 py-2.5">{t(locale, "arenaOverview.columns.rank")}</th>
-                      <th className="px-3.5 py-2.5 text-right">{t(locale, "arenaOverview.columns.lp")}</th>
-                      <th className="px-3.5 py-2.5">{t(locale, "arenaOverview.columns.promotion")}</th>
-                      <th className="px-3.5 py-2.5">{t(locale, "arenaOverview.columns.daily")}</th>
+                      <th className="p-2 font-medium">{t(locale, "arenaOverview.columns.rank")}</th>
+                      <th className="p-2 font-medium text-right">{t(locale, "arenaOverview.columns.lp")}</th>
+                      <th className="p-2 font-medium">{t(locale, "arenaOverview.columns.promotion")}</th>
+                      <th className="p-2 font-medium">{t(locale, "arenaOverview.columns.daily")}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-outline-variant/60">
+                  <tbody className="divide-y divide-divider">
                     {activeRewardLeague.ranks.map((step) => (
-                      <tr key={step.id} className="hover:bg-surface-container-low">
-                        <td className="px-3.5 py-2 font-medium text-on-surface">
+                      <tr key={step.id} className="hover:bg-paper">
+                        <td className="p-2 font-medium text-ink">
                           {step.name || `Rank ${step.rank}${step.division > 0 ? `-${step.division}` : ""}`}
                         </td>
-                        <td className="px-3.5 py-2 text-right font-mono tabular-nums text-on-surface">
+                        <td className="p-2 text-right font-mono tabular-nums text-ink">
                           {new Intl.NumberFormat(locale).format(step.lp)}
                         </td>
-                        <td className="px-3.5 py-2">
+                        <td className="p-2">
                           <RewardList locale={locale} rewards={step.promotionRewards} />
                         </td>
-                        <td className="px-3.5 py-2">
+                        <td className="p-2">
                           <RewardList locale={locale} rewards={step.dailyRewards} />
                         </td>
                       </tr>
@@ -282,34 +279,32 @@ function LeagueCard({
 
   return (
     <article
-      className="md3-surface flex flex-col gap-3.5 overflow-hidden border border-outline-variant p-4"
-      style={league.color ? { borderTopWidth: "3px", borderTopColor: league.color } : undefined}
+      className="paper flex flex-col min-w-0 gap-2 p-2 sm:p-4"
+      style={league.color ? { borderTopWidth: "2px", borderTopColor: league.color } : undefined}
     >
-      {/* Band Header + 1-Click Jump to Deck Solver */}
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <img
             src={assetUrl(getBandSmallIconUrl(league.bandId))}
             alt=""
             className="h-7 w-7 shrink-0 object-contain"
           />
-          <h3 className="truncate text-title-medium font-semibold text-on-surface">{league.name}</h3>
+          <h3 className="truncate text-subtitle text-ink">{league.name}</h3>
         </div>
-        <a href={deckHref} className="md3-button md3-button--tonal md3-button--small shrink-0">
+        <a href={deckHref} className="button button-secondary button-small shrink-0">
           {t(locale, isLiveWeek ? "arenaOverview.openDeck" : "arenaOverview.openDeckWeek")}
         </a>
       </header>
 
-      {/* Active / Selected Weekly Regulation Box */}
       {rule ? (
-        <div className="rounded-shape-md border border-outline-variant/80 bg-surface-container-low p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-label-large font-semibold text-on-surface">
+        <div className="border-t border-divider pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-label text-ink">
                 {t(locale, "arenaOverview.weekIndex", { n: weekIndex + 1 })}
               </span>
               {isLiveWeek && (
-                <span className="rounded-shape-full bg-primary-container px-2.5 py-0.5 text-label-small font-semibold text-on-primary-container">
+                <span className="text-caption text-primary">
                   {t(locale, "arenaOverview.liveWeek")}
                 </span>
               )}
@@ -321,11 +316,11 @@ function LeagueCard({
                   disabled={weekIndex <= 0}
                   onClick={() => setWeekIndex((idx) => Math.max(0, idx - 1))}
                   aria-label={t(locale, "arenaOverview.prevWeek")}
-                  className="md3-icon-button md3-icon-button--small"
+                  className="icon-button icon-button-small"
                 >
                   <Icon name="chevronLeft" className="h-4 w-4" />
                 </button>
-                <span className="text-label-small tabular-nums text-on-surface-variant">
+                <span className="text-caption tabular-nums text-muted">
                   {weekIndex + 1}/{league.rules.length}
                 </span>
                 <button
@@ -333,7 +328,7 @@ function LeagueCard({
                   disabled={weekIndex >= league.rules.length - 1}
                   onClick={() => setWeekIndex((idx) => Math.min(league.rules.length - 1, idx + 1))}
                   aria-label={t(locale, "arenaOverview.nextWeek")}
-                  className="md3-icon-button md3-icon-button--small"
+                  className="icon-button icon-button-small"
                 >
                   <Icon name="chevronRight" className="h-4 w-4" />
                 </button>
@@ -341,19 +336,19 @@ function LeagueCard({
             )}
           </div>
 
-          <p className="mt-1 text-body-small tabular-nums text-on-surface-variant">
+          <p className="mt-1 text-caption tabular-nums text-muted">
             {formatScheduleRange(rule.startAt, rule.endAt, locale, timeZone)}
           </p>
 
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="flex items-center justify-between rounded-shape-sm bg-surface-container px-2.5 py-1.5">
-              <span className="text-label-small text-on-surface-variant">
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="flex items-center justify-between min-w-0 py-1">
+              <span className="text-caption text-muted">
                 {t(locale, "arenaOverview.musicAttribute")}
               </span>
               <AttributePill locale={locale} musicType={rule.musicType} />
             </div>
-            <div className="flex items-center justify-between gap-1.5 rounded-shape-sm bg-surface-container px-2.5 py-1.5">
-              <span className="shrink-0 text-label-small text-on-surface-variant">
+            <div className="flex items-center justify-between gap-1.5 min-w-0 py-1">
+              <span className="shrink-0 text-caption text-muted">
                 {t(locale, "arenaOverview.missionsLabel")}
               </span>
               <div className="flex flex-wrap justify-end gap-1">
@@ -366,21 +361,20 @@ function LeagueCard({
         </div>
       ) : null}
 
-      {/* Collapsible Full Rotation Schedule */}
       {league.rules.length > 1 && (
-        <details className="group rounded-shape-md border border-outline-variant/60 bg-surface-container-lowest">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-label-medium text-on-surface-variant hover:text-on-surface">
+        <details className="group border-t border-divider">
+          <summary className="flex cursor-pointer list-none items-center justify-between py-2 text-caption text-muted hover:text-ink">
             <span>{t(locale, "arenaOverview.allRotations", { count: league.rules.length })}</span>
-            <Icon name="chevronDown" className="h-4 w-4 transition-transform group-open:rotate-180" />
+            <Icon name="chevronDown" className="h-4 w-4 group-open:rotate-180" />
           </summary>
-          <ul className="divide-y divide-outline-variant/50 border-t border-outline-variant/60 text-body-small">
+          <ul className="divide-y divide-divider/50 border-t border-divider/60 text-caption">
             {league.rules.map((item, idx) => (
               <li key={item.id}>
                 <button
                   type="button"
                   onClick={() => setWeekIndex(idx)}
-                  className={`flex w-full flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-left transition ${
-                    idx === weekIndex ? "bg-secondary-container/50 font-medium text-on-surface" : "hover:bg-surface-container-low"
+                  className={`flex w-full flex-wrap items-center justify-between gap-2 p-2 text-left ${
+                    idx === weekIndex ? "bg-primary-light font-medium text-primary-text" : "hover:bg-paper"
                   }`}
                 >
                   <span className="tabular-nums">
@@ -389,7 +383,7 @@ function LeagueCard({
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <AttributePill locale={locale} musicType={item.musicType} compact />
-                    <span className="font-mono text-label-small text-on-surface-variant">
+                    <span className="font-mono text-caption text-muted">
                       {item.missions.map((m) => t(locale, `arenaOverview.missions.${m}`)).join("/")}
                     </span>
                   </span>
@@ -400,33 +394,32 @@ function LeagueCard({
         </details>
       )}
 
-      {/* Collapsible Band Eligible Song Pool */}
       {filteredSongs.length > 0 && (
-        <details open={Boolean(needle)} className="group mt-auto rounded-shape-md border border-outline-variant/60 bg-surface-container-lowest">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-label-medium text-on-surface-variant hover:text-on-surface">
+        <details open={Boolean(needle)} className="group mt-auto border-t border-divider">
+          <summary className="flex cursor-pointer list-none items-center justify-between py-2 text-caption text-muted hover:text-ink">
             <span>{t(locale, "arenaOverview.songPool", { count: filteredSongs.length })}</span>
-            <Icon name="chevronDown" className="h-4 w-4 transition-transform group-open:rotate-180" />
+            <Icon name="chevronDown" className="h-4 w-4 group-open:rotate-180" />
           </summary>
-          <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto border-t border-outline-variant/60 p-2.5">
+          <div className="max-h-64 divide-y divide-divider overflow-y-auto">
             {filteredSongs.map((song) => (
               <a
                 key={song.id}
                 href={localizePath(`${getRoutePathById("music")}/${song.id}`, locale)}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-shape-full border border-outline-variant bg-surface-container-low py-0.5 pl-1 pr-2.5 text-label-small text-on-surface hover:border-primary hover:text-primary"
+                className="flex min-h-10 min-w-0 items-center gap-2 py-1 text-caption text-ink hover:bg-subtle hover:text-primary"
               >
                 <img
                   src={assetUrl(song.jacketUrl)}
                   alt=""
                   loading="lazy"
                   decoding="async"
-                  className="h-5 w-5 shrink-0 rounded-shape-full object-cover"
+                  className="size-8 shrink-0 rounded-[2px] object-cover"
                 />
                 {isCardType(song.musicType) && (
                   <img src={getCardTypeIconUrl(song.musicType)} alt="" className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <span className="truncate">{song.title}</span>
                 {song.expertLevel !== null && (
-                  <span className="shrink-0 font-mono text-[11px] text-on-surface-variant">EX {song.expertLevel}</span>
+                  <span className="shrink-0 font-mono text-caption text-muted">EX {song.expertLevel}</span>
                 )}
               </a>
             ))}
@@ -448,7 +441,7 @@ function AttributePill({
 }) {
   if (isCardType(musicType)) {
     return (
-      <span className="inline-flex items-center gap-1 text-label-small font-semibold text-on-surface">
+      <span className="inline-flex items-center gap-1 text-caption text-ink">
         <img src={getCardTypeIconUrl(musicType)} alt="" className="h-4 w-4 shrink-0" />
         {!compact && <span>{t(locale, `cards.attributes.${musicType}`)}</span>}
       </span>
@@ -458,22 +451,22 @@ function AttributePill({
     musicType === 99
       ? t(locale, "arenaOverview.attributeAll")
       : t(locale, "arenaOverview.attributeDefault");
-  return <span className="text-label-small font-medium text-on-surface">{label}</span>;
+  return <span className="text-caption font-medium text-ink">{label}</span>;
 }
 
 function MissionBadge({ locale, slot, mission }: { locale: AppLocale; slot: number; mission: number }) {
   const tone =
     mission === 1
-      ? "bg-cyan-500/15 text-cyan-800 dark:text-cyan-300"
+      ? "bg-primary-light text-primary-text"
       : mission === 2
-        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+        ? "bg-primary-light text-primary-text"
         : mission === 3
-          ? "bg-purple-500/15 text-purple-800 dark:text-purple-300"
-          : "bg-surface-container-high text-on-surface-variant";
+          ? "bg-tertiary-light text-tertiary-text"
+          : "bg-hover text-muted";
   return (
     <span
       title={t(locale, "arenaOverview.missionSlot", { n: slot })}
-      className={`rounded-shape-xs px-1.5 py-0.5 font-mono text-[11px] font-semibold ${tone}`}
+      className={`rounded-[2px] px-1.5 py-0.5 font-mono text-caption ${tone}`}
     >
       {t(locale, `arenaOverview.missions.${mission}`)}
     </span>
@@ -481,7 +474,7 @@ function MissionBadge({ locale, slot, mission }: { locale: AppLocale; slot: numb
 }
 
 function RewardList({ locale, rewards }: { locale: AppLocale; rewards: ArenaRangeRewardViewModel["reward"][] }) {
-  if (rewards.length === 0) return <span className="text-on-surface-variant">—</span>;
+  if (rewards.length === 0) return <span className="text-muted">—</span>;
   return (
     <ul className="flex flex-wrap gap-1.5">
       {rewards.map((reward, index) => (
@@ -512,19 +505,19 @@ function RangeRewardTable({
   }, [rows]);
 
   if (grouped.length === 0) {
-    return <p className="text-body-medium text-on-surface-variant">{t(locale, "arenaOverview.noRewards")}</p>;
+    return <p className="text-sm text-muted">{t(locale, "arenaOverview.noRewards")}</p>;
   }
 
   return (
-    <div className="overflow-x-auto rounded-shape-md border border-outline-variant">
-      <table className="w-full min-w-[420px] border-collapse text-left text-body-small">
-        <thead className="bg-surface-container text-label-medium text-on-surface-variant">
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left text-caption">
+        <thead className="bg-subtle text-caption text-muted">
           <tr>
-            <th className="px-3.5 py-2.5">{t(locale, "arenaOverview.columns.range")}</th>
-            <th className="px-3.5 py-2.5">{t(locale, "arenaOverview.columns.reward")}</th>
+            <th className="p-2 font-medium">{t(locale, "arenaOverview.columns.range")}</th>
+            <th className="p-2 font-medium">{t(locale, "arenaOverview.columns.reward")}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-outline-variant/60">
+        <tbody className="divide-y divide-divider">
           {grouped.map((group, idx) => {
             const { from, to } = group.labelKey;
             const rangeText =
@@ -532,9 +525,9 @@ function RangeRewardTable({
                 ? t(locale, "arenaOverview.rangeSpan", { from, to })
                 : t(locale, "arenaOverview.rangeSingle", { from: from || idx + 1 });
             return (
-              <tr key={idx} className="hover:bg-surface-container-low">
-                <td className="px-3.5 py-2 font-mono tabular-nums text-on-surface">{rangeText}</td>
-                <td className="px-3.5 py-2">
+              <tr key={idx} className="hover:bg-paper">
+                <td className="p-2 font-mono tabular-nums text-ink">{rangeText}</td>
+                <td className="p-2">
                   <RewardList locale={locale} rewards={group.rewards} />
                 </td>
               </tr>

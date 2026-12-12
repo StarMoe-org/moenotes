@@ -1,141 +1,73 @@
-/* Legacy component classes, restyled as Material 3 until their components move to MUI. Unlayered, like the
-   utilities they used to sit next to. */
-:root {
-  --mn-overlay-scrim: rgb(var(--md-sys-color-scrim-rgb) / 0.32);
+.mn-overlay-panel, .mn-popover-panel {
+  background: var(--paper);
+  color: var(--ink);
 }
-.mn-overlay-backdrop { background: var(--mn-overlay-scrim); }
-/* Dialog panel (M3 dialog: surface-container-high, extra-large shape). */
-.mn-overlay-panel {
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-extra-large);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-  box-shadow: var(--md-sys-elevation-level3);
-}
-.mn-overlay-heading { min-height: 64px; border-bottom: 0; background: none; color: var(--md-sys-color-on-surface); }
-.mn-overlay-heading :is(h2, span[id]) { color: var(--md-sys-color-on-surface); font-family: var(--md-ref-typeface-brand); font-size: var(--md-sys-typescale-headline-small-size); line-height: var(--md-sys-typescale-headline-small-line-height); font-weight: 400; }
-.mn-overlay-symbol { width: 24px; height: 24px; color: var(--md-sys-color-secondary); flex-shrink: 0; }
-.mn-overlay-heading button, .mn-icon-button {
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
-  box-shadow: none;
-}
-.mn-overlay-heading button:hover, .mn-icon-button:hover { background: rgb(var(--md-sys-color-on-surface-rgb) / 0.08); color: var(--md-sys-color-on-surface); }
-.mn-overlay-body { padding: 0 24px 24px; }
-/* Menu panel (M3 Expressive menu, as MoeSekai's: surface-container, large shape; rows are .md3-menu-item). */
-.mn-popover-panel {
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
-  box-shadow: var(--md-sys-elevation-level2);
-}
-/* Bare fields in a dialog; fields drawn by an M3 primitive or MUI keep their own shape (a tonal pill search field). */
-.mn-overlay-panel :is(input:not([type="checkbox"]):not([type="range"]):not([type="radio"]), select, textarea):not(.md3-text-field, .MuiInputBase-input), .mn-control {
-  border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--md-sys-shape-corner-extra-small);
-  box-shadow: none;
-}
-/* Native selects (the tools' dense forms keep their own size and shape): the M3 select's chevron in place of the
-   platform's. The :not()s lift it over a page's `.form select` rules, which set the background shorthand. */
-select:not([multiple]):not([size]) {
-  -webkit-appearance: none; appearance: none; padding-right: 32px;
-  background-image: var(--md3-select-chevron); background-repeat: no-repeat; background-position: right 8px center; background-size: 18px 18px;
-}
-/* Segmented buttons (M3): outlined pill, secondary-container when selected. */
-.mn-segmented { border: 1px solid var(--md-sys-color-outline); border-radius: var(--md-sys-shape-corner-full); padding: 0; overflow: hidden; box-shadow: none; background: transparent; }
-.mn-segmented button { border-radius: 0; box-shadow: none; }
-.mn-segmented button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); box-shadow: none; }
-/* List items of the command palette. */
-.mn-command-option { border: 0; border-radius: var(--md-sys-shape-corner-full); }
-.mn-command-option[aria-selected="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); box-shadow: none; }
+.mn-overlay-panel { box-shadow: var(--shadow-dialog); }
+.mn-popover-panel { box-shadow: var(--shadow-floating); }
+.mn-command-option[aria-selected="true"] { color: var(--primary-text); background: var(--primary-light); }
 .mn-command-option[aria-selected="true"] span { color: inherit; }
-/* Filter chip (M3): outlined, small shape; secondary-container when selected. */
-.mn-filter-chip { border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-small); box-shadow: none; }
-.mn-filter-chip[aria-pressed="true"] { border-color: transparent; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); box-shadow: none; }
-.mn-filter-chip[aria-pressed="true"] span { color: inherit; }
-/* Tabs of the design-system page. */
-.mn-system-tabs { border-radius: 0; background: transparent; border-bottom: 1px solid var(--md-sys-color-surface-container-highest); }
-.mn-system-tabs button { border-radius: 0; }
-.mn-system-tabs button[aria-pressed="true"] { color: var(--md-sys-color-primary); box-shadow: inset 0 -3px 0 var(--md-sys-color-primary); background: transparent; }
-.mn-system-header { position: relative; padding: 32px; border-radius: var(--md-sys-shape-corner-extra-large); background: var(--md-sys-color-surface-container-low); }
-@media (max-width: 600px) { .mn-overlay-body { padding: 0 16px 16px; } .mn-system-header { padding: 24px; } }
+.mn-overlay-panel :is(input:not([type="checkbox"], [type="range"], [type="radio"]), select, textarea):not(.text-field, .MuiInputBase-input) {
+  border-bottom: 1px solid var(--control);
+}
+@media (max-width: 600px) { .mn-overlay-body { padding: 0 16px 16px; } }
 /* Two overlaid range inputs (RangeFilter): only the thumbs take the pointer. Thumb size matches THUMB_SIZE. */
 .mn-range-thumb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none; }
 .mn-range-thumb:focus-visible { outline: none; }
 .mn-range-thumb::-webkit-slider-runnable-track { height: 100%; background: transparent; }
 .mn-range-thumb::-moz-range-track { background: transparent; }
-.mn-range-thumb::-webkit-slider-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--md-sys-color-primary); box-shadow: none; cursor: grab; pointer-events: auto; -webkit-appearance: none; appearance: none; }
-.mn-range-thumb::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--md-sys-color-primary); box-shadow: none; cursor: grab; pointer-events: auto; }
+.mn-range-thumb::-webkit-slider-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--primary); box-shadow: none; cursor: grab; pointer-events: auto; -webkit-appearance: none; appearance: none; }
+.mn-range-thumb::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--primary); box-shadow: none; cursor: grab; pointer-events: auto; }
 .mn-range-thumb:active::-webkit-slider-thumb { cursor: grabbing; }
 .mn-range-thumb:active::-moz-range-thumb { cursor: grabbing; }
-.mn-range-thumb:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 2px; }
-.mn-range-thumb:focus-visible::-moz-range-thumb { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 2px; }
-/* BrowserNotice: shown to in-app browsers and outdated engines, so plain unlayered CSS; every M3 variable has a hex
-   fallback first (the default light scheme), for engines without custom properties. */
-.mn-browser-notice { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 28rem; margin: 0 auto; padding: 16px 52px 16px 16px; border-radius: 12px; background: #e8e7ef; background: var(--md-sys-color-surface-container-high); color: #1a1b20; color: var(--md-sys-color-on-surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .3), 0 4px 8px 3px rgba(0, 0, 0, .15); font-size: 14px; line-height: 20px; text-align: left; }
+.mn-range-thumb:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--secondary); outline-offset: 2px; }
+.mn-range-thumb:focus-visible::-moz-range-thumb { outline: 3px solid var(--secondary); outline-offset: 2px; }
+.mn-browser-notice { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 28rem; margin: 0 auto; padding: 16px 52px 16px 16px; border-radius: 2px; background: #e8e7ef; background: var(--hover); color: #1a1b20; color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .3), 0 4px 8px 3px rgba(0, 0, 0, .15); font-size: 14px; line-height: 20px; text-align: left; }
 .mn-browser-notice p { margin: 0; }
 .mn-browser-notice .mn-browser-notice-title { margin-bottom: 4px; font-size: 16px; line-height: 24px; font-weight: 500; }
-.mn-browser-notice .mn-browser-notice-hint { margin-top: 8px; color: #44464f; color: var(--md-sys-color-on-surface-variant); }
+.mn-browser-notice .mn-browser-notice-hint { margin-top: 8px; color: #44464f; color: var(--muted); }
 .mn-browser-notice .mn-browser-notice-links { margin-top: 4px; }
-.mn-browser-notice-links a { display: inline-block; margin: 8px 8px 0 0; padding: 10px 16px; border-radius: 999px; background: #dbe2f9; background: var(--md-sys-color-secondary-container); color: #404759; color: var(--md-sys-color-on-secondary-container); font-size: 14px; font-weight: 500; line-height: 20px; text-decoration: none; }
-.mn-browser-notice-close { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; padding: 10px; border: 0; border-radius: 999px; background: transparent; color: #44464f; color: var(--md-sys-color-on-surface-variant); line-height: 0; cursor: pointer; }
+.mn-browser-notice-links a { display: inline-block; margin: 8px 8px 0 0; padding: 10px 16px; border-radius: 2px; background: #dbe2f9; background: var(--primary-light); color: #404759; color: var(--primary-text); font-size: 14px; font-weight: 500; line-height: 20px; text-decoration: none; }
+.mn-browser-notice-close { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; padding: 10px; border: 0; border-radius: 2px; background: transparent; color: #44464f; color: var(--muted); line-height: 0; cursor: pointer; }
 .mn-browser-notice-close svg { display: block; width: 20px; height: 20px; }
-/* Toasts (src/lib/toast/toast.ts) as M3 snackbars: inverse surface, extra-small shape, bottom-centre on narrow screens
-   and bottom-right from 768px. */
-.mn-toaster { position: fixed; z-index: 70; left: 12px; left: max(12px, env(safe-area-inset-left, 0px)); right: 12px; right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.mn-toaster { position: fixed; z-index: 1400; left: 12px; left: max(12px, env(safe-area-inset-left, 0px)); right: 12px; right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 @media (min-width: 768px) { .mn-toaster { left: auto; right: 24px; right: max(24px, env(safe-area-inset-right, 0px)); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; } }
 /* Above the audio dock while it is open (it reserves 5.5rem at the bottom of the page). */
 html[data-audio-dock="open"] .mn-toaster { bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
-.mn-toast { position: relative; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; width: 100%; max-width: 28rem; min-height: 48px; padding: 14px 8px 8px 16px; overflow: hidden; border-radius: var(--md-sys-shape-corner-extra-small); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); box-shadow: var(--md-sys-elevation-level3); font-family: var(--md-ref-typeface-plain); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); letter-spacing: var(--md-sys-typescale-body-medium-tracking); pointer-events: auto; animation: mn-toast-in var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-emphasized-decelerate) both; }
-.mn-toast[data-state="closing"] { animation: mn-toast-out var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-emphasized-accelerate) both; pointer-events: none; }
-.mn-toast-icon { grid-area: 1 / 1; display: grid; place-items: center; width: 24px; height: 24px; color: var(--md-sys-color-inverse-primary); }
+.mn-toast { position: relative; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; width: 100%; max-width: 28rem; min-height: 48px; padding: 14px 8px 8px 16px; overflow: hidden; border-radius: 2px; background: var(--inverse); color: var(--inverse-ink); box-shadow: var(--shadow-floating); font-family: var(--mn-font-body); font-size: 14px; line-height: 20px; letter-spacing: normal; pointer-events: auto;  }
+.mn-toast[data-state="closing"] { opacity: 0; pointer-events: none; }
+.mn-toast-icon { grid-area: 1 / 1; display: grid; place-items: center; width: 24px; height: 24px; color: var(--inverse-link); }
 .mn-toast-icon svg { display: block; width: 20px; height: 20px; }
-.mn-toast[data-icon="update"] .mn-toast-icon svg { animation: mn-toast-turn .9s var(--md-sys-motion-easing-emphasized) .12s both; }
-.mn-toast[data-icon="success"] .mn-toast-icon { color: var(--md-sys-color-success-container); }
-.mn-toast[data-icon="warning"] .mn-toast-icon { color: var(--md-sys-color-error-container); }
+.mn-toast[data-icon="success"] .mn-toast-icon { color: var(--success-light); }
+.mn-toast[data-icon="warning"] .mn-toast-icon { color: var(--error-light); }
 .mn-toast-body { grid-area: 1 / 2; align-self: center; min-width: 0; }
 .mn-toast:not([data-icon]) .mn-toast-body { grid-column: 1 / 3; }
-.mn-toast-title { margin: 0; font-size: var(--md-sys-typescale-title-small-size); line-height: var(--md-sys-typescale-title-small-line-height); font-weight: 500; }
+.mn-toast-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .mn-toast-text { margin: 2px 0 0; opacity: .85; }
-.mn-toast-close { grid-area: 1 / 3; align-self: start; display: grid; place-items: center; width: 40px; height: 40px; margin: -10px 0 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--md-sys-color-inverse-on-surface); cursor: pointer; transition: background-color var(--md-sys-motion-duration-short3); }
-.mn-toast-close:hover { background: color-mix(in srgb, var(--md-sys-color-inverse-on-surface) 8%, transparent); }
+.mn-toast-close { grid-area: 1 / 3; align-self: start; display: grid; place-items: center; width: 40px; height: 40px; margin: -10px 0 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--inverse-ink); cursor: pointer; transition: background-color 120ms; }
+.mn-toast-close:hover { background: color-mix(in srgb, var(--inverse-ink) 8%, transparent); }
 .mn-toast-close svg { display: block; width: 20px; height: 20px; }
 .mn-toast-actions { grid-area: 2 / 2 / 3 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .mn-toast:not([data-icon]) .mn-toast-actions { grid-column-start: 1; }
-.mn-toast-action { min-height: 40px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--md-sys-color-inverse-primary); font: inherit; font-size: var(--md-sys-typescale-label-large-size); font-weight: 500; line-height: 1; cursor: pointer; transition: background-color var(--md-sys-motion-duration-short3); }
-.mn-toast-action:hover { background: color-mix(in srgb, var(--md-sys-color-inverse-primary) 8%, transparent); }
-.mn-toast-action[data-primary] { background: color-mix(in srgb, var(--md-sys-color-inverse-primary) 16%, transparent); }
-.mn-toast-action:focus-visible, .mn-toast-close:focus-visible { outline: 3px solid var(--md-sys-color-inverse-primary); outline-offset: 2px; }
-.mn-toast-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--md-sys-color-inverse-primary); opacity: .6; transform-origin: left; animation: mn-toast-progress linear both; }
+.mn-toast-action { min-height: 40px; padding: 0 12px; border: 0; border-radius: 2px; background: transparent; color: var(--inverse-link); font: inherit; font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 120ms; }
+.mn-toast-action:hover { background: color-mix(in srgb, var(--inverse-link) 8%, transparent); }
+.mn-toast-action[data-primary] { background: color-mix(in srgb, var(--inverse-link) 16%, transparent); }
+.mn-toast-action:focus-visible, .mn-toast-close:focus-visible { outline: 3px solid var(--inverse-link); outline-offset: 2px; }
+.mn-toast-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--inverse-link); opacity: .6; transform-origin: left; animation: mn-toast-progress linear both; }
 .mn-toast[data-paused] .mn-toast-progress { animation-play-state: paused; }
-@keyframes mn-toast-in { from { opacity: 0; transform: translateY(16px); } }
-@keyframes mn-toast-out { to { opacity: 0; transform: translateY(8px); } }
-@keyframes mn-toast-turn { from { transform: rotate(-200deg); opacity: .4; } }
 @keyframes mn-toast-progress { to { transform: scaleX(0); } }
-@keyframes mn-toast-fade { from { opacity: 0; } }
-@keyframes mn-toast-fade-out { to { opacity: 0; } }
-/* Narrow screens: the actions share the width, within reach of a thumb. */
 @media (max-width: 479px) { .mn-toast-action { flex: 1 1 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .mn-toast { animation-name: mn-toast-fade; }
-  .mn-toast[data-state="closing"] { animation-name: mn-toast-fade-out; }
-  .mn-toast[data-icon="update"] .mn-toast-icon svg { animation: none; }
-  .mn-toast-action { transition: none; }
-}
 
-/* Detail page heading (DetailHero `strap`): a strap in the entry's main and sub color (a character's, a card's
-   character's) runs down beside the name. The hairline keeps a white sub color visible on the light theme. */
 .mn-detail-hero { position: relative; }
-.mn-detail-hero::before {
-  content: ""; position: absolute; inset-block: 2px; left: 0; width: 6px; border-radius: 3px;
-  background: linear-gradient(to bottom, var(--mn-strap-main) 0 64%, var(--mn-strap-sub) 64% 100%);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent);
+.mn-detail-hero::before, .mn-detail-hero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 4px;
+  top: 0;
+  bottom: 35%;
+  background: var(--mn-strap-main);
 }
-
-/* Group landing tiles (GroupLanding.astro): the picture answers hover with a ring, the tile takes the focus ring. */
-.mn-hub-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--md-sys-color-outline-variant); pointer-events: none; }
-.mn-hub-tile:hover .mn-hub-cover::after { box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); }
-.mn-hub-tile:focus-visible { outline: 3px solid var(--md-sys-color-secondary); outline-offset: 4px; }
+.mn-detail-hero::after { top: 65%; bottom: 0; background: var(--mn-strap-sub); }
+.mn-hub-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--divider); pointer-events: none; }
+.mn-hub-tile:hover .mn-hub-cover::after { box-shadow: inset 0 0 0 2px var(--primary); }
+.mn-hub-tile:focus-visible { outline: 3px solid var(--secondary); outline-offset: 4px; }

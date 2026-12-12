@@ -14,24 +14,20 @@ import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { renderShareImage, SHARE_HEIGHT, SHARE_WIDTH } from "@/lib/account/share-image";
 import { serverAssetUrl } from "@/lib/assets/release";
 import { getCardFullUrl } from "@/lib/cards/assets";
+import { accountButton, accountPrimary } from "./ui-styles";
 
 interface Props {
   locale: AppLocale;
   snapshot: PlayerSnapshot;
   cards: ReadonlyMap<number, ProfileCardInfo>;
-  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
   playerRanks?: PlayerRanks | undefined;
-  /** Whether the profile page is public: only then does the image carry its address. */
   isPublic: boolean;
-  /** The signed-in holder's own profile: its card images are read as theirs, so a private page works too. */
   own?: boolean;
-  stampButton: string;
 }
 
 type Status = "idle" | "rendering" | "ready" | "failed";
 
-/** Draws the portrait share image in the browser and offers to save, copy or share it. */
-export default function ShareImageButton({ locale, snapshot, cards, playerRanks, isPublic, own = false, stampButton }: Props) {
+export default function ShareImageButton({ locale, snapshot, cards, playerRanks, isPublic, own = false }: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [blob, setBlob] = useState<Blob | null>(null);
@@ -102,13 +98,13 @@ export default function ShareImageButton({ locale, snapshot, cards, playerRanks,
 
   return (
     <>
-      <button type="button" onClick={() => void generate()} className={stampButton}>
+      <button type="button" onClick={() => void generate()} className={accountButton}>
         {t(locale, "account.share.button")}
       </button>
       <Modal isOpen={open} onClose={() => setOpen(false)} title={t(locale, "account.share.title")} closeLabel={t(locale, "actions.close")} size="md">
         <div className="space-y-4">
           <div
-            className="mx-auto w-full max-w-sm overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-highest"
+            className="mx-auto w-full max-w-xs overflow-hidden rounded bg-subtle"
             style={{ aspectRatio: `${SHARE_WIDTH} / ${SHARE_HEIGHT}` }}
           >
             {status === "ready" && preview ? (
@@ -116,24 +112,24 @@ export default function ShareImageButton({ locale, snapshot, cards, playerRanks,
             ) : status !== "failed" ? (
               <SiriusLoader locale={locale} label={t(locale, "account.share.rendering")} className="h-full" />
             ) : (
-              <p className="grid h-full place-items-center p-6 text-center text-body-medium text-on-surface-variant">
+              <p className="grid h-full place-items-center p-4 text-center text-sm text-error">
                 {t(locale, "account.share.failed")}
               </p>
             )}
           </div>
-          <p className="text-center text-body-small text-on-surface-variant">{t(locale, "account.share.hint")}</p>
+          <p className="text-center text-caption text-muted">{t(locale, "account.share.hint")}</p>
           {status === "ready" && preview && (
             <div className="flex flex-wrap justify-center gap-2">
-              <a href={preview} download={fileName} className={stampButton}>
+              <a href={preview} download={fileName} className={accountPrimary}>
                 {t(locale, "account.share.download")}
               </a>
               {typeof ClipboardItem !== "undefined" && (
-                <button type="button" onClick={() => void copy()} className={stampButton}>
+                <button type="button" onClick={() => void copy()} className={accountButton}>
                   {t(locale, copied ? "account.share.copied" : "account.share.copy")}
                 </button>
               )}
               {canShare && (
-                <button type="button" onClick={() => void share()} className={stampButton}>
+                <button type="button" onClick={() => void share()} className={accountButton}>
                   {t(locale, "account.share.share")}
                 </button>
               )}
@@ -141,7 +137,7 @@ export default function ShareImageButton({ locale, snapshot, cards, playerRanks,
           )}
           {status === "failed" && (
             <div className="flex justify-center">
-              <button type="button" onClick={() => void generate()} className={stampButton}>
+              <button type="button" onClick={() => void generate()} className={accountButton}>
                 {t(locale, "account.share.retry")}
               </button>
             </div>

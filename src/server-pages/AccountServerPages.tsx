@@ -18,11 +18,13 @@ import { getRoutePathById } from "@/lib/route/registry";
 
 export async function AccountServerPage({ locale }: { locale: AppLocale }) {
   const [bands, cards, progression] = await Promise.all([getAvatarBands(locale), getProfileCards(locale), getBuildProgressionReferences()]);
+  const boxLink = (
+    <a href={localizePath(getRoutePathById("card-box"), locale)} className="button button-flat">
+      {t(locale, "deckWorkspace.boxTitle")}
+    </a>
+  );
   return (
-    <PageHeader locale={locale} titleKey="account.title" descriptionKey="account.description">
-      <a href={localizePath(getRoutePathById("card-box"), locale)} className="md3-button md3-button--outlined mb-5">
-        {t(locale, "deckWorkspace.boxTitle")}
-      </a>
+    <PageHeader locale={locale} titleKey="account.title" titleBadge={boxLink}>
       <AccountPanel locale={locale} bands={bands} cards={cards} playerRanks={playerRanksOf(progression)} />
     </PageHeader>
   );
@@ -32,19 +34,12 @@ export function OpenPlatformServerPage({ locale }: { locale: AppLocale }) {
   return <OpenPlatformPage locale={locale} />;
 }
 
-/** The StarMoe Box save guide: a rooted Android VM for phones that are not rooted. */
 export function BoxGuideServerPage({ locale }: { locale: AppLocale }) {
-  const guide = getBoxTutorial(locale);
   return (
-    <PageHeader
-      locale={locale}
-      titleKey="deckWorkspace.boxGuide.title"
-      descriptionKey="deckWorkspace.boxGuide.description"
-      showDescription={false}
-    >
+    <PageHeader locale={locale} titleKey="deckWorkspace.boxGuide.title">
       <div className="mn-cd">
         <div className="mn-cd-main">
-          <GuideView guide={guide} />
+          <GuideView guide={getBoxTutorial(locale)} />
         </div>
       </div>
     </PageHeader>
@@ -55,24 +50,22 @@ export function OpenPlatformDocsServerPage({ locale }: { locale: AppLocale }) {
   const target = resolveDocsUrl(openPlatformDocsUrl, locale);
   const consolePath = localizePath(getRoutePathById("open-platform"), locale);
   return (
-    <PageHeader locale={locale} titleKey="openPlatform.docs.title" descriptionKey="openPlatform.docs.description">
+    <PageHeader locale={locale} titleKey="openPlatform.docs.title">
       <section
-        className="md3-surface max-w-3xl space-y-5 p-6 sm:p-8"
+        className="paper max-w-3xl p-4"
         data-docs-migration=""
         data-docs-base={target ? openPlatformDocsUrl : undefined}
         data-docs-locale={locale}
       >
-        <p className="text-body-medium leading-7">{t(locale, target ? "openPlatform.docsMoved" : "openPlatform.docsPending")}</p>
-        {target && (
-          <a data-docs-target="" className="md3-button md3-button--tonal" href={target}>
-            {t(locale, "openPlatform.docs.title")}
-          </a>
-        )}
-        <p>
-          <a className="text-label-large underline" href={consolePath}>
-            {t(locale, "openPlatform.developer")}
-          </a>
-        </p>
+        <p className="text-sm">{t(locale, target ? "openPlatform.docsMoved" : "openPlatform.docsPending")}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {target && (
+            <a data-docs-target="" className="button button-primary" href={target}>
+              {t(locale, "openPlatform.docs.title")}
+            </a>
+          )}
+          <a className="button button-flat" href={consolePath}>{t(locale, "openPlatform.developer")}</a>
+        </div>
       </section>
       <OpenPlatformDocsRedirect base={target ? openPlatformDocsUrl : undefined} locale={locale} />
     </PageHeader>
@@ -82,7 +75,7 @@ export function OpenPlatformDocsServerPage({ locale }: { locale: AppLocale }) {
 export async function PlayerServerPage({ locale }: { locale: AppLocale }) {
   const [cards, progression] = await Promise.all([getProfileCards(locale), getBuildProgressionReferences()]);
   return (
-    <PageHeader locale={locale} titleKey="player.title" descriptionKey="player.description">
+    <PageHeader locale={locale} titleKey="player.title">
       <PlayerPageView locale={locale} cards={cards} playerRanks={playerRanksOf(progression)} />
     </PageHeader>
   );

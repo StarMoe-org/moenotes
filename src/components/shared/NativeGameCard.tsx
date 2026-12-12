@@ -14,7 +14,6 @@ import type { UIPlayer, UIRenderResult } from "ournotes-player/ui";
 
 type NativeData = NativeCardFixtureData | NativeFormationFixtureData;
 
-/** Assemble the prefab into `target` (a host element, or a detached canvas) and render it once. */
 async function renderNative(target: HTMLElement, entry: NativeUiEntry, data: NativeData, server: GameServer, fontFamily: string) {
   const library = await loadNativeUiLibrary(assetConfig.gameUiLibraries[server], assetConfig.gameUiLibraryRegions[server]);
   const bound = await bindNativeSprites(library, data);
@@ -76,7 +75,6 @@ function nativeSnapshot(key: string, entry: NativeUiEntry, data: NativeData, ser
   return pending;
 }
 
-/** nnnotes' serialized prefab assembled by its companion renderer, inside an ordinary semantic button. */
 export default function NativeGameCard({ entry, data, label, className = "", onGeometry }: {
   entry: NativeUiEntry; data: NativeData; label: string; className?: string;
   onGeometry?: ((result: UIRenderResult & { layout: NativeFormationLayout }) => void) | undefined;

@@ -10,18 +10,16 @@ import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { Icon } from "@/components/shared/icons";
 
 const FIELD_SX = {
-  "& .MuiOutlinedInput-root": {
-    borderRadius: "var(--md-sys-shape-corner-small)",
-    backgroundColor: "var(--md-sys-color-surface)",
-    fontSize: "var(--md-sys-typescale-body-medium-size)",
-    lineHeight: "var(--md-sys-typescale-body-medium-line-height)",
-    letterSpacing: "var(--md-sys-typescale-body-medium-tracking)",
+  "& .MuiInput-root": {
+    fontSize: "14px",
+    lineHeight: "20px",
+    letterSpacing: "normal",
   },
   "&& .MuiSelect-select": {
     display: "flex",
     alignItems: "center",
     minHeight: 0,
-    height: 40,
+    height: 36,
     boxSizing: "border-box",
     paddingBlock: 0,
     paddingLeft: "12px",
@@ -37,11 +35,9 @@ const FIELD_SX = {
 } as const;
 
 const COMPACT_SELECT_SX = {
-  "& .MuiOutlinedInput-root": {
-    borderRadius: "var(--md-sys-shape-corner-small)",
-    backgroundColor: "var(--md-sys-color-surface)",
-    fontSize: "var(--md-sys-typescale-label-medium-size)",
-    lineHeight: "var(--md-sys-typescale-label-medium-line-height)",
+  "& .MuiInput-root": {
+    fontSize: "12px",
+    lineHeight: "18px",
     fontWeight: 500,
   },
   "&& .MuiSelect-select": {
@@ -59,13 +55,11 @@ const COMPACT_SELECT_SX = {
 const COMPACT_NUMBER_SX = {
   width: 128,
   maxWidth: "100%",
-  "& .MuiOutlinedInput-root": {
-    borderRadius: "var(--md-sys-shape-corner-small)",
-    backgroundColor: "var(--md-sys-color-surface)",
-    fontSize: "var(--md-sys-typescale-body-medium-size)",
+  "& .MuiInput-root": {
+    fontSize: "14px",
     fontVariantNumeric: "tabular-nums",
   },
-  "& .MuiOutlinedInput-input": {
+  "& .MuiInput-input": {
     height: 36,
     boxSizing: "border-box",
     paddingBlock: 0,
@@ -86,7 +80,7 @@ function SelectChevron({ className }: { className?: string }) {
   return (
     <Icon
       name="chevronDown"
-      className={`${className ?? ""} pointer-events-none right-2.5 top-[calc(50%-9px)] h-[18px] w-[18px] text-on-surface-variant transition-transform`}
+      className={`${className ?? ""} pointer-events-none right-2.5 top-[calc(50%-9px)] h-[18px] w-[18px] text-muted`}
     />
   );
 }
@@ -95,7 +89,7 @@ function CompactSelectChevron({ className }: { className?: string }) {
   return (
     <Icon
       name="chevronDown"
-      className={`${className ?? ""} pointer-events-none right-1.5 top-[calc(50%-8px)] h-4 w-4 text-on-surface-variant transition-transform`}
+      className={`${className ?? ""} pointer-events-none right-1.5 top-[calc(50%-8px)] h-4 w-4 text-muted`}
     />
   );
 }
@@ -134,6 +128,7 @@ export function DeckSelect<T extends string | number>({
       id={id}
       select
       fullWidth={!compact}
+      variant="standard"
       size="small"
       disabled={disabled}
       value={value}
@@ -209,6 +204,7 @@ export function DeckNumberField({
     <TextField
       id={id}
       fullWidth={!compact}
+      variant="standard"
       size="small"
       type="number"
       disabled={disabled}
@@ -323,7 +319,7 @@ export interface DeckSwitchRowProps {
 
 export function DeckSwitchRow({ label, description, checked, disabled = false, onChange }: DeckSwitchRowProps) {
   return (
-    <label className={`dc-switch-row md3-state ${disabled ? "is-disabled" : ""}`.trim()}>
+    <label className={`dc-switch-row interactive ${disabled ? "is-disabled" : ""}`.trim()}>
       <span className="dc-switch-copy">
         <span className="dc-switch-title">{label}</span>
         {description && <small className="dc-switch-desc">{description}</small>}

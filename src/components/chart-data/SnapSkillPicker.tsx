@@ -117,9 +117,9 @@ export default function SnapSkillPicker({ locale, choices, selections, cards, lo
   const stagedCard = stagedChoice ? cards?.get(stagedChoice.cardId) : undefined;
 
   return (
-    <section className="mn-cd-snap mn-cd-glass" aria-label={tr("title")}>
+    <section className="mn-cd-snap" aria-label={tr("title")}>
       <div className="mn-cd-snap-heading">
-        <div><h3><Icon name="star" />{tr("title")}<span className="mn-cd-snap-optional">{tr("optional")}</span></h3><p>{tr("intro")}</p></div>
+        <h3>{tr("title")}<span className="mn-cd-snap-optional">{tr("optional")}</span></h3>
         <button type="button" className="mn-cd-ghost" disabled={!(canReset ?? Boolean(active))} onClick={onReset}>{tr("reset")}</button>
       </div>
       <div className={renderFormation ? "mn-cd-native-formation-scroll" : undefined}>
@@ -164,9 +164,9 @@ export default function SnapSkillPicker({ locale, choices, selections, cards, lo
           <div className="min-w-0 space-y-3">
             <button type="button" className="mn-cd-snap-none" onClick={() => slot !== null && commit(slot, null)}><span aria-hidden="true">–</span><strong>{tr("none")}</strong><span>{tr("noneHint")}</span></button>
             {loading ? <SiriusLoader locale={locale} compact className="mn-cd-snap-state" label={tr("loading")} /> : error ? <p className="mn-cd-snap-state" role="alert">{error}</p> : picker.sorted.length === 0 ? (
-              <div className="md3-surface p-8 text-center">
-                <p className="font-[var(--md-ref-typeface-brand)] text-lg text-[var(--md-sys-color-on-surface)]">{tr("empty")}</p>
-                <button type="button" onClick={picker.reset} className="md3-button md3-button--outlined mt-4">
+              <div className="mn-cd-empty">
+                <p>{tr("empty")}</p>
+                <button type="button" onClick={picker.reset} className="mn-cd-ghost">
                   {t(locale, "filter.reset")}
                 </button>
               </div>
@@ -178,12 +178,11 @@ export default function SnapSkillPicker({ locale, choices, selections, cards, lo
                   return <li key={key} data-skill-group={key} data-skill-kind={first.kind} data-skill-id={first.skillId} data-support-card-id={first.cardId} className="min-w-0">
                     <button type="button" aria-pressed={isStaged} title={title(first)}
                       onClick={() => { setRejection(null); setStaged({ key, level: isCurrent && slot !== null ? selections[slot]!.level : first.level }); }}
-                      className={`md3-state group flex w-full min-w-0 flex-col items-center gap-1 rounded-2xl border-[1.5px] p-1.5 text-center transition ${
-                        isStaged ? "border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] ring-2 ring-[var(--md-sys-color-primary)]" : "border-transparent hover:-translate-y-0.5 hover:border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-container-low)]"}`}>
+                      className="mn-cd-picker-option">
                       {art(first, "w-full")}
-                      <span className={`block w-full truncate text-xs font-black ${isStaged ? "text-[var(--md-sys-color-primary)]" : "text-[var(--md-sys-color-on-surface)]"}`}>{card?.name || title(first)}</span>
-                      <span className="block w-full truncate text-[10px] font-medium text-[var(--md-sys-color-on-surface-variant)]">{title(first)}</span>
-                      <span className={`block w-full truncate text-[9px] font-bold ${first.kind === "gekisou-support" ? "text-[var(--md-sys-color-primary)]" : "text-[var(--md-sys-color-on-surface-variant)]"}`}>{tr(`kind.${first.kind}`)}</span>
+                      <strong>{card?.name || title(first)}</strong>
+                      {card?.name && card.name !== title(first) && <span>{title(first)}</span>}
+                      <span>{tr(`kind.${first.kind}`)}</span>
                     </button>
                   </li>;
                 })}

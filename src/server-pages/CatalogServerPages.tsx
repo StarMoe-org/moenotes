@@ -111,7 +111,7 @@ export async function CardsServerPage({ locale }: { locale: AppLocale }) {
   ]);
   const cards = releasedFacets(allCards, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.cards.title" descriptionKey="seo.cards.description">
+    <PageHeader locale={locale} titleKey="nav.items.cards">
       <CardsExplorer
         locale={locale}
         initialCards={cards}
@@ -131,7 +131,7 @@ export async function SkillsServerPage({ locale }: { locale: AppLocale }) {
   ]);
   const cards = releasedFacets(allCards, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.skills.title" descriptionKey="seo.skills.description">
+    <PageHeader locale={locale} titleKey="nav.items.skills">
       <SkillsExplorer
         locale={locale}
         servers={servers}
@@ -151,7 +151,7 @@ export async function SupportCardsServerPage({ locale }: { locale: AppLocale }) 
   ]);
   const cards = releasedFacets(allCards, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.supportCards.title" descriptionKey="seo.supportCards.description">
+    <PageHeader locale={locale} titleKey="nav.items.supportCards">
       <SupportCardsExplorer servers={servers} locale={locale} initialSupportCards={cards} skillNames={skillNames} />
     </PageHeader>
   );
@@ -166,7 +166,7 @@ export async function MusicServerPage({ locale }: { locale: AppLocale }) {
   const songs = releasedFacets(allSongs, Date.now());
   const categoryNames: Array<[number, string]> = categories.map((category) => [category.id, category.name]);
   return (
-    <PageHeader locale={locale} titleKey="seo.music.title" descriptionKey="seo.music.description">
+    <PageHeader locale={locale} titleKey="nav.items.music">
       <MusicExplorer servers={servers} locale={locale} initialSongs={songs} categories={categoryNames} />
     </PageHeader>
   );
@@ -182,7 +182,7 @@ export async function CharactersServerPage({ locale }: { locale: AppLocale }) {
   const releasedBandIds = new Set(characters.characters.map((character) => character.bandId));
   characters.bands = characters.bands.filter((band) => releasedBandIds.has(band.id));
   return (
-    <PageHeader locale={locale} titleKey="seo.characters.title" descriptionKey="seo.characters.description">
+    <PageHeader locale={locale} titleKey="nav.items.characters" showFilter>
       <CharactersExplorer servers={servers} locale={locale} initialCharacters={characters} />
     </PageHeader>
   );
@@ -200,7 +200,7 @@ export async function EventsServerPage({ locale }: { locale: AppLocale }) {
   const publicBandIds = new Set(characters.filter((character) => releasedCharacterIds.has(character.id)).map((character) => character.bandId));
   const bandOptions: Array<[number, string]> = bands.filter((band) => publicBandIds.has(band.id)).map((band) => [band.id, band.name]);
   return (
-    <PageHeader locale={locale} titleKey="seo.eventList.title" descriptionKey="seo.eventList.description">
+    <PageHeader locale={locale} titleKey="nav.items.eventList" showFilter>
       <EventsExplorer
         servers={servers}
         locale={locale}
@@ -223,7 +223,7 @@ export async function GachaServerPage({ locale }: { locale: AppLocale }) {
   const publicBandIds = new Set(characters.filter((character) => releasedCharacterIds.has(character.id)).map((character) => character.bandId));
   const bandOptions: Array<[number, string]> = bands.filter((band) => publicBandIds.has(band.id)).map((band) => [band.id, band.name]);
   return (
-    <PageHeader locale={locale} titleKey="seo.gacha.title" descriptionKey="seo.gacha.description">
+    <PageHeader locale={locale} titleKey="nav.items.gacha" showFilter>
       <GachaExplorer servers={servers} locale={locale} initialGachas={gachas} bands={bandOptions} />
     </PageHeader>
   );
@@ -244,7 +244,7 @@ export async function CalendarServerPage({ locale }: { locale: AppLocale }) {
     .map((character) => ({ id: character.id, name: character.name }));
   const buildMonth = monthKey(monthOf(calendarDayAt(now, MASTER_TIME_ZONE)));
   return (
-    <PageHeader locale={locale} titleKey="seo.calendar.title" descriptionKey="seo.calendar.description">
+    <PageHeader locale={locale} titleKey="nav.items.calendar">
       <CalendarView
         locale={locale}
         data={data}
@@ -261,12 +261,10 @@ export async function StoryServerPage({
   locale,
   category,
   titleKey,
-  descriptionKey,
 }: {
   locale: AppLocale;
   category: StorySection;
   titleKey: string;
-  descriptionKey: string;
 }) {
   const [allStories, readerLookup, servers, characterData] = await Promise.all([
     getBuildStories(locale),
@@ -274,7 +272,7 @@ export async function StoryServerPage({
       ? getBuildStoryReaderLookup()
       : Promise.resolve({ characters: [], texts: [] }),
     getBuildServers(),
-    // The event filter lists every band of the build, not only those an event chapter happens to use.
+    // Include bands without event chapters in the event filter.
     category === "event" ? getBuildCharacters(locale) : Promise.resolve(null),
   ]);
   const now = Date.now();
@@ -285,7 +283,7 @@ export async function StoryServerPage({
   const readerTexts = readerLookup.texts.filter((text) => readerTextIds.has(text.id));
   const bands: Array<[number, string]> = characterData ? characterData.bands.map((band) => [band.id, band.name]) : [];
   return (
-    <PageHeader locale={locale} titleKey={titleKey} descriptionKey={descriptionKey}>
+    <PageHeader locale={locale} titleKey={titleKey}>
       <StoryExplorer
         locale={locale}
         servers={servers}
@@ -302,7 +300,7 @@ export async function StoryServerPage({
 export async function ItemsServerPage({ locale }: { locale: AppLocale }) {
   const [items, servers] = await Promise.all([getBuildItems(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.items.title" descriptionKey="seo.items.description">
+    <PageHeader locale={locale} titleKey="nav.items.items" showFilter>
       <ItemsExplorer servers={servers} locale={locale} initialItems={items} />
     </PageHeader>
   );
@@ -315,7 +313,7 @@ export async function BandItemsServerPage({ locale }: { locale: AppLocale }) {
     getBuildServers(),
   ]);
   return (
-    <PageHeader locale={locale} titleKey="seo.bandItems.title" descriptionKey="seo.bandItems.description">
+    <PageHeader locale={locale} titleKey="nav.items.bandItems" showFilter>
       <BandItemsExplorer servers={servers} locale={locale} initialItems={bandItems} initialBandNames={bandNames} />
     </PageHeader>
   );
@@ -329,7 +327,7 @@ export async function StampsServerPage({ locale }: { locale: AppLocale }) {
   ]);
   const stamps = releasedFacets(allStamps, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.stamps.title" descriptionKey="seo.stamps.description">
+    <PageHeader locale={locale} titleKey="nav.items.stamps" showFilter>
       <StampsExplorer servers={servers} locale={locale} initialStamps={stamps} initialBandNames={bandNames} />
     </PageHeader>
   );
@@ -343,7 +341,7 @@ export async function ComicsServerPage({ locale }: { locale: AppLocale }) {
   ]);
   const comics = releasedFacets(allComics, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.comics.title" descriptionKey="seo.comics.description">
+    <PageHeader locale={locale} titleKey="nav.items.comics" showFilter>
       <ComicsExplorer servers={servers} locale={locale} initialComics={comics} initialBandNames={bandNames} />
     </PageHeader>
   );
@@ -362,7 +360,7 @@ export async function TitlesServerPage({ locale }: { locale: AppLocale }) {
   const bandOptions: Array<[number, string]> = bands.filter((band) => publicBandIds.has(band.id)).map((band) => [band.id, band.name]);
   const characterOptions = publicCharacters.map((character) => ({ id: character.id, name: character.name, bandId: character.bandId }));
   return (
-    <PageHeader locale={locale} titleKey="seo.titles.title" descriptionKey="seo.titles.description">
+    <PageHeader locale={locale} titleKey="nav.items.titles" showFilter>
       <TitlesExplorer servers={servers} locale={locale} initialTitles={titles} bands={bandOptions} characters={characterOptions} />
     </PageHeader>
   );
@@ -371,7 +369,7 @@ export async function TitlesServerPage({ locale }: { locale: AppLocale }) {
 export async function BackgroundsServerPage({ locale }: { locale: AppLocale }) {
   const [backgrounds, servers] = await Promise.all([getBuildBackgrounds(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.backgrounds.title" descriptionKey="seo.backgrounds.description">
+    <PageHeader locale={locale} titleKey="nav.items.backgrounds" showFilter>
       <BackgroundsExplorer servers={servers} locale={locale} initialBackgrounds={backgrounds} />
     </PageHeader>
   );
@@ -380,7 +378,7 @@ export async function BackgroundsServerPage({ locale }: { locale: AppLocale }) {
 export async function ExchangeServerPage({ locale }: { locale: AppLocale }) {
   const [categories, servers] = await Promise.all([getBuildExchange(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.exchange.title" descriptionKey="seo.exchange.description">
+    <PageHeader locale={locale} titleKey="nav.items.exchange">
       <ExchangeExplorer servers={servers} locale={locale} initialCategories={categories} />
     </PageHeader>
   );
@@ -390,7 +388,7 @@ export async function RewardsServerPage({ locale }: { locale: AppLocale }) {
   const [allEntries, servers] = await Promise.all([getBuildRewardEntries(locale), getBuildServers()]);
   const entries = publicFacets(allEntries, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.rewards.title" descriptionKey="seo.rewards.description">
+    <PageHeader locale={locale} titleKey="nav.items.rewards" showFilter>
       <RewardsExplorer servers={servers} locale={locale} initialEntries={entries} />
     </PageHeader>
   );
@@ -400,7 +398,7 @@ export async function ShopServerPage({ locale }: { locale: AppLocale }) {
   const [allShops, servers] = await Promise.all([getBuildShops(locale), getBuildServers()]);
   const shops = releasedFacets(allShops, Date.now());
   return (
-    <PageHeader locale={locale} titleKey="seo.shop.title" descriptionKey="seo.shop.description">
+    <PageHeader locale={locale} titleKey="nav.items.shop">
       <ShopExplorer servers={servers} locale={locale} initialShops={shops} />
     </PageHeader>
   );
@@ -413,7 +411,7 @@ export async function MissionsServerPage({ locale }: { locale: AppLocale }) {
     getBuildServers(),
   ]);
   return (
-    <PageHeader locale={locale} titleKey="seo.missions.title" descriptionKey="seo.missions.description">
+    <PageHeader locale={locale} titleKey="nav.items.missions">
       <MissionsExplorer servers={servers} locale={locale} categories={categories} limitedGroups={limitedGroups} />
     </PageHeader>
   );
@@ -422,7 +420,7 @@ export async function MissionsServerPage({ locale }: { locale: AppLocale }) {
 export async function TgwCardServerPage({ locale }: { locale: AppLocale }) {
   const [card, servers] = await Promise.all([getBuildTgwCard(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.tgwCard.title" descriptionKey="seo.tgwCard.description">
+    <PageHeader locale={locale} titleKey="nav.items.tgwCard">
       <TgwCardView servers={servers} locale={locale} card={card} />
     </PageHeader>
   );
@@ -431,7 +429,7 @@ export async function TgwCardServerPage({ locale }: { locale: AppLocale }) {
 export async function RealLivesServerPage({ locale }: { locale: AppLocale }) {
   const [lives, servers] = await Promise.all([getBuildRealLives(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.realLives.title" descriptionKey="seo.realLives.description">
+    <PageHeader locale={locale} titleKey="nav.items.realLives">
       <RealLivesView servers={servers} locale={locale} lives={lives} />
     </PageHeader>
   );
@@ -444,7 +442,7 @@ export async function HelpServerPage({ locale }: { locale: AppLocale }) {
     getBuildProgressionReferences(),
   ]);
   return (
-    <PageHeader locale={locale} titleKey="seo.help.title" descriptionKey="seo.help.description">
+    <PageHeader locale={locale} titleKey="nav.items.help">
       <HelpExplorer
         locale={locale}
         servers={servers}
@@ -468,77 +466,44 @@ export async function GroupLandingServerPage({
   isGroupLanding: boolean;
 }) {
   if (!isGroupLanding) {
-    return <PageHeader locale={locale} titleKey={group.seo.titleKey} descriptionKey={group.seo.descriptionKey} />;
+    return <PageHeader locale={locale} titleKey={group.labelKey} />;
   }
   const children = getNavChildren(group);
   const [counts, covers] = await Promise.all([getBuildCatalogCounts(locale), getBuildCatalogCovers(locale)]);
-  const pictured = children.filter((item) => covers[item.id]);
-  const listed = children.filter((item) => !covers[item.id]);
 
   return (
-    <PageHeader locale={locale} titleKey={group.seo.titleKey} descriptionKey={group.seo.descriptionKey}>
-      <section>
-        {t(locale, "page.groupIntro") ? (
-          <p className="mb-6 max-w-3xl text-body-large text-on-surface-variant">{t(locale, "page.groupIntro")}</p>
-        ) : null}
-        {pictured.length > 0 ? (
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-7 lg:grid-cols-3 2xl:grid-cols-4">
-            {pictured.map((item) => {
-              const cover = covers[item.id]!;
-              const count = counts[item.id];
-              return (
-                <li key={item.id} className="min-w-0">
-                  <a href={localizePath(item.path, locale)} className="mn-hub-tile group block rounded-shape-lg">
-                    <span className="mn-hub-cover relative block aspect-video overflow-hidden rounded-shape-lg bg-surface-container-high">
-                      <img
-                        src={cover.url}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className={
-                          cover.fit === "contain"
-                            ? "absolute inset-0 m-auto max-h-full max-w-full object-contain p-6"
-                            : "h-full w-full object-cover object-[50%_25%]"
-                        }
-                      />
-                    </span>
-                    <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 px-1 sm:mt-3">
-                      <h2 className="min-w-0 truncate text-title-medium text-on-surface group-hover:text-primary sm:text-title-large">
-                        {t(locale, item.labelKey)}
-                      </h2>
-                      {count ? (
-                        <span className="shrink-0 text-label-large tabular-nums text-on-surface-variant">
-                          {t(locale, "filter.total", { total: count.toLocaleString(locale) })}
-                        </span>
-                      ) : null}
-                    </span>
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {listed.length > 0 ? (
-          <ul className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${pictured.length > 0 ? "mt-10" : ""}`}>
-            {listed.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <a
-                  href={localizePath(item.path, locale)}
-                  className="md3-state flex h-full items-start gap-4 rounded-shape-lg bg-surface-container-low p-4"
-                >
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-secondary-container text-on-secondary-container">
-                    <RouteGlyph icon={item.nav && item.nav.icon ? item.nav.icon : "sparkles"} routeId={item.id} className="h-6 w-6" />
-                  </span>
-                  <span className="min-w-0">
-                    <h2 className="text-title-medium text-on-surface">{t(locale, item.labelKey)}</h2>
-                    <p className="mt-1 line-clamp-2 text-body-medium text-on-surface-variant">{t(locale, item.seo.descriptionKey)}</p>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+    <PageHeader locale={locale} titleKey={group.labelKey}>
+      <ul className="paper grid grid-cols-1 gap-x-4 px-4 md:grid-cols-2 xl:grid-cols-3">
+        {children.map((item) => {
+          const cover = covers[item.id];
+          const count = counts[item.id];
+          return (
+            <li key={item.id} className="min-w-0 border-b border-divider last:border-0">
+              <a href={localizePath(item.path, locale)} className="interactive flex h-full min-h-14 items-center gap-4 py-2 hover:text-primary">
+                {cover ? (
+                  <img
+                    src={cover.url}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className={`h-14 w-24 shrink-0 rounded bg-subtle ${cover.fit === "contain" ? "object-contain" : "object-cover object-[50%_25%]"}`}
+                  />
+                ) : (
+                  <RouteGlyph icon={item.nav && item.nav.icon ? item.nav.icon : "sparkles"} routeId={item.id} className="mx-2 size-6 shrink-0 text-primary" />
+                )}
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <h2 className="text-subtitle">{t(locale, item.labelKey)}</h2>
+                  {count !== undefined && (
+                    <p className="text-caption tabular-nums text-muted">
+                      {t(locale, "filter.total", { total: count.toLocaleString(locale) })}
+                    </p>
+                  )}
+                </div>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
     </PageHeader>
   );
 }
@@ -562,18 +527,18 @@ export function LegalServerPage({
   const parts = (text: string) => text.split("{repo}");
 
   return (
-    <PageHeader locale={locale} titleKey={`seo.${document}.title`} descriptionKey={`seo.${document}.description`}>
-      <article className="md3-surface max-w-4xl p-5 sm:p-8">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-small text-on-surface-variant">
+    <PageHeader locale={locale} titleKey={`seo.${document}.title`}>
+      <article className="paper max-w-4xl px-4 text-sm leading-6 [overflow-wrap:anywhere] sm:px-6">
+        <p className="flex flex-wrap gap-x-4 gap-y-2 border-b border-divider py-4 text-caption text-muted">
           <time dateTime={texts.updated}>{texts.updatedLabel.replace("{date}", updated)}</time>
-          <span className="opacity-70">{texts.draftNotice}</span>
+          <span>{texts.draftNotice}</span>
         </p>
-        <div className="mt-6 space-y-8">
+        <div className="divide-y divide-divider">
           {doc.sections.map((section) => (
-            <section key={section.title}>
-              <h2 className="font-[var(--md-ref-typeface-brand)] text-title-large text-on-surface">{section.title}</h2>
+            <section key={section.title} className="space-y-2 py-4">
+              <h2 className="text-subtitle">{section.title}</h2>
               {section.paragraphs?.map((paragraph, pIdx) => (
-                <p key={pIdx} className="mt-3 text-body-medium leading-7 text-on-surface-variant">
+                <p key={pIdx}>
                   {parts(paragraph).map((chunk, index) => (
                     <span key={index}>
                       {index > 0 && repo && (
@@ -581,7 +546,7 @@ export function LegalServerPage({
                           href={repo}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="break-all font-bold text-primary underline underline-offset-4"
+                          className="break-all text-primary underline underline-offset-2"
                         >
                           {repo}
                         </a>
@@ -592,7 +557,7 @@ export function LegalServerPage({
                 </p>
               ))}
               {section.items && (
-                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-body-medium leading-7 text-on-surface-variant">
+                <ul className="list-disc space-y-1 pl-6">
                   {section.items.map((item, idx) => (
                     <li key={idx}>{item}</li>
                   ))}
@@ -602,7 +567,7 @@ export function LegalServerPage({
           ))}
         </div>
         {document === "license" && (
-          <p className="mt-6 text-body-medium leading-7 text-on-surface-variant">
+          <p className="border-t border-divider py-4 text-caption text-muted">
             {t(locale, "deckWorkspace.solver.haneokaAttribution")} —{" "}
             <a href={haneokaUrl} className="text-primary underline">
               {haneokaUrl}

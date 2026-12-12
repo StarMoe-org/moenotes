@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@mui/material/Button";
 import type { AppLocale } from "@/config/locales";
 import { PRIMARY_SERVER } from "@/config/servers";
@@ -56,13 +56,12 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(1);
   const [overlayMode, setOverlayMode] = useState<PuzzleOverlayMode>("numbered");
-  const [skipTransition, setSkipTransition] = useState<boolean>(false);
 
   const [dialogOpen, setDialogOpen] = useState<boolean>(false);
   const [restoredFromUrl, setRestoredFromUrl] = useState<boolean>(false);
 
   const { showSpoiler, now } = useSpoilerSetting();
-  const playTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [retry, setRetry] = useState(0);
 
   const loadIndex = useCallback(() => {
     setIndexError(null);
@@ -77,20 +76,16 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
       });
   }, []);
 
-  // Load index.jsonl on mount
   useEffect(() => {
     loadIndex();
   }, [loadIndex]);
 
-  // Available music IDs from puzzle index
   const availableMusicIds = useMemo(() => new Set(puzzleIndex.map((item) => item.musicId)), [puzzleIndex]);
 
-  // Songs that have puzzle solutions
   const availableSongs = useMemo(() => {
     return songs.filter((s) => availableMusicIds.has(s.id));
   }, [songs, availableMusicIds]);
 
-  // Read URL query params on initial mount after index is loaded
   useEffect(() => {
     if (!indexLoaded || restoredFromUrl) return;
 
@@ -105,7 +100,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
       if (availableMusicIds.has(parsed)) initialMusicId = parsed;
     }
     if (initialMusicId === null && availableSongs.length > 0) {
-      // Pick first non-spoiler song by default to prevent landing on a locked spoiler page
       const nonSpoiler = availableSongs.find((s) => showSpoiler || !isSpoiler(s.startAt, now));
       initialMusicId = nonSpoiler?.id ?? availableSongs[0]?.id ?? null;
     }
@@ -128,7 +122,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     setRestoredFromUrl(true);
   }, [indexLoaded, availableMusicIds, availableSongs, restoredFromUrl, showSpoiler, now]);
 
-  // Available grids for current musicId
   const availableGridsForSelected = useMemo(() => {
     if (!selectedMusicId) return [];
     return puzzleIndex
@@ -137,7 +130,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
       .sort((a, b) => a - b);
   }, [puzzleIndex, selectedMusicId]);
 
-  // Fallback to valid available grid when switching songs if current grid is missing
   useEffect(() => {
     if (
       availableGridsForSelected.length > 0 &&
@@ -149,11 +141,11 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     }
   }, [availableGridsForSelected, selectedGrid]);
 
-  // Fetch solution when (musicId, grid) changes
   useEffect(() => {
     if (!selectedMusicId || !selectedGrid) return;
     let active = true;
     setLoadingSolution(true);
+    setSolution(null);
     setSolutionError(null);
     setIsPlaying(false);
 
@@ -176,9 +168,9 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     return () => {
       active = false;
     };
-  }, [selectedMusicId, selectedGrid]);
+  }, [selectedMusicId, selectedGrid, retry]);
 
-  // Sync state to URL - skip during active autoplay to prevent exceeding browser replaceState rate limit
+  // Autoplay would exceed the browser limit for replaceState.
   useEffect(() => {
     if (!restoredFromUrl || !selectedMusicId || isPlaying) return;
     const url = new URL(window.location.href);
@@ -192,28 +184,17 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     replaceUrl(`${url.pathname}${url.search}`);
   }, [restoredFromUrl, selectedMusicId, selectedGrid, currentStep, isPlaying]);
 
-  // Autoplay ticker
   useEffect(() => {
-    if (!isPlaying || !solution) {
-      if (playTimerRef.current) clearInterval(playTimerRef.current);
-      return;
-    }
-
-    const intervalMs = SPEED_TO_DURATION[speed] ?? 320;
-    playTimerRef.current = setInterval(() => {
-      setCurrentStep((prev) => {
-        if (prev >= solution.steps.length) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, intervalMs);
-
-    return () => {
-      if (playTimerRef.current) clearInterval(playTimerRef.current);
-    };
+    if (!isPlaying || !solution) return;
+    const timer = setInterval(() => {
+      setCurrentStep((value) => Math.min(value + 1, solution.steps.length));
+    }, SPEED_TO_DURATION[speed] ?? 320);
+    return () => clearInterval(timer);
   }, [isPlaying, solution, speed]);
+
+  useEffect(() => {
+    if (solution && currentStep >= solution.steps.length) setIsPlaying(false);
+  }, [solution, currentStep]);
 
   const selectedSong = useMemo(
     () => songs.find((s) => s.id === selectedMusicId) ?? null,
@@ -233,7 +214,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
 
   const totalSteps = solution?.steps.length ?? 0;
 
-  // Board state calculation
   const currentBoard = useMemo(() => {
     if (!solution) return [];
     return getBoardAtStep(solution, currentStep);
@@ -249,7 +229,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     return solution.steps[currentStep - 1] ?? null;
   }, [solution, currentStep]);
 
-  // Controls callbacks
   const handlePlayPause = useCallback(() => {
     if (currentStep >= totalSteps) {
       setCurrentStep(0);
@@ -259,47 +238,17 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     }
   }, [currentStep, totalSteps]);
 
-  const handleReset = useCallback(() => {
+  const handleSeek = (step: number) => {
     setIsPlaying(false);
-    setSkipTransition(true);
-    setCurrentStep(0);
-    requestAnimationFrame(() => setSkipTransition(false));
-  }, []);
-
-  const handlePrevStep = useCallback(() => {
-    setIsPlaying(false);
-    setCurrentStep((prev) => Math.max(0, prev - 1));
-  }, []);
-
-  const handleNextStep = useCallback(() => {
-    setIsPlaying(false);
-    setCurrentStep((prev) => Math.min(totalSteps, prev + 1));
-  }, [totalSteps]);
-
-  const handleJumpToGoal = useCallback(() => {
-    setIsPlaying(false);
-    setSkipTransition(true);
-    setCurrentStep(totalSteps);
-    requestAnimationFrame(() => setSkipTransition(false));
-  }, [totalSteps]);
-
-  const handleSeek = useCallback(
-    (step: number) => {
-      setIsPlaying(false);
-      setSkipTransition(true);
-      setCurrentStep(step);
-      requestAnimationFrame(() => setSkipTransition(false));
-    },
-    [],
-  );
+    setCurrentStep(step);
+  };
 
   const isUnreleased = Boolean(selectedSong?.startAt && isSpoiler(selectedSong.startAt, now));
 
-  // Network error state for index
   if (indexError) {
     return (
-      <div className="md3-surface flex flex-col items-center justify-center gap-4 rounded-2xl border border-outline-variant p-8 text-center sm:p-12">
-        <p className="text-body-large text-on-surface-variant">{indexError}</p>
+      <div className="paper flex flex-col items-center justify-center gap-2 p-4 text-center" role="alert">
+        <p className="text-sm text-muted">{indexError}</p>
         <Button variant="contained" onClick={loadIndex}>
           {t(locale, "songPuzzle.retry")}
         </Button>
@@ -308,24 +257,23 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner: Selected Song Info & Picker Trigger */}
+    <div className="space-y-2">
       {selectedSong && (
-        <div className="md3-surface flex flex-col gap-4 p-4 sm:flex-row sm:items-center justify-between lg:p-5 rounded-2xl border border-outline-variant/60">
-          <div className="flex min-w-0 flex-1 items-center gap-4">
+        <div className="paper flex flex-wrap items-center justify-between gap-2 p-2 sm:px-4">
+          <div className="flex min-w-0 flex-1 basis-44 items-center gap-2">
             <img
-              className="h-16 w-16 shrink-0 rounded-xl border border-outline-variant bg-surface-container-highest object-cover shadow-xs"
+              className="size-12 shrink-0 rounded-[2px] bg-subtle object-cover"
               src={selectedSong.jacketUrl}
               alt=""
             />
             <div className="min-w-0">
               <a
                 href={localizePath(`${getRoutePathById("music")}/${selectedSong.id}`, locale)}
-                className="block truncate font-[var(--md-ref-typeface-brand)] text-title-large font-bold text-on-surface hover:text-primary transition-colors sm:text-headline-small"
+                className="block truncate text-subtitle text-ink hover:text-primary"
               >
                 {songTitle}
               </a>
-              <div className="mt-1 flex min-w-0 items-center gap-1.5 text-label-medium text-on-surface-variant">
+              <div className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted">
                 <img
                   className="h-4 w-auto shrink-0 object-contain"
                   src={getBandSmallIconUrl(selectedSong.bandId)}
@@ -337,31 +285,17 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
             </div>
           </div>
 
-          <Button
-            variant="outlined"
-            onClick={() => setDialogOpen(true)}
-            sx={{
-              borderRadius: "9999px",
-              borderColor: "var(--md-sys-color-outline-variant)",
-              color: "var(--md-sys-color-primary)",
-              textTransform: "none",
-            }}
-          >
+          <Button variant="outlined" onClick={() => setDialogOpen(true)}>
             {t(locale, "songPuzzle.changeSong")}
           </Button>
         </div>
       )}
 
-      {/* When current song is unreleased and spoilers are disabled, show SpoilerNotice in content area while retaining song banner */}
       {!showSpoiler && isUnreleased ? (
-        <div className="space-y-5">
-          <SpoilerNotice locale={locale} />
-        </div>
+        <SpoilerNotice locale={locale} />
       ) : (
-        /* Main Interactive Stage Grid */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left column: Puzzle Board Canvas */}
-          <div className="lg:col-span-7 flex flex-col items-center">
+        <div className="grid min-w-0 items-start gap-2 lg:grid-cols-[minmax(0,500px)_minmax(0,1fr)] lg:gap-4">
+          <div className="flex min-w-0 justify-center">
             {selectedSong && solution && currentBoard.length > 0 ? (
               <PuzzleStage
                 jacketUrl={selectedSong.jacketUrl}
@@ -370,30 +304,16 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
                 goal={solution.meta.goal}
                 isSolved={isSolved}
                 overlayMode={overlayMode}
-                stepTransitionDurationMs={SPEED_TO_DURATION[speed] ?? 320}
-                skipTransition={skipTransition}
                 lastStep={lastStep}
               />
             ) : (
-              <div className="flex aspect-square w-full max-w-[500px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-outline-variant bg-surface-container-lowest text-on-surface-variant p-6 text-center">
-                {loadingSolution ? (
+              <div className="flex aspect-square w-full max-w-[500px] flex-col items-center justify-center gap-2 rounded-[2px] bg-subtle p-4 text-center text-muted" role="status">
+                {!indexLoaded || loadingSolution ? (
                   <span>{t(locale, "songPuzzle.loading")}</span>
                 ) : solutionError ? (
                   <>
                     <span className="text-error">{solutionError}</span>
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      onClick={() => {
-                        if (selectedMusicId) {
-                          setLoadingSolution(true);
-                          fetchPuzzleSolution(selectedMusicId, selectedGrid)
-                            .then(setSolution)
-                            .catch(() => {})
-                            .finally(() => setLoadingSolution(false));
-                        }
-                      }}
-                    >
+                    <Button variant="outlined" size="small" onClick={() => setRetry((n) => n + 1)}>
                       {t(locale, "songPuzzle.retry")}
                     </Button>
                   </>
@@ -404,14 +324,12 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
             )}
           </div>
 
-          {/* Right column: Info & Controls */}
-          <div className="lg:col-span-5 flex flex-col gap-4">
+          <div className="paper min-w-0 divide-y divide-divider">
             <PuzzleMetaCard
               locale={locale}
               currentGrid={selectedGrid}
               availableGrids={availableGridsForSelected}
-              meta={solution?.meta ?? null}
-              indexItem={currentIndexItem}
+              meta={solution?.meta ?? currentIndexItem}
               onGridChange={(g) => {
                 setSelectedGrid(g);
                 setCurrentStep(0);
@@ -427,10 +345,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
               speed={speed}
               overlayMode={overlayMode}
               onPlayPause={handlePlayPause}
-              onReset={handleReset}
-              onPrevStep={handlePrevStep}
-              onNextStep={handleNextStep}
-              onJumpToGoal={handleJumpToGoal}
               onSeek={handleSeek}
               onSpeedChange={setSpeed}
               onOverlayModeChange={setOverlayMode}
@@ -442,7 +356,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
                 grid={selectedGrid}
                 steps={solution.steps}
                 currentStep={currentStep}
-                isPlaying={isPlaying}
                 onSelectStep={handleSeek}
               />
             )}
@@ -450,7 +363,6 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
         </div>
       )}
 
-      {/* Song selection dialog */}
       <MusicSelectDialog
         locale={locale}
         songs={availableSongs}

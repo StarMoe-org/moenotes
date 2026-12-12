@@ -4,7 +4,7 @@
  * could not be exported; the asset host sends `Access-Control-Allow-Origin: *` and the logo is same-origin.
  */
 
-import { MD3_DEFAULT_SEED, md3Colors } from "@/lib/md3/scheme";
+import { defaults } from "@/lib/theme/palette";
 
 export const SHARE_WIDTH = 1080;
 export const SHARE_HEIGHT = 1440;
@@ -30,19 +30,17 @@ export interface ShareImageContent {
   profileCardUrl: string | null;
 }
 
-// The default Material 3 light scheme (src/lib/md3/scheme.ts): the image looks the same whatever theme or band
-// color the page is in.
-const scheme = md3Colors(MD3_DEFAULT_SEED, false);
+const scheme = defaults.light;
 const colors = {
-  bg: scheme.surface!,
-  bgDeep: scheme.surfaceContainerHigh!,
-  paper: `${scheme.surfaceContainerLow!}f0`,
-  text: scheme.onSurface!,
-  muted: scheme.onSurfaceVariant!,
-  border: scheme.outlineVariant!,
-  cream: scheme.surfaceContainerHighest!,
+  bg: scheme.page!,
+  bgDeep: scheme.hover!,
+  paper: `${scheme.paper!}f0`,
+  text: scheme.ink!,
+  muted: scheme.muted!,
+  border: scheme.divider!,
+  cream: scheme.track!,
   accent: scheme.primary!,
-  accentSoft: scheme.secondaryContainer!,
+  accentSoft: scheme.primaryLight!,
 };
 
 function loadImage(url: string): Promise<HTMLImageElement> {

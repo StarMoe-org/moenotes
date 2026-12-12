@@ -1,5 +1,6 @@
 "use client";
 
+import CircularProgress from "@mui/material/CircularProgress";
 import { useEffect, useState } from "react";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
@@ -34,9 +35,7 @@ export interface DailyLeaderboardProps {
   tiers: DailyTierId[];
   tier: DailyTierId;
   onTierChange: (tier: DailyTierId) => void;
-  /** Bumped after a ranked run finishes, to show the new standing. */
   refreshKey: number;
-  /** This visitor can play ranked (or sign in to): an empty board invites them. */
   canRank: boolean;
 }
 
@@ -46,7 +45,6 @@ function avatarOf(player: DailyPlayer): string | null {
   return accountAvatarUrl({ name: player.name, username: null, picture: player.picture ?? null, avatar: player.avatar ?? null });
 }
 
-/** One tier's ranked results of a day: today or one of the 30 days before. */
 export default function DailyLeaderboard({ locale, api, today, tiers, tier, onTierChange, refreshKey, canRank }: DailyLeaderboardProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const [date, setDate] = useState(today);
@@ -55,7 +53,6 @@ export default function DailyLeaderboard({ locale, api, today, tiers, tier, onTi
   const [attempt, setAttempt] = useState(0);
   const key = `${date}|${tier}`;
 
-  // A new day moves the picker along with it.
   useEffect(() => setDate(today), [today]);
 
   useEffect(() => {
@@ -76,15 +73,15 @@ export default function DailyLeaderboard({ locale, api, today, tiers, tier, onTi
   const meInList = data?.entries.some((entry) => entry.me) ?? false;
 
   return (
-    <section className="gm-panel gm-stack" style={{ gap: 14 }} aria-labelledby="gm-board-title">
+    <section className="paper gm-panel gm-stack" aria-labelledby="gm-board-title">
       <div className="gm-between">
-        <h2 id="gm-board-title" className="gm-panel-title gm-row" style={{ gap: 8 }}>
+        <h2 id="gm-board-title" className="gm-panel-title gm-row">
           <GuessIcon name="trophy" size={20} />
           {tr("daily.board.title")}
         </h2>
         {data && <span className="gm-muted gm-num">{tr("daily.board.players", { count: data.totalPlayers })}</span>}
       </div>
-      <div className="gm-between" style={{ alignItems: "flex-end" }}>
+      <div className="gm-between">
         <ToggleButtonGroup exclusive size="small" value={tier} onChange={(_, next: DailyTierId | null) => next && onTierChange(next)} aria-label={tr("results.difficulty")} className="gm-segmented">
           {tiers.map((id) => (
             <ToggleButton key={id} value={id}>
@@ -102,15 +99,15 @@ export default function DailyLeaderboard({ locale, api, today, tiers, tier, onTi
       </div>
 
       {failed ? (
-        <div className="gm-state" style={{ padding: "12px 0" }} role="alert">
+        <div className="gm-state" role="alert">
           <p className="gm-state-text">{tr("daily.board.failed")}</p>
           <Button variant="outlined" onClick={() => setAttempt((n) => n + 1)} startIcon={<GuessIcon name="refresh" />}>
             {tr("daily.retry")}
           </Button>
         </div>
       ) : !data ? (
-        <div className="gm-state" style={{ padding: "12px 0" }}>
-          <span className="gm-spinner" role="img" aria-label={tr("daily.board.loading")} />
+        <div className="gm-state">
+          <CircularProgress size={32} aria-label={tr("daily.board.loading")} />
         </div>
       ) : !data.entries.length ? (
         <p className="gm-muted gm-board-empty">
@@ -138,12 +135,12 @@ function BoardRow({ locale, entry }: { locale: AppLocale; entry: DailyLeaderboar
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const game = entry.game && isGameServer(entry.game.server) && /^\d+$/.test(entry.game.profileId) ? entry.game : null;
   return (
-    <li className={`gm-board-row${entry.me ? " is-me" : ""}${entry.rank <= 3 ? ` is-top is-top-${entry.rank}` : ""}`}>
+    <li className={`gm-board-row${entry.me ? " is-me" : ""}${entry.rank <= 3 ? " is-top" : ""}`}>
       <span className="gm-board-rank gm-num">{entry.rank}</span>
-      <AccountAvatar url={avatarOf(entry.player)} name={entry.player.name} className="h-9 w-9 rounded-full text-label-large" />
+      <AccountAvatar url={avatarOf(entry.player)} name={entry.player.name} className="h-9 w-9 rounded-full text-label" />
       <div className="gm-board-who">
         <span className="gm-board-name">
-          {entry.player.name}
+          <span className="gm-ellipsis">{entry.player.name}</span>
           {entry.me && <span className="gm-chip gm-board-you">{tr("daily.board.me")}</span>}
         </span>
         {game && isGameServer(game.server) && (

@@ -1,8 +1,3 @@
-/**
- * Line icons shared by the shell and the shared components (24dp grid, 2px stroke, round caps), in the site's own
- * hand-drawn set (see RouteGlyph for route icons). Material 3 sizes: 24px in icon buttons and navigation, 18px in
- * buttons and chips; pass the size through `className`.
- */
 import type { ReactNode, SVGProps } from "react";
 
 const paths = {
@@ -25,6 +20,8 @@ const paths = {
   logout: <><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="m10 17-5-5 5-5" /><path d="M5 12h11" /></>,
   more: <><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></>,
   filter: <path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" />,
+  ranking: <path d="M3 19h18M4 19v-8h5v8M9 19V5h6v14M15 13h5v6" />,
+  chart: <path d="M3 4v16h18M6 14l5-6 4 4 6-8" />,
   keyboard: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
   play: <path d="M7 5v14l12-7z" />,
   pause: <><path d="M8 5v14" /><path d="M16 5v14" /></>,

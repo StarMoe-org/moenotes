@@ -10,11 +10,9 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import AccentColorPicker, { buildAccentCatalogue, findSelectedAccentChoice } from "@/components/shared/AccentColorPicker";
 import { Icon, type IconName } from "@/components/shared/icons";
 import PrimaryTabs from "@/components/shared/PrimaryTabs";
-import { withMd3 } from "@/components/md3/Md3Provider";
 import type { AppLocale } from "@/config/locales";
 import { LOCALE_LABELS, SUPPORTED_LOCALES, flagIconSrc } from "@/config/locales";
 import { GAME_SERVER_PROFILES, GAME_SERVERS, flagIconSrc as serverFlagIconSrc } from "@/config/servers";
@@ -51,11 +49,9 @@ import type { AppSettings } from "@/types/settings";
 interface SettingsDrawerProps {
   locale: AppLocale;
   pathname: string;
-  /** Band and character colors the theme color choice offers (build time, src/lib/masterdata/build-settings.ts). */
   bands?: ThemeBandColor[];
 }
 
-/** MoeSekai's grouping: how the site looks, what it shows, what the browser keeps. */
 type SettingsTab = "appearance" | "content" | "data";
 const SETTINGS_TABS: readonly { key: SettingsTab; icon: IconName }[] = [
   { key: "appearance", icon: "palette" },
@@ -65,67 +61,32 @@ const SETTINGS_TABS: readonly { key: SettingsTab; icon: IconName }[] = [
 
 const COLOR_SCHEME_ICONS: Record<AppSettings["colorScheme"], IconName> = { system: "monitor", light: "sun", dark: "moon" };
 
-/** The floating side sheet, as MoeSekai floats it: 12px off the viewport edges, extra-large corners, elevation 3. */
-const SIDE_SHEET_SX = {
-  "& > .MuiDrawer-paper": {
-    top: 12,
-    right: 12,
-    bottom: 12,
-    height: "auto",
-    width: 480,
-    maxWidth: "calc(100vw - 24px)",
-    borderRadius: "var(--md-sys-shape-corner-extra-large)",
-    boxShadow: "var(--md-sys-elevation-level3)",
-  },
-};
-const BOTTOM_SHEET_SX = { "& > .MuiDrawer-paper": { maxHeight: "92dvh" } };
-
-/** Settings as a Material 3 modal sheet: floating at the side on wide screens, a bottom sheet on phones. */
 function SettingsDrawer({ locale, pathname, bands = [] }: SettingsDrawerProps) {
   const { isOpen, close } = useOverlay("settings");
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const id = useId();
   const titleId = `${id}-title`;
   const isTop = useOverlayLayer(`settings-${id}`, isOpen, close);
-  // Phones get the bottom sheet below the breakpoint where src/components/shared/Modal.tsx goes full screen.
-  const bottom = useMediaQuery("(max-width: 599.95px)");
-
-  const header = (
-    <>
-      <h2 id={titleId} className="min-w-0 flex-1 truncate font-[var(--md-ref-typeface-brand)] text-title-large text-on-surface">{t(locale, "settings.title")}</h2>
-      <IconButton aria-label={t(locale, "actions.close")} onClick={close}>
-        <Icon name="close" />
-      </IconButton>
-    </>
-  );
 
   return (
     <SwipeableDrawer
-      anchor={bottom ? "bottom" : "right"}
+      anchor="right"
       open={isOpen}
-      // Swiping only closes the sheet: it opens from the settings button.
       disableSwipeToOpen
       onOpen={() => undefined}
-      // Escape only closes the top layer; a swipe closes without an event.
       onClose={(event?: SyntheticEvent<unknown>) => {
         if (event?.type === "keydown" && !isTop()) return;
         close();
       }}
-      // Closed, the sheet unmounts: the data tab measures the caches again each time it opens.
       ModalProps={{ keepMounted: false }}
-      sx={bottom ? BOTTOM_SHEET_SX : SIDE_SHEET_SX}
-      slotProps={{ paper: { role: "dialog", "aria-modal": true, "aria-labelledby": titleId } }}
+      slotProps={{ paper: { role: "dialog", "aria-modal": true, "aria-labelledby": titleId, sx: { width: "min(100vw, 440px)" } } }}
     >
-      {bottom ? (
-        <>
-          <div aria-hidden="true" className="flex shrink-0 justify-center py-4">
-            <span className="h-1 w-8 rounded-full bg-on-surface-variant/40" />
-          </div>
-          <div className="flex shrink-0 items-center gap-2 pb-2 pl-6 pr-3">{header}</div>
-        </>
-      ) : (
-        <div className="flex h-[72px] shrink-0 items-center gap-2 pl-6 pr-3">{header}</div>
-      )}
+      <div className="flex h-[var(--app-bar-height)] shrink-0 items-center gap-2 pl-4 pr-2">
+        <h2 id={titleId} className="min-w-0 flex-1 truncate text-heading text-ink">{t(locale, "settings.title")}</h2>
+        <IconButton aria-label={t(locale, "actions.close")} onClick={close}>
+          <Icon name="close" />
+        </IconButton>
+      </div>
       <PrimaryTabs
         tabs={SETTINGS_TABS.map(({ key, icon }) => ({ value: key, label: t(locale, `settings.tabs.${key}`), icon: <Icon name={icon} /> }))}
         value={tab}
@@ -139,13 +100,11 @@ function SettingsDrawer({ locale, pathname, bands = [] }: SettingsDrawerProps) {
         role="tabpanel"
         id={`${id}-panel`}
         aria-labelledby={`${id}-${tab}-tab`}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4"
       >
-        <div key={tab} className="mn-tab-enter">
-          {tab === "appearance" ? <AppearanceSettings locale={locale} pathname={pathname} bands={bands} />
-            : tab === "content" ? <ContentSettings locale={locale} />
-            : <DataSettings locale={locale} />}
-        </div>
+        {tab === "appearance" ? <AppearanceSettings locale={locale} pathname={pathname} bands={bands} />
+          : tab === "content" ? <ContentSettings locale={locale} />
+          : <DataSettings locale={locale} />}
       </div>
     </SwipeableDrawer>
   );
@@ -181,8 +140,8 @@ export function AppearanceSettings({ locale, pathname, bands = [] }: SettingsDra
       <Section
         title={t(locale, "settings.accent.title")}
         aside={accent && (
-          <span aria-hidden="true" className="flex min-w-0 max-w-[70%] items-center gap-2 text-body-medium text-on-surface-variant">
-            <span className="h-4 w-4 shrink-0 rounded-full border border-outline-variant/60" style={{ background: accent.color }} />
+          <span aria-hidden="true" className="flex min-w-0 max-w-[70%] items-center gap-2 text-sm text-muted">
+            <span className="h-4 w-4 shrink-0 rounded-full border border-divider/60" style={{ background: accent.color }} />
             <span className="truncate">{accent.displayLabel}</span>
           </span>
         )}
@@ -215,7 +174,6 @@ export function AppearanceSettings({ locale, pathname, bands = [] }: SettingsDra
             const next = event.target.value as AppLocale;
             if (next !== locale) window.location.href = switchLocalePath(pathname, next);
           }}
-          sx={SELECT_SX}
           slotProps={{
             select: { IconComponent: SelectChevron, renderValue: (value) => <span className="flex items-center gap-3">{flag(flagIconSrc(value as AppLocale))}{LOCALE_LABELS[value as AppLocale]}</span> },
             htmlInput: { "aria-label": t(locale, "settings.language") },
@@ -228,13 +186,12 @@ export function AppearanceSettings({ locale, pathname, bands = [] }: SettingsDra
             </MenuItem>
           ))}
         </TextField>
-        <p className="mt-2 text-body-small text-on-surface-variant">{t(locale, "settings.machineTranslationNotice")}</p>
+        <p className="mt-2 text-caption text-muted">{t(locale, "settings.machineTranslationNotice")}</p>
       </Section>
     </div>
   );
 }
 
-/** What the site shows: the default game server, song titles, and spoilers. */
 export function ContentSettings({ locale }: { locale: AppLocale }) {
   const { settings, updateSettings } = useSettings();
   const serverFlag = (value: AppSettings["gameServer"]) => flag(serverFlagIconSrc(value === "auto" ? defaultGameServer(locale) : value));
@@ -252,7 +209,6 @@ export function ContentSettings({ locale }: { locale: AppLocale }) {
           size="small"
           value={settings.gameServer}
           onChange={(event) => updateSettings({ gameServer: event.target.value as AppSettings["gameServer"] })}
-          sx={SELECT_SX}
           slotProps={{
             select: { IconComponent: SelectChevron, renderValue: (value) => <span className="flex items-center gap-3">{serverFlag(value as AppSettings["gameServer"])}{serverLabel(value as AppSettings["gameServer"])}</span> },
             htmlInput: { "aria-label": t(locale, "settings.gameServer") },
@@ -274,7 +230,6 @@ export function ContentSettings({ locale }: { locale: AppLocale }) {
   );
 }
 
-/** MasterData version inspection and manual cache-bypass refresh, modeled after MoeSekai's Settings Data tab. */
 function MasterDataVersionSection({ locale }: { locale: AppLocale }) {
   const { settings } = useSettings();
   const activeServer = settings.gameServer === "auto" ? defaultGameServer(locale) : settings.gameServer;
@@ -326,39 +281,39 @@ function MasterDataVersionSection({ locale }: { locale: AppLocale }) {
     <Section
       title={t(locale, "settings.data.versionTitle")}
       aside={
-        <span className="flex items-center gap-1.5 text-label-medium text-on-surface-variant">
+        <span className="flex items-center gap-1.5 text-caption text-muted">
           {flag(serverFlagIconSrc(activeServer))}
           <span>{t(locale, `gameServer.names.${activeServer}`)}</span>
         </span>
       }
     >
-      <div className="rounded-shape-lg bg-surface-container p-4">
-        <dl className="space-y-2.5 text-body-medium">
+      <div className="rounded bg-subtle p-4">
+        <dl className="space-y-2.5 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-on-surface-variant">{t(locale, "settings.data.cloudVersion")}</dt>
-            <dd className="truncate font-mono text-label-large text-on-surface" title={cloudRaw ?? undefined}>
+            <dt className="text-muted">{t(locale, "settings.data.cloudVersion")}</dt>
+            <dd className="truncate font-mono text-label text-ink" title={cloudRaw ?? undefined}>
               {checking
                 ? t(locale, "settings.data.checking")
                 : cloudLabel || t(locale, "settings.data.loadFailed")}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-on-surface-variant">{t(locale, "settings.data.localVersion")}</dt>
+            <dt className="text-muted">{t(locale, "settings.data.localVersion")}</dt>
             <dd
-              className={`flex min-w-0 items-center gap-1.5 font-mono text-label-large ${
-                hasUpdate ? "font-medium text-tertiary" : "text-on-surface"
+              className={`flex min-w-0 items-center gap-1.5 font-mono text-label ${
+                hasUpdate ? "font-medium text-tertiary" : "text-ink"
               }`}
               title={currentLocalRaw ?? undefined}
             >
               <span className="truncate">{localLabel || "—"}</span>
               {isUpToDate && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-shape-full bg-primary/12 px-2 py-0.5 font-sans text-label-small text-primary">
+                <span className="inline-flex shrink-0 items-center gap-0.5 bg-primary/12 px-2 py-0.5 font-sans text-caption text-primary">
                   <Icon name="check" className="h-3.5 w-3.5" />
                   {t(locale, "settings.data.upToDate")}
                 </span>
               )}
               {hasUpdate && (
-                <span className="inline-flex shrink-0 items-center rounded-shape-full bg-tertiary-container px-2 py-0.5 font-sans text-label-small text-on-tertiary-container">
+                <span className="inline-flex shrink-0 items-center bg-tertiary-light px-2 py-0.5 font-sans text-caption text-tertiary-text">
                   {t(locale, "settings.data.updateAvailable")}
                 </span>
               )}
@@ -366,8 +321,8 @@ function MasterDataVersionSection({ locale }: { locale: AppLocale }) {
           </div>
         </dl>
 
-        <div className="mt-3 border-t border-outline-variant/50 pt-3">
-          <p className="mb-2 text-label-medium text-on-surface-variant">{t(locale, "settings.data.allServers")}</p>
+        <div className="mt-3 border-t border-divider/50 pt-3">
+          <p className="mb-2 text-caption text-muted">{t(locale, "settings.data.allServers")}</p>
           <div className="grid grid-cols-2 gap-1.5">
             {GAME_SERVERS.map((srv) => {
               const regionKey = GAME_SERVER_PROFILES[srv].masterdataRegion;
@@ -375,21 +330,10 @@ function MasterDataVersionSection({ locale }: { locale: AppLocale }) {
               const ver = info?.version ?? docRegions[regionKey] ?? null;
               const short = formatMasterDataVersionLabel(ver, info?.resource_version);
               return (
-                <div
-                  key={srv}
-                  className="flex min-w-0 items-center gap-2 rounded-shape-sm bg-surface-container-high/60 px-2.5 py-1.5"
-                  title={ver ?? undefined}
-                >
-                  <img
-                    src={serverFlagIconSrc(srv)}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    className="h-4 w-4 shrink-0 rounded-full"
-                  />
-                  <span className="shrink-0 text-label-small font-medium uppercase text-on-surface-variant">{srv}</span>
-                  <span className="min-w-0 flex-1 truncate text-right font-mono text-label-small text-on-surface">
+                <div key={srv} className="flex min-w-0 items-center gap-2 py-1.5" title={ver ?? undefined}>
+                  {flag(serverFlagIconSrc(srv))}
+                  <span className="shrink-0 text-caption text-muted">{t(locale, `gameServer.short.${srv}`)}</span>
+                  <span className="min-w-0 flex-1 truncate text-right font-mono text-caption text-ink">
                     {short || (checking ? "…" : "—")}
                   </span>
                 </div>
@@ -398,12 +342,12 @@ function MasterDataVersionSection({ locale }: { locale: AppLocale }) {
           </div>
         </div>
 
-        <p className="mt-3 text-body-small text-on-surface-variant [text-wrap:pretty]">
+        <p className="mt-3 text-caption text-muted [text-wrap:pretty]">
           {t(locale, "settings.data.versionHint")}
         </p>
 
         <Button
-          variant="tonal"
+          variant="outlined"
           fullWidth
           className="mt-4"
           disabled={refreshing || checking}
@@ -448,22 +392,21 @@ function DataSettings({ locale }: { locale: AppLocale }) {
 
       <Section title={t(locale, "settings.data.cacheTitle")}>
       {!available ? (
-        <p className="text-body-medium text-on-surface-variant [text-wrap:pretty]">{t(locale, "settings.data.unavailable")}</p>
+        <p className="text-sm text-muted [text-wrap:pretty]">{t(locale, "settings.data.unavailable")}</p>
       ) : !overview ? (
-        <p className="text-body-medium text-on-surface-variant">{t(locale, "settings.data.calculating")}</p>
+        <p className="text-sm text-muted">{t(locale, "settings.data.calculating")}</p>
       ) : (
         <>
-          <div className="rounded-shape-lg bg-surface-container p-4">
+          <div className="rounded bg-subtle p-4">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="text-label-large text-on-surface-variant">{t(locale, "settings.data.total")}</span>
-              <span className="text-label-medium text-on-surface-variant">{files(overview.total.entries)}</span>
+              <span className="text-label text-muted">{t(locale, "settings.data.total")}</span>
+              <span className="text-caption text-muted">{files(overview.total.entries)}</span>
             </div>
-            <p className="mt-1 font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{formatBytes(overview.total.bytes)}</p>
+            <p className="mt-1 font-[var(--mn-font-display)] text-heading text-ink">{formatBytes(overview.total.bytes)}</p>
             <CacheBreakdown locale={locale} overview={overview} active={active} onActive={setActive} />
           </div>
 
-          {/* An M3 expressive list: rows 2px apart on the container color, the outer corners large, the inner ones small. */}
-          <ul className="mt-3 flex flex-col gap-0.5">
+          <ul className="mt-3 divide-y divide-divider">
             {CACHE_CATEGORIES.map((category) => {
               const usage = overview.categories[category];
               return (
@@ -471,16 +414,16 @@ function DataSettings({ locale }: { locale: AppLocale }) {
                   key={category}
                   onMouseEnter={() => setActive(category)}
                   onMouseLeave={() => setActive(null)}
-                  className={`flex items-center gap-3 rounded-shape-xs py-3 pl-4 pr-2 transition-colors first:rounded-t-shape-lg last:rounded-b-shape-lg ${active === category ? "bg-surface-container-high" : "bg-surface-container"}`}
+                  className={`flex items-center gap-3 py-3 ${active === category ? "bg-subtle" : ""}`}
                 >
                   <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: `var(--mn-cache-${category})` }} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-title-small text-on-surface">{t(locale, `settings.data.categories.${category}`)}</p>
-                    <p className="line-clamp-2 text-body-small text-on-surface-variant [text-wrap:pretty]">{t(locale, `settings.data.categoryHints.${category}`)}</p>
+                    <p className="truncate text-label text-ink">{t(locale, `settings.data.categories.${category}`)}</p>
+                    <p className="line-clamp-2 text-caption text-muted [text-wrap:pretty]">{t(locale, `settings.data.categoryHints.${category}`)}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-label-large text-on-surface">{formatBytes(usage.bytes)}</p>
-                    <p className="text-label-small text-on-surface-variant">{files(usage.entries)}</p>
+                    <p className="text-label text-ink">{formatBytes(usage.bytes)}</p>
+                    <p className="text-caption text-muted">{files(usage.entries)}</p>
                   </div>
                   <Button variant="text" size="small" disabled={busy !== null || usage.entries === 0} onClick={() => void clear(category)}>
                     {t(locale, busy === category ? "settings.data.clearing" : "settings.data.clear")}
@@ -490,7 +433,7 @@ function DataSettings({ locale }: { locale: AppLocale }) {
             })}
           </ul>
 
-          <Button variant="tonal" color="error" fullWidth className="mt-6" disabled={busy !== null || overview.total.entries === 0} onClick={() => void clear("all")}>
+          <Button variant="outlined" color="error" fullWidth className="mt-6" disabled={busy !== null || overview.total.entries === 0} onClick={() => void clear("all")}>
             {t(locale, busy === "all" ? "settings.data.clearing" : "settings.data.clearAll")}
           </Button>
         </>
@@ -500,10 +443,7 @@ function DataSettings({ locale }: { locale: AppLocale }) {
   );
 }
 
-/**
- * The total split by category: one segment per category that keeps anything, in the list's order and colors, 2px apart.
- * The list below names every category with its size, so the bar itself is left out of the accessibility tree.
- */
+// The list exposes each value to assistive technology, so the chart is decorative.
 function CacheBreakdown({ locale, overview, active, onActive }: {
   locale: AppLocale;
   overview: CacheOverview;
@@ -512,7 +452,7 @@ function CacheBreakdown({ locale, overview, active, onActive }: {
 }) {
   const total = overview.total.bytes;
   const parts = CACHE_CATEGORIES.filter((category) => overview.categories[category].bytes > 0);
-  if (total === 0 || parts.length === 0) return <div aria-hidden="true" className="mt-3 h-2.5 rounded-full bg-surface-container-highest" />;
+  if (total === 0 || parts.length === 0) return <div aria-hidden="true" className="mt-3 h-2.5 rounded-full bg-track" />;
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   return (
     <div aria-hidden="true" className="mt-3 flex h-2.5 gap-[2px] overflow-hidden rounded-full" onMouseLeave={() => onActive(null)}>
@@ -546,43 +486,28 @@ function JapaneseTitlesToggle({ locale }: { locale: AppLocale }) {
     };
   }, []);
   return (
-    <SettingRow
-      label={t(locale, "settings.songTitles.forceJapanese")}
-      description={t(locale, "settings.songTitles.hint")}
-      control={
-        <Switch
-          checked={on}
-          className="-my-3 -mr-3 shrink-0"
-          onChange={(event) => {
-            setOn(event.target.checked);
-            setForceJapaneseTitles(event.target.checked);
-          }}
-        />
-      }
-    />
-  );
-}
-
-/** A setting with a control at its end, as MoeSekai lays its switches out: the whole row is the control's label. */
-function SettingRow({ label, description, control, interactive = true }: { label: string; description: string; control: ReactNode; interactive?: boolean }) {
-  const Row = interactive ? "label" : "div";
-  return (
-    <Row className={`flex items-center gap-4 ${interactive ? "cursor-pointer" : ""}`}>
+    <label className="flex cursor-pointer items-center gap-4">
       <span className="min-w-0 flex-1">
-        <span className="block text-body-large text-on-surface">{label}</span>
-        <span className="mt-0.5 block text-body-medium text-on-surface-variant [text-wrap:pretty]">{description}</span>
+        <span className="block text-base text-ink">{t(locale, "settings.songTitles.forceJapanese")}</span>
+        <span className="mt-1 block text-sm text-muted">{t(locale, "settings.songTitles.hint")}</span>
       </span>
-      {control}
-    </Row>
+      <Switch
+        checked={on}
+        className="-mr-3 shrink-0"
+        onChange={(event) => {
+          setOn(event.target.checked);
+          setForceJapaneseTitles(event.target.checked);
+        }}
+      />
+    </label>
   );
 }
 
-/** A group of settings under a heading in the primary color (MoeSekai's), with room for a note at the heading's end. */
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section>
       <div className="mb-2 flex min-h-6 items-center gap-3">
-        <h3 className="min-w-0 flex-1 text-title-small text-primary">{title}</h3>
+        <h3 className="min-w-0 flex-1 text-label text-primary">{title}</h3>
         {aside}
       </div>
       {children}
@@ -590,23 +515,10 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-/** A select as MoeSekai sizes one: 40px tall, medium corners, body-medium text, on the sheet's own surface. */
-const SELECT_SX = {
-  "& .MuiOutlinedInput-root": {
-    borderRadius: "var(--md-sys-shape-corner-medium)",
-    backgroundColor: "var(--md-sys-color-surface-container-low)",
-    fontSize: "var(--md-sys-typescale-body-medium-size)",
-    lineHeight: "var(--md-sys-typescale-body-medium-line-height)",
-    letterSpacing: "var(--md-sys-typescale-body-medium-tracking)",
-  },
-  "&& .MuiSelect-select": { display: "flex", alignItems: "center", minHeight: 0, height: 38, boxSizing: "border-box", paddingBlock: 0, paddingLeft: "12px" },
-};
-
 function SelectChevron({ className }: { className?: string }) {
-  return <Icon name="chevronDown" className={`${className ?? ""} right-2 top-[calc(50%-10px)] h-5 w-5 text-on-surface-variant transition-transform`} />;
+  return <Icon name="chevronDown" className={`${className ?? ""} h-5 w-5 text-muted`} />;
 }
 
-/** M3 single-select segmented buttons spanning the sheet's width; the filled segment marks the choice, no checkmark. */
 function Segmented<T extends string>({ label, value, options, optionLabel, optionIcon, onChange }: {
   label: string;
   value: T;
@@ -618,8 +530,8 @@ function Segmented<T extends string>({ label, value, options, optionLabel, optio
   return (
     <ToggleButtonGroup exclusive fullWidth value={value} onChange={(_, next: T | null) => next && onChange(next)} aria-label={label}>
       {options.map((option) => (
-        <ToggleButton key={option} value={option}>
-          {optionIcon && <Icon name={optionIcon(option)} className="h-[18px] w-[18px]" />}
+        <ToggleButton key={option} value={option} className="min-w-0 gap-1 whitespace-nowrap !px-1 sm:!px-2">
+          {optionIcon && <Icon name={optionIcon(option)} className="size-[18px] shrink-0" />}
           {optionLabel(option)}
         </ToggleButton>
       ))}
@@ -627,4 +539,4 @@ function Segmented<T extends string>({ label, value, options, optionLabel, optio
   );
 }
 
-export default withMd3(SettingsDrawer);
+export default SettingsDrawer;

@@ -11,11 +11,9 @@ import { useAssetUrl } from "@/lib/servers/use-content-server";
 interface Props {
   locale: AppLocale;
   steps: BandItemUpgradeStep[];
-  /** Highest level the item can reach; rows past it are not shown. */
   maxLevel: number;
 }
 
-/** Per-level upgrade materials: one row per level, every material that level costs (the shared UpgradeCostTable). */
 export default function BandItemUpgradeTable({ locale, steps, maxLevel }: Props) {
   const assetUrl = useAssetUrl();
   const rows = useMemo<UpgradeStep[]>(() => steps

@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import BreadcrumbSync from "@/components/shell/BreadcrumbSync";
 import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from "@/config/locales";
+import { siteConfig } from "@/config/site";
 import { t } from "@/i18n";
 import { getLocaleFromPathname, localizePath, stripLocaleFromPathname } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
@@ -16,18 +17,13 @@ export default async function NotFound() {
   return (
     <>
       <BreadcrumbSync locale={locale} pathname={canonicalPath} />
-      <div className="mx-auto max-w-xl py-16 text-center">
-        <div className="font-[var(--md-ref-typeface-brand)] text-display-small text-primary">404</div>
-        <h1 className="mt-4 font-[var(--md-ref-typeface-brand)] text-headline-medium text-on-surface">
-          {t(locale, "notFound.heading")}
-        </h1>
-        <p className="mt-3 text-body-medium leading-7 text-on-surface-variant">{t(locale, "notFound.body")}</p>
-        <div className="mt-8">
-          <a href={localizePath(getRoutePathById("home"), locale)} className="md3-button md3-button--filled">
-            {t(locale, "notFound.backHome")}
-          </a>
+      <section className="paper max-w-xl p-4 sm:p-6">
+        <h1 className="text-heading"><span className="mr-2 text-primary">404</span>{t(locale, "notFound.metaTitle")}</h1>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a href={localizePath(getRoutePathById("home"), locale)} className="button button-primary">{t(locale, "notFound.home")}</a>
+          <a href={siteConfig.contact.bugReportUrl} className="button button-flat">{t(locale, "notFound.feedback")}</a>
         </div>
-      </div>
+      </section>
     </>
   );
 }

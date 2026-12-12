@@ -1,23 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Modal from "@/components/shared/Modal";
+import { accountApi } from "@/config/account";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import { getRoutePathById } from "@/lib/route/registry";
-import { accountApi } from "@/config/account";
 import { openPlatformRequest as api } from "@/lib/account/open-platform";
-import Modal from "@/components/shared/Modal";
-import SectionHeading from "@/components/shared/SectionHeading";
+import { createOperationGate, canIssueKey } from "@/lib/account/ui-state.mjs";
+import { getRoutePathById } from "@/lib/route/registry";
+import { accountButton, accountPrimary, accountInput, accountSection } from "./ui-styles";
 
 type Key = { id: string; prefix: string; revokedAt: number | null };
 type App = { id: string; name: string; enabled: boolean; scopes: string[]; regions: string[]; keys?: Key[]; keyError?: boolean };
-type ConfirmAction = { kind: "rotate" | "revoke"; app: App; key?: Key } | null;
+type ConfirmAction = { kind: "rotate"; app: App } | { kind: "revoke"; app: App; key: Key };
 
-import { accountButton as btn, accountPrimary as primary, accountInput as input } from "./ui-styles";
-import { createOperationGate, canIssueKey } from "@/lib/account/ui-state.mjs";
-
-export default function OpenPlatform({ locale, panel }: { locale: AppLocale; panel: string }) {
+export default function OpenPlatform({ locale }: { locale: AppLocale }) {
   const gate = useRef(createOperationGate());
   const [apps, setApps] = useState<App[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -28,7 +26,7 @@ export default function OpenPlatform({ locale, panel }: { locale: AppLocale; pan
   const [name, setName] = useState("");
   const [options, setOptions] = useState({ scopes: [] as string[], regions: [] as string[] });
   const [secret, setSecret] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmAction>(null);
+  const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
 
   const selected = apps.find((app) => app.id === selectedId) ?? apps[0] ?? null;
   const activeKeys = useMemo(() => (selected?.keys ?? []).filter((key) => !key.revokedAt), [selected]);
@@ -62,9 +60,18 @@ export default function OpenPlatform({ locale, panel }: { locale: AppLocale; pan
 
   async function run(call: () => Promise<void>) {
     if (!gate.current.enter()) return;
-    setBusy(true); setFailed(false); setMessage("");
-    try { await call(); } catch { setFailed(true); setMessage(t(locale, "openPlatform.error")); }
-    finally { gate.current.leave(); setBusy(false); }
+    setBusy(true);
+    setFailed(false);
+    setMessage("");
+    try {
+      await call();
+    } catch {
+      setFailed(true);
+      setMessage(t(locale, "openPlatform.error"));
+    } finally {
+      gate.current.leave();
+      setBusy(false);
+    }
   }
 
   async function create() {
@@ -75,8 +82,9 @@ export default function OpenPlatform({ locale, panel }: { locale: AppLocale; pan
     setName("");
     setApps((current) => [...current, result.application]);
     setSelectedId(result.application.id);
-    try { await issue(result.application); }
-    catch {
+    try {
+      await issue(result.application);
+    } catch {
       await load();
       setFailed(true);
       setMessage(t(locale, "openPlatform.createdKeyFailed"));
@@ -101,53 +109,165 @@ export default function OpenPlatform({ locale, panel }: { locale: AppLocale; pan
   }
 
   async function copy(text: string) {
-    try { await navigator.clipboard.writeText(text); setFailed(false); setMessage(t(locale, "openPlatform.copied")); }
-    catch { setFailed(true); setMessage(t(locale, "openPlatform.copyFailed")); }
+    try {
+      await navigator.clipboard.writeText(text);
+      setFailed(false);
+      setMessage(t(locale, "openPlatform.copied"));
+    } catch {
+      setFailed(true);
+      setMessage(t(locale, "openPlatform.copyFailed"));
+    }
+  }
+
+  function confirmAction() {
+    if (!confirm) return;
+    setConfirm(null);
+    void run(() => confirm.kind === "rotate" ? issue(confirm.app) : revokeKey(confirm.app, confirm.key));
   }
 
   const inviteLink = (id: string) => `${window.location.origin}${localizePath(getRoutePathById("account"), locale)}?invite=${encodeURIComponent(id)}`;
 
-  return <div className="space-y-6" aria-busy={busy || loading}>
-    <section className={panel}>
-      <SectionHeading title={t(locale, "openPlatform.developer")}>
-        <button type="button" className={btn} disabled={busy || loading} onClick={() => void run(load)}>{t(locale, "openPlatform.refresh")}</button>
-      </SectionHeading>
-      <p className="mt-3 max-w-2xl text-body-medium text-on-surface-variant">{t(locale, "openPlatform.developerHint")}</p>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
-        <div>
-          <h3 className="text-label-large">{t(locale, "openPlatform.appsTitle")}</h3>
-          {loading && <p className="mt-3 text-body-small text-on-surface-variant" role="status">{t(locale, "openPlatform.loading")}</p>}
-          {!loading && !failed && !apps.length && <p className="mt-3 rounded-shape-md border border-dashed border-outline-variant p-4 text-body-small text-on-surface-variant">{t(locale, "openPlatform.emptyApps")}</p>}
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {apps.map((app) => <button key={app.id} type="button" aria-pressed={selected?.id === app.id} onClick={() => setSelectedId(app.id)} className={`mn-list-card md3-card-outlined relative p-5 text-left ${selected?.id === app.id ? "border-primary bg-secondary-container ring-2 ring-primary/40" : "bg-surface-container-low"}`}>
-              <div className="flex items-start justify-between gap-2"><span className="truncate font-black">{app.name}</span><span className="shrink-0 text-label-small text-on-surface-variant">{t(locale, `openPlatform.${app.enabled ? "ready" : "disabled"}`)}</span></div>
-              <code className="mt-2 block truncate text-body-small text-on-surface-variant">{app.id}</code>
-              <div className="mt-3 flex flex-wrap gap-1.5 text-label-small text-on-surface-variant"><span>{app.scopes?.length || 0} {t(locale, "openPlatform.scopesCount")}</span><span aria-hidden="true">·</span><span>{app.regions?.length || 0} {t(locale, "openPlatform.regionsCount")}</span><span aria-hidden="true">·</span><span>{app.keys?.filter((key) => !key.revokedAt).length ?? "—"}/2 {t(locale, "openPlatform.keysCount")}</span></div>
-            </button>)}
-          </div>
+  return (
+    <div className="max-w-6xl space-y-4 [overflow-wrap:anywhere]" aria-busy={busy || loading}>
+      <section className={accountSection}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-subtitle">{t(locale, "openPlatform.developer")}</h2>
+          <button type="button" className={accountButton} disabled={busy || loading} onClick={() => void run(load)}>
+            {t(locale, "openPlatform.refresh")}
+          </button>
         </div>
+        <p className="text-caption text-muted">{t(locale, "openPlatform.developerHint")}</p>
+        <div className="mt-4 grid gap-4 border-t border-divider pt-4 lg:grid-cols-[minmax(0,3fr)_minmax(16rem,2fr)]">
+          <div className="min-w-0">
+            <h3 className="text-label">{t(locale, "openPlatform.appsTitle")}</h3>
+            {loading && <p className="mt-2 text-caption text-muted" role="status">{t(locale, "openPlatform.loading")}</p>}
+            {!loading && !failed && !apps.length && <p className="mt-2 text-caption text-muted">{t(locale, "openPlatform.emptyApps")}</p>}
+            <ul className="mt-2 divide-y divide-divider">
+              {apps.map((app) => (
+                <li key={app.id}>
+                  <button
+                    type="button"
+                    aria-pressed={selected?.id === app.id}
+                    onClick={() => setSelectedId(app.id)}
+                    className="interactive w-full border-l-2 border-transparent px-4 py-2 text-left aria-pressed:border-primary aria-pressed:bg-subtle"
+                  >
+                    <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="text-label">{app.name}</span>
+                      <span className="text-caption text-muted">{t(locale, `openPlatform.${app.enabled ? "ready" : "disabled"}`)}</span>
+                    </span>
+                    <code className="block break-all text-caption text-muted">{app.id}</code>
+                    <span className="mt-1 flex flex-wrap gap-x-4 text-caption tabular-nums text-muted">
+                      <span>{app.scopes?.length || 0} {t(locale, "openPlatform.scopesCount")}</span>
+                      <span>{app.regions?.length || 0} {t(locale, "openPlatform.regionsCount")}</span>
+                      <span>{app.keys?.filter((key) => !key.revokedAt).length ?? "—"}/2 {t(locale, "openPlatform.keysCount")}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <form
+            className="min-w-0 border-t border-divider pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
+            onSubmit={(event) => { event.preventDefault(); void run(create); }}
+          >
+            <h3 className="text-label">{t(locale, "openPlatform.createTitle")}</h3>
+            <p className="mt-2 text-caption text-muted">{t(locale, "openPlatform.createHint")}</p>
+            <label className="my-4 block">
+              <span className="block text-caption text-muted">{t(locale, "openPlatform.name")}</span>
+              <input disabled={busy} className={accountInput} required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+            </label>
+            <button className={accountPrimary} disabled={busy || loading || !name.trim() || !options.scopes.length || !options.regions.length}>
+              {t(locale, "openPlatform.create")}
+            </button>
+          </form>
+        </div>
+      </section>
 
-        <form className="border-t border-outline-variant pt-5 lg:border-t-0 lg:border-l lg:pl-6 lg:pt-0" onSubmit={(event) => { event.preventDefault(); void run(create); }}>
-          <h3 className="text-label-large">{t(locale, "openPlatform.createTitle")}</h3>
-          <p className="mt-1 text-body-small text-on-surface-variant">{t(locale, "openPlatform.createHint")}</p>
-          <label className="mt-4 block"><span className="mb-1 block text-label-medium">{t(locale, "openPlatform.name")}</span><input disabled={busy} className={input} required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
-          <button className={`${primary} mt-5 w-full`} disabled={busy || loading || !name.trim() || !options.scopes.length || !options.regions.length}>{t(locale, "openPlatform.create")}</button>
-        </form>
-      </div>
-    </section>
+      {selected && (
+        <section className={accountSection} aria-labelledby="open-platform-detail">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 id="open-platform-detail" className="text-subtitle">{selected.name}</h2>
+              <p className="text-caption text-muted">{t(locale, "openPlatform.clientId")}: <code>{selected.id}</code></p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={accountButton} onClick={() => void copy(selected.id)}>{t(locale, "openPlatform.copy")}</button>
+              <button type="button" className={accountButton} onClick={() => void copy(inviteLink(selected.id))}>{t(locale, "openPlatform.invite")}</button>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-4 border-t border-divider pt-4 lg:grid-cols-2">
+            <div>
+              <h3 className="text-label">{t(locale, "openPlatform.permissions")}</h3>
+              <p className="mt-2 text-caption text-muted">{t(locale, "openPlatform.permissionsHint")}</p>
+              <p className="mt-2 text-sm">{t(locale, "openPlatform.regionsLabel")}: {selected.regions?.join(" · ")}</p>
+            </div>
+            <div className="min-w-0 border-t border-divider pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="mr-auto text-label">{t(locale, "openPlatform.keysTitle")}</h3>
+                <button type="button" className={accountButton} disabled={busy || !canIssueKey(selected) || !activeKeys.length} onClick={() => setConfirm({ kind: "rotate", app: selected })}>
+                  {t(locale, "openPlatform.rotate")}
+                </button>
+                <button type="button" className={accountPrimary} disabled={busy || !selected.enabled || activeKeys.length >= 2 || selected.keyError} onClick={() => void run(() => issue(selected))}>
+                  {t(locale, "openPlatform.generate")}
+                </button>
+              </div>
+              {selected.keyError ? (
+                <p className="mt-2 text-caption text-error" role="alert">
+                  {t(locale, "openPlatform.keysLoadError")}
+                  <button type="button" className={accountButton} disabled={busy} onClick={() => void run(load)}>{t(locale, "openPlatform.retry")}</button>
+                </p>
+              ) : activeKeys.length ? (
+                <ul className="mt-2 divide-y divide-divider">
+                  {activeKeys.map((key) => (
+                    <li key={key.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-caption">
+                      <span><code>{key.prefix}…</code> <span className="text-muted">{t(locale, "openPlatform.secretActive")}</span></span>
+                      <button type="button" className={`${accountButton} enabled:text-error`} disabled={busy} onClick={() => setConfirm({ kind: "revoke", app: selected, key })}>
+                        {t(locale, "openPlatform.revokeSecret")}<span className="sr-only"> {key.prefix}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-caption text-muted">{t(locale, "openPlatform.emptyKeys")}</p>
+              )}
+              {activeKeys.length >= 2 && <p className="mt-2 text-caption text-muted">{t(locale, "openPlatform.keyLimit")}</p>}
+            </div>
+          </div>
+        </section>
+      )}
 
-    {selected && <section className={panel} aria-labelledby="open-platform-detail">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="open-platform-detail" className="text-title-large">{selected.name}</h2><p className="mt-1 break-all text-body-small text-on-surface-variant">{t(locale, "openPlatform.clientId")}: <code>{selected.id}</code></p></div><div className="flex flex-wrap gap-2"><button type="button" className={btn} onClick={() => void copy(selected.id)}>{t(locale, "openPlatform.copy")}</button><button type="button" className={btn} onClick={() => void copy(inviteLink(selected.id))}>{t(locale, "openPlatform.invite")}</button></div></div>
-      <div className="mt-5 grid gap-5 md:grid-cols-2"><div><h3 className="text-label-medium text-on-surface-variant">{t(locale, "openPlatform.permissions")}</h3><p className="mt-2 text-body-medium text-on-surface-variant">{t(locale, "openPlatform.permissionsHint")}</p><div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-label-medium">{t(locale, "openPlatform.regionsLabel")}</span>{selected.regions?.map((region) => <span key={region} className="inline-flex h-8 items-center rounded-shape-sm bg-secondary-container px-3 text-label-large text-on-secondary-container">{region}</span>)}</div></div><div><div className="flex items-center justify-between gap-2"><h3 className="text-label-medium text-on-surface-variant">{t(locale, "openPlatform.keysTitle")}</h3><button type="button" className={primary} disabled={busy || !selected.enabled || activeKeys.length >= 2 || selected.keyError} onClick={() => void run(() => issue(selected))}>{t(locale, "openPlatform.generate")}</button></div>{selected.keyError ? <p className="mt-3 rounded-shape-md border border-error/40 p-3 text-body-small text-error">{t(locale, "openPlatform.keysLoadError")} <button type="button" className="ml-1 font-bold underline" onClick={() => void run(load)}>{t(locale, "openPlatform.retry")}</button></p> : activeKeys.length ? <ul className="mt-3 space-y-2">{activeKeys.map((key) => <li key={key.id} className="flex flex-wrap items-center justify-between gap-2 rounded-shape-md border border-outline-variant p-3 text-body-small"><span><code>{key.prefix}…</code><span className="ml-2 text-on-surface-variant">{t(locale, "openPlatform.secretActive")}</span></span><button type="button" className={`${btn} enabled:text-error`} disabled={busy} onClick={() => setConfirm({ kind: "revoke", app: selected, key })}>{t(locale, "openPlatform.revokeSecret")}</button></li>)}</ul> : <p className="mt-3 text-body-small text-on-surface-variant">{t(locale, "openPlatform.emptyKeys")}</p>}{activeKeys.length >= 2 && <p className="mt-2 text-body-small text-on-surface-variant">{t(locale, "openPlatform.keyLimit")}</p>}<button type="button" className={`${btn} mt-3`} disabled={busy || !canIssueKey(selected) || !activeKeys.length} onClick={() => setConfirm({ kind: "rotate", app: selected })}>{t(locale, "openPlatform.rotate")}</button></div></div>
-    </section>}
-
-    {secret && <section className={`${panel} border-primary`}><h2 className="text-label-large">{t(locale, "openPlatform.secret")}</h2><p className="mt-1 text-body-small text-on-surface-variant">{t(locale, "openPlatform.secretHint")}</p><code className="mt-3 block select-all break-all rounded-shape-md bg-surface-container-highest p-3 text-body-small">{secret}</code><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={primary} onClick={() => void copy(secret)}>{t(locale, "openPlatform.copy")}</button><button type="button" className={btn} onClick={() => setSecret(null)}>{t(locale, "openPlatform.dismiss")}</button></div></section>}
-    {message && <p role={failed ? "alert" : "status"} className={`text-body-small ${failed ? "text-error" : "text-on-surface-variant"}`}>{message}</p>}
-
-    <Modal isOpen={Boolean(confirm)} onClose={() => setConfirm(null)} title={t(locale, confirm?.kind === "rotate" ? "openPlatform.confirmRotateTitle" : "openPlatform.confirmRevokeTitle")} closeLabel={t(locale, "actions.close")} size="sm">
-      <p className="text-body-medium text-on-surface-variant">{t(locale, confirm?.kind === "rotate" ? "openPlatform.confirmRotate" : "openPlatform.confirmRevoke")}</p>
-      <div className="mt-5 flex justify-end gap-2"><button type="button" className={btn} onClick={() => setConfirm(null)}>{t(locale, "actions.cancel")}</button><button type="button" className={`${btn} enabled:text-error`} disabled={busy} onClick={() => { const action = confirm; setConfirm(null); if (!action) return; void run(() => action.kind === "rotate" ? issue(action.app) : revokeKey(action.app, action.key!)); }}>{t(locale, "openPlatform.confirm")}</button></div>
-    </Modal>
-  </div>;
+      {secret && (
+        <section className={accountSection}>
+          <h2 className="text-subtitle">{t(locale, "openPlatform.secret")}</h2>
+          <p className="my-2 text-sm">{t(locale, "openPlatform.secretHint")}</p>
+          <code className="block select-all break-all rounded bg-subtle p-2 text-caption">{secret}</code>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className={accountPrimary} onClick={() => void copy(secret)}>{t(locale, "openPlatform.copy")}</button>
+            <button type="button" className={accountButton} onClick={() => setSecret(null)}>{t(locale, "openPlatform.dismiss")}</button>
+          </div>
+        </section>
+      )}
+      {message && <p role={failed ? "alert" : "status"} className={`text-caption ${failed ? "text-error" : "text-muted"}`}>{message}</p>}
+      <Modal
+        isOpen={Boolean(confirm)}
+        onClose={() => setConfirm(null)}
+        title={t(locale, confirm?.kind === "rotate" ? "openPlatform.confirmRotateTitle" : "openPlatform.confirmRevokeTitle")}
+        closeLabel={t(locale, "actions.close")}
+        size="sm"
+      >
+        <p className="text-sm">{t(locale, confirm?.kind === "rotate" ? "openPlatform.confirmRotate" : "openPlatform.confirmRevoke")}</p>
+        {confirm && (
+          <p className="mt-2 text-caption text-muted [overflow-wrap:anywhere]">
+            {confirm.app.name}{confirm.kind === "revoke" && ` · ${confirm.key.prefix}…`}
+          </p>
+        )}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" className={accountButton} onClick={() => setConfirm(null)}>{t(locale, "openPlatform.cancel")}</button>
+          <button type="button" className={`${accountButton} enabled:text-error`} disabled={busy} onClick={confirmAction}>
+            {t(locale, "openPlatform.confirm")}
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
 }

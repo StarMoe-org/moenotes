@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "../src/components/md3/Md3Provider";
+import { AppTheme } from "../src/components/AppTheme";
 import { ContentSettings } from "../src/components/shell/SettingsDrawer";
 import SpoilerNotice from "../src/components/shared/SpoilerNotice";
 import { t } from "../src/i18n";
@@ -57,9 +57,9 @@ describe("public spoiler controls", () => {
   test("does not render a spoiler switch in ContentSettings across the five core locales", () => {
     for (const locale of CORE_LOCALES) {
       const html = renderToStaticMarkup(
-        <Md3Provider>
+        <AppTheme>
           <ContentSettings locale={locale} />
-        </Md3Provider>,
+        </AppTheme>,
       );
       expect(html).not.toContain(t(locale, "settings.spoiler.title"));
       expect(html).not.toContain(t(locale, "settings.spoiler.showLabel"));
@@ -73,9 +73,9 @@ describe("public spoiler controls", () => {
   test("renders the unreleased-content notice across the five core locales", () => {
     for (const locale of CORE_LOCALES) {
       const html = renderToStaticMarkup(
-        <Md3Provider>
+        <AppTheme>
           <SpoilerNotice locale={locale} />
-        </Md3Provider>,
+        </AppTheme>,
       );
       expect(html).not.toContain("settings.spoiler.");
       expect(html).toContain(t(locale, "settings.spoiler.restrictedTitle"));

@@ -12,9 +12,7 @@ import { useAssetUrl } from "@/lib/servers/use-content-server";
 interface Props {
   reward: RewardViewModel;
   locale: AppLocale;
-  /** "row" shows the name; "icon" is a compact tile with the count badge only. */
   variant?: "row" | "icon";
-  /** Set false inside another link, where a nested anchor would be invalid. */
   linked?: boolean;
 }
 
@@ -37,11 +35,11 @@ function RewardIcon({ reward, size }: { reward: RewardViewModel; size: string })
   const [failed, setFailed] = useState(false);
   const assetUrl = useAssetUrl();
   return (
-    <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-shape-md border border-outline-variant bg-surface-container ${size}`}>
+    <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded border border-divider bg-subtle ${size}`}>
       {reward.imageUrl && !failed ? (
         <img className={`h-full w-full ${coverKinds.has(reward.kind) ? "object-cover" : "object-contain p-0.5"}`} src={assetUrl(reward.imageUrl)} alt="" loading="lazy" onError={() => setFailed(true)} />
       ) : (
-        <span className="text-[10px] font-bold text-on-surface-variant">#{reward.id}</span>
+        <span className="text-[10px] font-bold text-muted">#{reward.id}</span>
       )}
     </span>
   );
@@ -53,13 +51,13 @@ export default function RewardChip({ reward, locale, variant = "row", linked = t
   const exactCount = reward.count > 1 ? t(locale, "rewards.count", { count: reward.count.toLocaleString(locale) }) : "";
   const label = `${name} ${exactCount}`.trim();
   const href = linked ? rewardHref(reward, locale) : null;
-  const className = " group inline-flex min-w-0 items-center gap-2 rounded-shape-md text-left";
+  const className = " group inline-flex min-w-0 items-center gap-2 rounded text-left";
 
   if (variant === "icon") {
     const content = (
       <>
         <RewardIcon reward={reward} size="h-11 w-11" />
-        {count && <span className="absolute -bottom-1 -right-1 rounded-full bg-primary px-1.5 text-label-small tabular-nums text-on-primary">{count}</span>}
+        {count && <span className="absolute -bottom-1 -right-1 rounded-full bg-primary px-1.5 text-caption tabular-nums text-on-primary">{count}</span>}
       </>
     );
     return href
@@ -71,9 +69,9 @@ export default function RewardChip({ reward, locale, variant = "row", linked = t
     <>
       <RewardIcon reward={reward} size="h-10 w-10" />
       <span className="min-w-0">
-        <span className={`block truncate text-title-small text-on-surface ${href ? "group-hover:text-primary group-hover:underline" : ""}`}>{name}</span>
-        <span className="block text-body-small text-on-surface-variant">
-          {t(locale, `rewards.resourceKinds.${reward.kind}`)}{count && <span className="ml-1.5 tabular-nums text-on-surface" title={exactCount}>{count}</span>}
+        <span className={`block truncate text-label text-ink ${href ? "group-hover:text-primary group-hover:underline" : ""}`}>{name}</span>
+        <span className="block text-caption text-muted">
+          {t(locale, `rewards.resourceKinds.${reward.kind}`)}{count && <span className="ml-1.5 tabular-nums text-ink" title={exactCount}>{count}</span>}
         </span>
       </span>
     </>

@@ -5,7 +5,6 @@ import type { GameServer } from "@/config/game-api";
 import type { AppLocale } from "@/config/locales";
 import { PRIMARY_SERVER } from "@/config/servers";
 import { t } from "@/i18n";
-import GameServerSwitch from "@/components/shared/GameServerSwitch";
 import RankingList, { RankingLoading } from "@/components/music/RankingList";
 import { GameApiError, fetchMusicRanking } from "@/lib/game-api/client";
 import { toRankingRows, type DeckCardLookup, type RankingRow } from "@/lib/game-api/music-ranking";
@@ -24,16 +23,11 @@ type Load =
   | { state: "ready"; server: GameServer; rows: RankingRow[]; fetchedAt: number | null; serverTime: number | null; stale: boolean }
   | { state: "error"; kind: "pending" | "upstream" | "failed" };
 
-/** rankd answers `pending` while the song waits in its queue; one automatic retry covers the usual wait. */
 const AUTO_RETRIES = 1;
 
-/**
- * The song's high-score ranking on one game server, from rankd. It loads once the block scrolls near the
- * viewport: most visitors of a song page never look at it.
- */
 export default function MusicRanking({ locale, musicId, cards }: Props) {
   const rootRef = useRef<HTMLElement | null>(null);
-  const [server, setServer] = useGameServer(locale);
+  const server = useGameServer(locale);
   const [visible, setVisible] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -84,27 +78,20 @@ export default function MusicRanking({ locale, musicId, cards }: Props) {
     };
   }, [server, visible, musicId, attempt]);
 
-  const pickServer = (next: GameServer) => {
-    setServer(next);
-    setAttempt(0);
-  };
+  useEffect(() => setAttempt(0), [server, musicId]);
 
   const rows = load.state === "ready" ? load.rows : [];
-  // Deck cards show from the catalog of the ranking's server, which has every card its players own.
   const assetUrl = useServerAssetUrl(load.state === "ready" ? load.server : server ?? PRIMARY_SERVER);
 
   return (
-    <section ref={rootRef} className="md3-surface overflow-hidden" aria-labelledby="music-ranking-title">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-6 py-4 sm:px-8">
-        <h3 id="music-ranking-title" className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">
-          {t(locale, "music.ranking.title")}
-        </h3>
-        <GameServerSwitch locale={locale} value={server} onChange={pickServer} />
-      </div>
+    <section ref={rootRef} className="paper overflow-hidden" aria-labelledby="music-ranking-title">
+      <h3 id="music-ranking-title" className="border-b border-divider px-3 py-2 text-subtitle">
+        {t(locale, "music.ranking.title")}
+      </h3>
 
-      <div className="px-4 py-4 sm:px-6">
+      <div className="px-2 py-2">
         {load.state === "ready" && load.fetchedAt !== null && (
-          <p className="mb-3 px-2 text-right text-label-small text-on-surface-variant" title={new Date(load.fetchedAt).toLocaleString(locale)}>
+          <p className="mb-2 px-2 text-right text-caption text-muted" title={new Date(load.fetchedAt).toLocaleString(locale)}>
             {t(locale, "music.ranking.updatedAgo", { time: formatAge(load.fetchedAt, load.serverTime ?? load.fetchedAt, locale) })}
             {load.stale && ` · ${t(locale, "music.ranking.refreshing")}`}
           </p>
@@ -113,13 +100,13 @@ export default function MusicRanking({ locale, musicId, cards }: Props) {
         {load.state === "loading" && <RankingLoading locale={locale} label={t(locale, "music.ranking.loading")} />}
 
         {load.state === "error" && (
-          <div className="px-2 py-8 text-center" role="status">
-            <p className="text-label-large text-on-surface">{t(locale, `music.ranking.errors.${load.kind}`)}</p>
-            <p className="mx-auto mt-1.5 max-w-md text-body-small leading-6 text-on-surface-variant">{t(locale, `music.ranking.errors.${load.kind}Hint`)}</p>
+          <div className="px-2 py-4 text-center" role="status">
+            <p className="text-label text-ink">{t(locale, `music.ranking.errors.${load.kind}`)}</p>
+            <p className="mx-auto mt-1.5 max-w-md text-caption text-muted">{t(locale, `music.ranking.errors.${load.kind}Hint`)}</p>
             <button
               type="button"
               onClick={() => setAttempt((value) => value + 1)}
-              className="md3-button md3-button--tonal md3-button--small mt-4"
+              className="button button-flat button-small mt-4"
             >
               {t(locale, "music.ranking.retry")}
             </button>
@@ -127,7 +114,7 @@ export default function MusicRanking({ locale, musicId, cards }: Props) {
         )}
 
         {load.state === "ready" && rows.length === 0 && (
-          <p className="px-2 py-8 text-center text-label-large text-on-surface-variant">{t(locale, "music.ranking.empty")}</p>
+          <p className="px-2 py-4 text-center text-label text-muted">{t(locale, "music.ranking.empty")}</p>
         )}
 
         {rows.length > 0 && load.state === "ready" && <RankingList key={load.server} locale={locale} rows={rows} cards={cards} assetUrl={assetUrl} server={load.server} />}

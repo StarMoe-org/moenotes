@@ -5,11 +5,11 @@ import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import ServerScope from "@/components/shared/ServerScope";
 import BaseFilters, { FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import CollectionViewSwitch, { useCollectionView } from "@/components/shared/CollectionViewSwitch";
 import DataTable, { type DataTableColumn } from "@/components/shared/DataTable";
 import RewardChip from "@/components/shared/RewardChip";
 import ScheduleBadge from "@/components/shared/ScheduleBadge";
-import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import ServerAvailabilityBadge from "@/components/shared/ServerAvailabilityBadge";
 import ShopPrice, { shopLimitLabel } from "@/components/shop/ShopPrice";
 import ShopThumbnail from "@/components/shop/ShopThumbnail";
@@ -39,7 +39,7 @@ const views = ["grid", "table"] as const;
 
 export default function ShopExplorer({ locale, servers, initialShops }: Props) {
   const now = useNow();
-  const { server, pickServer, items: shops } = useServerList(locale, servers, initialShops);
+  const { server, items: shops } = useServerList(locale, servers, initialShops);
   const [view, setView] = useCollectionView("shop", views, "grid");
   const [query, setQuery] = useState("");
   const sort = useListSort("shop", locale, "date,endingSoon", { numeric: [{ key: "sortPrice", labelKey: "shop.sortPrice", initialDirection: "asc" }] });
@@ -99,7 +99,7 @@ export default function ShopExplorer({ locale, servers, initialShops }: Props) {
     >
       <FilterSection title={t(locale, "shop.payment")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedPayments.length === 0} onClick={() => setSelectedPayments([])}>ALL</FilterButton>
+          <FilterButton active={selectedPayments.length === 0} onClick={() => setSelectedPayments([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {availablePayments.map((kind) => (
             <FilterButton key={kind} active={selectedPayments.includes(kind)} onClick={() => setSelectedPayments((current) => toggleArrayItem(current, kind))}>
               {t(locale, `shop.payments.${kind}`)}
@@ -109,7 +109,7 @@ export default function ShopExplorer({ locale, servers, initialShops }: Props) {
       </FilterSection>
       <FilterSection title={t(locale, "shop.limit")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedLimits.length === 0} onClick={() => setSelectedLimits([])}>ALL</FilterButton>
+          <FilterButton active={selectedLimits.length === 0} onClick={() => setSelectedLimits([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {availableLimits.map((kind) => (
             <FilterButton key={kind} active={selectedLimits.includes(kind)} onClick={() => setSelectedLimits((current) => toggleArrayItem(current, kind))}>
               {t(locale, `shop.limits.${kind}`)}
@@ -119,7 +119,7 @@ export default function ShopExplorer({ locale, servers, initialShops }: Props) {
       </FilterSection>
       <FilterSection title={t(locale, "shop.status")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>ALL</FilterButton>
+          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {statuses.map((status) => (
             <FilterButton key={status} active={selectedStatuses.includes(status)} onClick={() => setSelectedStatuses((current) => toggleArrayItem(current, status))}>
               {t(locale, `schedule.${status}`)}
@@ -141,48 +141,45 @@ export default function ShopExplorer({ locale, servers, initialShops }: Props) {
       sticky: true,
       render: (shop) => (
         <span className="flex min-w-[14rem] items-center gap-3">
-          <ShopThumbnail src={shop.thumbnailUrl} alt="" fallback={shop.name} className="w-20 shrink-0 rounded-shape-sm" />
+          <ShopThumbnail src={shop.thumbnailUrl} alt="" fallback={shop.name} className="w-20 shrink-0 rounded-[2px]" />
           <span className="min-w-0">
-            <span className="line-clamp-2 font-bold text-on-surface">{shop.name}</span>
+            <span className="line-clamp-2 font-medium text-ink">{shop.name}</span>
             <ServerAvailabilityBadge locale={locale} entity={shop} servers={servers} className="mt-1" />
           </span>
         </span>
       ),
     },
     { key: "price", header: t(locale, "shop.columns.price"), render: (shop) => <ShopPrice locale={locale} payment={shop.payment} compact /> },
-    { key: "limit", header: t(locale, "shop.columns.limit"), render: (shop) => <span className="whitespace-nowrap text-label-medium">{shopLimitLabel(locale, shop)}</span> },
+    { key: "limit", header: t(locale, "shop.columns.limit"), render: (shop) => <span className="whitespace-nowrap text-caption">{shopLimitLabel(locale, shop)}</span> },
     {
       key: "status",
       header: t(locale, "shop.columns.status"),
       render: (shop) => (
-        <span className="flex flex-col items-start gap-1">
-          <ScheduleBadge locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} countdown={false} />
-          <ScheduleCountdown locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />
-        </span>
+        <ScheduleBadge locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />
       ),
     },
-    { key: "id", header: "ID", numeric: true, render: (shop) => <span className="text-body-small text-on-surface-variant">#{shop.id}</span> },
+    { key: "id", header: "ID", numeric: true, render: (shop) => <span className="text-caption text-muted">#{shop.id}</span> },
   ];
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <div className="mb-4 flex justify-end">
-        <CollectionViewSwitch locale={locale} views={views} value={view} onChange={setView} compact />
-      </div>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <CollectionToolbar locale={locale}>
+        <CollectionViewSwitch locale={locale} views={views} value={view} onChange={setView} />
+      </CollectionToolbar>
       <section className="min-w-0" aria-live="polite">
         {shops.length === 0 ? (
-          <p className="md3-surface p-8 text-center text-body-medium text-on-surface-variant">{t(locale, "shop.noneOnServer")}</p>
+          <p className="paper p-4 text-center text-sm text-muted">{t(locale, "shop.noneOnServer")}</p>
         ) : filtered.length === 0 ? (
-          <div className="md3-surface p-8 text-center sm:p-12">
-            <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "shop.emptyTitle")}</h2>
-            <button type="button" onClick={resetFilters} className="md3-button md3-button--tonal mt-6">
+          <div className="paper p-4 text-center sm:p-6">
+            <h2 className="text-subtitle text-ink">{t(locale, "shop.emptyTitle")}</h2>
+            <button type="button" onClick={resetFilters} className="button button-secondary mt-4">
               {t(locale, "filter.reset")}
             </button>
           </div>
         ) : view === "table" ? (
           <DataTable locale={locale} columns={columns} rows={sorted} rowKey={(shop) => shop.id} rowHref={(shop) => localizePath(shopPath(shop.id), locale)} caption={t(locale, "nav.items.shop")} />
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 5xl:grid-cols-5">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
             {sorted.map((shop) => (
               <li key={shop.id} className="min-w-0">
                 <ShopCard shop={shop} locale={locale} now={now} servers={servers} />
@@ -199,30 +196,29 @@ function ShopCard({ shop, locale, now, servers }: { shop: ServerFaceted<ShopSumm
   return (
     <a
       href={localizePath(shopPath(shop.id), locale)}
-      className="mn-list-card group flex h-full min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card group flex h-full min-w-0 flex-col overflow-hidden hover:bg-subtle"
       data-list-item-id={shop.id}
       aria-label={t(locale, "shop.openDetail", { name: shop.name })}
     >
-      <div className="relative border-b border-outline-variant">
+      <div className="relative border-b border-divider">
         <ShopThumbnail src={shop.thumbnailUrl} alt="" fallback={shop.name} />
         <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
           <ScheduleBadge locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />
           {shop.recommended && (
-            <span className="rounded-full border border-primary/30 bg-primary px-2 py-1 text-label-small text-on-primary">{t(locale, "shop.recommended")}</span>
+            <span className="rounded-[2px] border border-primary/30 bg-primary px-2 py-1 text-caption text-on-primary">{t(locale, "shop.recommended")}</span>
           )}
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4">
-        <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface transition-colors group-hover:text-primary">{shop.name}</h3>
+      <div className="flex flex-1 flex-col gap-2 p-2">
+        <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{shop.name}</h3>
         <ShopPrice locale={locale} payment={shop.payment} compact />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-small text-on-surface-variant">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted">
           <span>{shopLimitLabel(locale, shop)}</span>
           {shop.vipRank > 0 && <span>{t(locale, "shop.vipRankShort", { rank: shop.vipRank })}</span>}
-          <ScheduleCountdown locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />
           <ServerAvailabilityBadge locale={locale} entity={shop} servers={servers} />
         </div>
         {shop.highlights.length > 0 && (
-          <div className="mt-auto flex flex-wrap gap-2.5 border-t border-dashed border-on-surface-variant/40 pt-3">
+          <div className="mt-auto flex flex-wrap gap-2 border-t border-divider pt-2">
             {shop.highlights.map((reward, index) => <RewardChip key={`${reward.kind}:${reward.id}:${index}`} reward={reward} locale={locale} variant="icon" linked={false} />)}
           </div>
         )}

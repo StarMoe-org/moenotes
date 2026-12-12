@@ -10,7 +10,7 @@ import DeckArenaControls from "../src/components/deck/DeckArenaControls";
 import DeckGoalConditions from "../src/components/deck/DeckGoalConditions";
 import DeckWorkspace from "../src/components/deck/DeckWorkspace";
 import { GameSaveBanner, StarMoeBoxSaveNotice } from "../src/components/box/GameSave";
-import { Md3Provider } from "../src/components/md3/Md3Provider";
+import { AppTheme } from "../src/components/AppTheme";
 import { STARMOE_BOX_APP } from "../src/config/account";
 import {
   activeSongRules, arenaPeriod, arenaSongMatchesBand, effectiveArenaSongRule, isValidArenaRule, isValidSongRules, resolveArenaRule,
@@ -668,9 +668,9 @@ describe("Haneoka patch identity and 1.1.0.100 Arena + cumulative Snap adaptatio
     ).toThrow("haneoka-cross-song-mean");
 
     const conditionsHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckGoalConditions locale="zh-CN" input={battleGoal} capabilities={caps} onChange={() => {}} />
-      </Md3Provider>,
+      </AppTheme>,
     ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
     expect(conditionsHtml).not.toContain("<select");
     expect(conditionsHtml).toContain("歌曲属性");
@@ -697,9 +697,9 @@ describe("StarMoe Box 1.3.1 save-location and root notice with v0.1.5+ guidance"
     expect(zhWorkspaceHtml).toContain(STARMOE_BOX_APP.guide);
 
     const enNoticeHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <StarMoeBoxSaveNotice locale="en-US" />
-      </Md3Provider>,
+      </AppTheme>,
     ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
     expect(enNoticeHtml).toContain("Since Our Notes 1.3.1");
     expect(enNoticeHtml).toContain("root");

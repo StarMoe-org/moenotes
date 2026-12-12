@@ -123,7 +123,7 @@ export function normalizeCards(
         title,
         characterName,
         bandName,
-        characterColor: character?.mainColorCode.trim() || "var(--md-sys-color-primary)",
+        characterColor: character?.mainColorCode.trim() || "var(--primary)",
         performancePower: card.performancePowerMax,
         technicPower: card.technicPowerMax,
         visualPower: card.visualPowerMax,

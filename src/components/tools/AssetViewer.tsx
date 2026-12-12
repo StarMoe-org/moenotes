@@ -6,6 +6,8 @@ import { t } from "@/i18n";
 import type { AppLocale } from "@/config/locales";
 import { assetConfig } from "@/config/assets";
 import BaseFilters, { FilterSection } from "@/components/shared/BaseFilters";
+import { CollectionFilter } from "@/components/shared/CollectionToolbar";
+import CollectionViewSwitch from "@/components/shared/CollectionViewSwitch";
 import Modal from "@/components/shared/Modal";
 import Popover from "@/components/shared/Popover";
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
@@ -13,8 +15,8 @@ import { useAssetBrowserQuery } from "@/components/tools/use-asset-browser-query
 import { AssetBrowserError, assetBrowserUrl, defaultCatalog, downloadAssetFile, fetchAssetBrowser } from "@/lib/assets/browser-client";
 import { getAssetBrowserPreview } from "@/lib/assets/preview";
 import { serverOfAssetRegion } from "@/lib/assets/release";
-import { PRIMARY_SERVER, type GameServer } from "@/config/servers";
-import ServerFlag from "@/components/shared/ServerFlag";
+import { GAME_SERVER_PROFILES, GAME_SERVERS, PRIMARY_SERVER, type GameServer } from "@/config/servers";
+import { useContentServer } from "@/lib/servers/use-content-server";
 import type { AssetCatalog, AssetRegion, BundleBrowsePage, BundleContent, BundleScanStatus } from "@/types/asset-browser";
 
 interface Props { locale: AppLocale }
@@ -31,9 +33,6 @@ type IconName =
   | "forward"
   | "up"
   | "refresh"
-  | "list"
-  | "grid"
-  | "filter"
   | "home"
   | "chevronRight"
   | "chevronDown"
@@ -48,9 +47,8 @@ type FileCategory = "all" | "folder" | "image" | "audio" | "video" | "data";
 
 const PAGE_SIZE = 50;
 const ROOT: Location = { directory: "", page: 0 };
-const buttonClass = " rounded-shape-sm p-2 text-on-surface-variant transition hover:bg-secondary-container hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-30";
+const pathButton = "interactive min-h-8 rounded-[2px] px-2 text-muted hover:text-ink";
 
-/** `fit` leaves the size to the enclosing md3 button, which sizes its svg itself. */
 function Icon({ name, className = "", fit = false }: { name: IconName; className?: string; fit?: boolean }) {
   const paths: Record<IconName, ReactNode> = {
     folder: (
@@ -101,27 +99,6 @@ function Icon({ name, className = "", fit = false }: { name: IconName; className
         <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
         <path d="M21 21v-5h-5" />
       </>
-    ),
-    list: (
-      <>
-        <line x1="8" x2="21" y1="6" y2="6" />
-        <line x1="8" x2="21" y1="12" y2="12" />
-        <line x1="8" x2="21" y1="18" y2="18" />
-        <line x1="3" x2="3.01" y1="6" y2="6" />
-        <line x1="3" x2="3.01" y1="12" y2="12" />
-        <line x1="3" x2="3.01" y1="18" y2="18" />
-      </>
-    ),
-    grid: (
-      <>
-        <rect width="7" height="7" x="3" y="3" rx="1" />
-        <rect width="7" height="7" x="14" y="3" rx="1" />
-        <rect width="7" height="7" x="14" y="14" rx="1" />
-        <rect width="7" height="7" x="3" y="14" rx="1" />
-      </>
-    ),
-    filter: (
-      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
     ),
     home: (
       <>
@@ -185,10 +162,10 @@ function ToolButton({ icon, label, onClick, disabled = false, active = false }: 
   return (
     <button
       type="button"
-      className="md3-icon-button md3-icon-button--small"
+      className="icon-button icon-button-small"
       title={label}
       aria-label={label}
-      aria-pressed={icon === "list" || icon === "grid" || icon === "sidebar" ? active : undefined}
+      aria-expanded={icon === "sidebar" ? active : undefined}
       disabled={disabled}
       onClick={onClick}
     >
@@ -197,24 +174,20 @@ function ToolButton({ icon, label, onClick, disabled = false, active = false }: 
   );
 }
 
-function ScopeSelect({ title, value, options, onChange }: { title: string; value: string; options: { value: string; label: string; flag?: GameServer }[]; onChange: (value: string) => void }) {
+function ScopeSelect({ title, value, options, onChange }: { title: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
   const selected = options.find((option) => option.value === value);
   return (
     <FilterSection title={title}>
       <Popover matchTriggerWidth trigger={({ ref, onClick, ...aria }) => (
-        <button ref={ref} type="button" onClick={onClick} {...aria} disabled={!options.length} aria-label={`${title}: ${options.find((option) => option.value === value)?.label ?? ""}`} className="md3-state flex w-full items-center justify-between gap-2 rounded-full bg-surface-container-high px-5 py-2.5 text-left text-label-large disabled:opacity-50">
-          <span className="flex min-w-0 items-center gap-2">
-            {selected?.flag && <ServerFlag server={selected.flag} className="h-4 w-4" />}
-            <span className="min-w-0 truncate">{selected?.label ?? "—"}</span>
-          </span>
-          <Icon name="chevronDown" className="h-4 w-4 shrink-0 text-on-surface-variant" />
+        <button ref={ref} type="button" onClick={onClick} {...aria} disabled={!options.length} aria-label={`${title}: ${selected?.label ?? ""}`} className="interactive flex w-full items-center justify-between gap-2 rounded-[2px] border border-divider px-2 py-2 text-left text-label disabled:opacity-50">
+          <span className="min-w-0 truncate">{selected?.label ?? "—"}</span>
+          <Icon name="chevronDown" className="h-4 w-4 shrink-0 text-muted" />
         </button>
       )}>
         {({ close }) => (
           <div role="group" aria-label={title}>
             {options.map((option) => (
-              <button key={option.value} type="button" aria-pressed={option.value === value} className="md3-menu-item md3-state" onClick={() => { onChange(option.value); close(); }}>
-                {option.flag && <ServerFlag server={option.flag} className="h-4 w-4" />}
+              <button key={option.value} type="button" aria-pressed={option.value === value} className="menu-item" onClick={() => { onChange(option.value); close(); }}>
                 {option.label}
               </button>
             ))}
@@ -239,18 +212,7 @@ function getFileCategory(path: string): FileCategory {
   if (["png", "jpg", "jpeg", "webp", "spriteatlasv2"].includes(ext)) return "image";
   if (["acb", "awb", "hca", "aac", "ogg", "wav", "mp3"].includes(ext)) return "audio";
   if (["usm", "mp4", "webm"].includes(ext)) return "video";
-  if (["json", "bytes", "txt", "xml", "csv", "yaml", "yml"].includes(ext)) return "data";
   return "data";
-}
-
-function getFileBadgeColor(category: FileCategory): string {
-  switch (category) {
-    case "image": return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
-    case "audio": return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
-    case "video": return "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20";
-    case "data": return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
-    default: return "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20";
-  }
 }
 
 function fileIcon(file: BundleContent): IconName {
@@ -262,10 +224,15 @@ function fileIcon(file: BundleContent): IconName {
 }
 
 export default function AssetViewer({ locale }: Props) {
+  const server = useContentServer(locale, GAME_SERVERS);
+  return <AssetBrowser key={server} locale={locale} server={server} />;
+}
+
+function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
   const regions = useAssetBrowserQuery<AssetRegion[]>(assetBrowserUrl("regions"));
-  const [scope, setScope] = useState({ region: "", language: "", snapshot: "" });
-  // The chosen region, else the service's default one.
-  const region = regions.data?.find((item) => item.id === scope.region) ?? regions.data?.find((item) => item.id === assetConfig.region) ?? regions.data?.[0];
+  const [scope, setScope] = useState({ language: "", snapshot: "" });
+  const region = regions.data?.find(item => item.id === GAME_SERVER_PROFILES[server].assetRegion)
+    ?? regions.data?.find(item => item.id === assetConfig.region) ?? regions.data?.[0];
   const regionServer = serverOfAssetRegion(region?.id) ?? PRIMARY_SERVER;
   const languages = region ? [...new Set([region.default_locale, ...region.locales])] : [];
   const language = region && languages.includes(scope.language) ? scope.language : region?.default_locale ?? "";
@@ -286,9 +253,7 @@ export default function AssetViewer({ locale }: Props) {
   const [showTree, setShowTree] = useState(true);
   const [selectedFile, setSelectedFile] = useState<BundleContent | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
-  const [showModal, setShowModal] = useState(false);
 
-  // Directory tree cache and expanded states
   const [treeCache, setTreeCache] = useState<Record<string, { path: string; name: string }[]>>({});
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set(["", "Assets", "Assets/AddressableResources"]));
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
@@ -305,7 +270,6 @@ export default function AssetViewer({ locale }: Props) {
   }) : null;
   const browse = useAssetBrowserQuery<BundleBrowsePage>(browseUrl);
 
-  // Cache folders when browse data loads for the current directory
   useEffect(() => {
     if (browse.data?.folders) {
       const dir = location.directory;
@@ -313,18 +277,15 @@ export default function AssetViewer({ locale }: Props) {
     }
   }, [browse.data?.folders, location.directory]);
 
-  // Keep subfolders from browse query or tree cache
   const subfolders = browse.data?.folders ?? treeCache[location.directory] ?? [];
   const rawFiles = browse.data?.files ?? [];
 
-  // Filtered files by category
   const filteredFiles = useMemo(() => {
     if (categoryFilter === "all") return rawFiles;
     if (categoryFilter === "folder") return [];
     return rawFiles.filter((f) => getFileCategory(f.path) === categoryFilter);
   }, [rawFiles, categoryFilter]);
 
-  // Filtered folders by category
   const displayedFolders = useMemo(() => {
     if (categoryFilter === "all" || categoryFilter === "folder") return subfolders;
     return [];
@@ -334,7 +295,6 @@ export default function AssetViewer({ locale }: Props) {
   const pageCount = Math.max(1, Math.ceil(fileCount / PAGE_SIZE));
   const page = Math.min(location.page, pageCount - 1);
 
-  // Expand parent paths in tree when directory changes
   useEffect(() => {
     if (!location.directory) return;
     const parts = location.directory.split("/").filter(Boolean);
@@ -378,7 +338,6 @@ export default function AssetViewer({ locale }: Props) {
         );
         setTreeCache((prev) => ({ ...prev, [folderPath]: res.folders }));
       } catch {
-        // non-blocking
       } finally {
         setLoadingPaths((prev) => {
           const next = new Set(prev);
@@ -411,7 +370,6 @@ export default function AssetViewer({ locale }: Props) {
       setCopiedPath(true);
       setTimeout(() => setCopiedPath(false), 2000);
     } catch {
-      // ignore
     }
   };
 
@@ -439,12 +397,8 @@ export default function AssetViewer({ locale }: Props) {
       resetLabel={t(locale, "filter.reset")}
       expandLabel={t(locale, "filter.expand")}
     >
-      {(regions.data?.length ?? 0) > 1 && <ScopeSelect title={t(locale, "gameServer.label")} value={region?.id ?? ""} options={(regions.data ?? []).map((item) => {
-        const server = serverOfAssetRegion(item.id);
-        return { value: item.id, label: server ? t(locale, `gameServer.names.${server}`) : item.id, ...(server ? { flag: server } : {}) };
-      })} onChange={(value) => changeScope({ region: value, language: "", snapshot: "" })} />}
-      <ScopeSelect title={t(locale, "assetBrowser.language")} value={language} options={languages.map((value) => ({ value, label: languageNames.of(value) ?? value }))} onChange={(value) => changeScope({ region: region?.id ?? "", language: value, snapshot: "" })} />
-      <ScopeSelect title={t(locale, "assetBrowser.snapshot")} value={snapshot} options={(catalogs.data ?? []).map((item) => ({ value: item.snapshot, label: `${item.version} · ${new Date(item.created * 1000).toLocaleString(locale)}${item.current ? ` · ${t(locale, "assetBrowser.current")}` : ""}` }))} onChange={(value) => changeScope({ region: region?.id ?? "", language, snapshot: value })} />
+      <ScopeSelect title={t(locale, "assetBrowser.language")} value={language} options={languages.map((value) => ({ value, label: languageNames.of(value) ?? value }))} onChange={(value) => changeScope({ language: value, snapshot: "" })} />
+      <ScopeSelect title={t(locale, "assetBrowser.snapshot")} value={snapshot} options={(catalogs.data ?? []).map((item) => ({ value: item.snapshot, label: `${item.version} · ${new Date(item.created * 1000).toLocaleString(locale)}${item.current ? ` · ${t(locale, "assetBrowser.current")}` : ""}` }))} onChange={(value) => changeScope({ language, snapshot: value })} />
     </BaseFilters>
   );
   useQuickFilter(t(locale, "assetBrowser.filterTitle"), filterContent, [locale, query, sort, region, language, catalog, regions.data, catalogs.data, navigation]);
@@ -455,12 +409,10 @@ export default function AssetViewer({ locale }: Props) {
   const refresh = () => { if (failed) failed.reload(); else { regions.reload(); catalogs.reload(); status.reload(); browse.reload(); } };
 
   return (
-    <section className="min-w-0 text-on-surface" aria-label={t(locale, "assetBrowser.title")}>
-      <div className="overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low">
-        {/* Top Header Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant bg-surface-container px-3 py-2">
-          {/* History Navigation Buttons */}
-          <div className="flex items-center gap-0.5 shrink-0">
+    <section className="min-w-0 text-ink" aria-label={t(locale, "assetBrowser.title")}>
+      <div className="paper overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-2 py-1">
+          <div className="flex shrink-0 items-center">
             <ToolButton icon="sidebar" label={t(locale, "assetBrowser.toggleTree")} active={showTree} onClick={() => setShowTree((v) => !v)} />
             <ToolButton icon="back" label={t(locale, "assetBrowser.back")} onClick={() => travel(position - 1)} disabled={position === 0} />
             <ToolButton icon="forward" label={t(locale, "assetBrowser.forward")} onClick={() => travel(position + 1)} disabled={position >= history.length - 1} />
@@ -468,11 +420,10 @@ export default function AssetViewer({ locale }: Props) {
             <ToolButton icon="refresh" label={t(locale, "actions.refresh")} onClick={refresh} />
           </div>
 
-          {/* Breadcrumb Single-Row Path Bar */}
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap px-2 py-0.5 text-body-small no-scrollbar">
+          <div className="order-last flex min-w-0 basis-full items-center gap-1 overflow-x-auto whitespace-nowrap text-caption lg:order-none lg:flex-1">
             <button
               type="button"
-              className={`${buttonClass} flex shrink-0 items-center gap-1.5 px-2 py-1`}
+              className={`${pathButton} flex shrink-0 items-center gap-1`}
               onClick={() => navigate(ROOT)}
             >
               <Icon name="home" />
@@ -480,10 +431,10 @@ export default function AssetViewer({ locale }: Props) {
             </button>
             {crumbs.map((crumb, index) => (
               <span key={crumb.directory} className="flex shrink-0 items-center gap-1">
-                <span aria-hidden="true" className="text-on-surface-variant">/</span>
+                <span aria-hidden="true" className="text-muted">/</span>
                 <button
                   type="button"
-                  className={`${buttonClass} max-w-48 truncate px-2 py-1 ${index === crumbs.length - 1 ? "font-bold text-on-surface bg-secondary-container" : ""}`}
+                  className={`${pathButton} max-w-48 truncate ${index === crumbs.length - 1 ? "font-medium text-primary" : ""}`}
                   title={crumb.name}
                   onClick={() => navigate({ directory: crumb.directory, page: 0 })}
                 >
@@ -493,44 +444,40 @@ export default function AssetViewer({ locale }: Props) {
             ))}
             <button
               type="button"
-              className="md3-icon-button md3-icon-button--small ml-1"
+              className="icon-button icon-button-small ml-1"
               title={t(locale, copiedPath ? "assetBrowser.copied" : "assetBrowser.copy")}
               aria-label={t(locale, copiedPath ? "assetBrowser.copied" : "assetBrowser.copy")}
               onClick={copyCurrentPath}
             >
-              <Icon name={copiedPath ? "check" : "copy"} className={copiedPath ? "text-emerald-500" : ""} fit />
+              <Icon name={copiedPath ? "check" : "copy"} className={copiedPath ? "text-primary" : ""} fit />
             </button>
           </div>
 
-          {/* Search & Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="relative">
+          <div className="ml-auto flex min-w-0 flex-1 basis-72 items-center justify-end gap-2 sm:max-w-md">
+            <div className="relative min-w-0 flex-1">
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label={t(locale, "assetBrowser.search")}
                 placeholder={t(locale, "assetBrowser.searchPlaceholder")}
-                className="w-36 rounded-shape-sm border border-outline-variant bg-surface-container-low py-1.5 pl-8 pr-3 text-body-small placeholder:text-on-surface-variant sm:w-48"
+                className="text-field h-10 pl-8 pr-9 [&::-webkit-search-cancel-button]:hidden"
               />
-              <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant">
+              <span className="pointer-events-none absolute inset-y-0 left-2 grid place-items-center text-muted">
                 <Icon name="search" className="h-3.5 w-3.5" />
               </span>
               {query && (
-                <button type="button" onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface" aria-label={t(locale, "assetBrowser.clear")}>
+                <button type="button" onClick={() => setSearch("")} className="absolute inset-y-0 right-0 grid w-9 place-items-center text-muted hover:text-ink" aria-label={t(locale, "assetBrowser.clear")}>
                   <Icon name="close" className="h-3 w-3" />
                 </button>
               )}
             </div>
-            <ToolButton
-              icon={view === "list" ? "grid" : "list"}
-              label={t(locale, view === "list" ? "assetBrowser.grid" : "assetBrowser.list")}
-              onClick={() => setView((v) => (v === "list" ? "grid" : "list"))}
-            />
+            <CollectionViewSwitch locale={locale} views={["grid", "list"] as const} value={view} onChange={setView} labels={{ grid: t(locale, "assetBrowser.grid"), list: t(locale, "assetBrowser.list") }} />
+            <CollectionFilter locale={locale} />
           </div>
         </div>
 
-        {/* Sub-bar: Language & Scan Status */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant px-4 py-2 text-body-small text-on-surface-variant">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider p-2 text-caption text-muted">
           <span className="flex items-center gap-2">
             <span>{language ? languageNames.of(language) ?? language : ""}</span>
             {catalog && <span>· {catalog.version} ({new Date(catalog.created * 1000).toLocaleDateString(locale)})</span>}
@@ -543,22 +490,21 @@ export default function AssetViewer({ locale }: Props) {
           )}
         </div>
 
-        {/* Main Workspace: Directory Tree + Unified Content Explorer + Right Preview Pane */}
-        <div className="flex min-h-[38rem] flex-col md:flex-row">
-          {/* Left: Directory Tree Sidebar */}
+        <div className="flex min-w-0 flex-col md:min-h-[28rem] md:flex-row">
           {showTree && (
-            <aside className="w-full shrink-0 border-b border-outline-variant bg-surface-container md:w-64 md:border-b-0 md:border-r lg:w-72" aria-label={t(locale, "assetBrowser.directoryTree")}>
-              <div className="flex items-center justify-between border-b border-outline-variant px-3 py-2 text-label-medium text-on-surface-variant">
+            <aside className="w-full shrink-0 border-b border-divider md:w-52 md:border-b-0 md:border-r lg:w-64" aria-label={t(locale, "assetBrowser.directoryTree")}>
+              <div className="flex items-center justify-between border-b border-divider px-3 py-2 text-caption text-muted">
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
-                  <Icon name="folder" className="text-amber-500" />
+                  <Icon name="folder" className="text-primary" />
                   <span>{t(locale, "assetBrowser.directoryTree")}</span>
                 </span>
-                <button type="button" onClick={() => navigate(ROOT)} className="md3-button md3-button--text md3-button--small -my-1.5">
+                <button type="button" onClick={() => navigate(ROOT)} className="button button-flat button-small -my-1.5">
                   {t(locale, "assetBrowser.root")}
                 </button>
               </div>
-              <div className="max-h-80 overflow-y-auto p-2 text-body-small md:max-h-[36rem]">
+              <div className="max-h-44 overflow-y-auto p-1 text-caption md:max-h-[36rem]">
                 <TreeNode
+                  locale={locale}
                   name={t(locale, "assetBrowser.root")}
                   path=""
                   currentDirectory={location.directory}
@@ -573,196 +519,86 @@ export default function AssetViewer({ locale }: Props) {
             </aside>
           )}
 
-          {/* Center: Unified Vertical Explorer (Folders + Files) */}
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* Category Filter Chips */}
-            <div className="flex items-center justify-between gap-3 border-b border-outline-variant bg-surface-container px-4 py-2 text-body-small overflow-x-auto">
-              <div className="flex items-center gap-1.5 shrink-0 text-label-small" role="group" aria-label={t(locale, "assetBrowser.files")}>
+            <div className="min-w-0">
+              <div className="tabs" role="group" aria-label={t(locale, "assetBrowser.files")}>
                 {(["all", "folder", "image", "audio", "video", "data"] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setCategoryFilter(cat)}
-                    className={`whitespace-nowrap rounded-full px-2.5 py-1 font-medium transition ${categoryFilter === cat ? "bg-primary text-white shadow-xs" : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface"}`}
+                    aria-pressed={categoryFilter === cat}
+                    className="tab"
                   >
                     {t(locale, `assetBrowser.kinds.${cat === "data" ? "text" : cat}`)}
                     {cat === "all" ? ` (${subfolders.length + fileCount})` : cat === "folder" ? ` (${subfolders.length})` : ""}
                   </button>
                 ))}
               </div>
-              <span className="shrink-0 text-label-small text-on-surface-variant">
-                {subfolders.length > 0 && `${subfolders.length} ${t(locale, "assetBrowser.folders")} · `}
-                {fileCount} {t(locale, "assetBrowser.files")}
-              </span>
             </div>
 
             {failed ? (
-              <div role="alert" className="my-auto space-y-3 p-12 text-center">
-                <p className="font-bold">{t(locale, "assetBrowser.loadError")}</p>
-                <p className="text-body-medium text-on-surface-variant">{t(locale, failed.error instanceof AssetBrowserError && failed.error.status === 404 ? "assetBrowser.notAvailable" : "assetBrowser.loadErrorHint")}</p>
-                <button type="button" className="md3-button md3-button--outlined" onClick={failed.reload}>{t(locale, "assetBrowser.retry")}</button>
+              <div role="alert" className="my-auto space-y-2 p-4 text-center">
+                <p className="font-medium">{t(locale, "assetBrowser.loadError")}</p>
+                <p className="text-sm text-muted">{t(locale, failed.error instanceof AssetBrowserError && failed.error.status === 404 ? "assetBrowser.notAvailable" : "assetBrowser.loadErrorHint")}</p>
+                <button type="button" className="button button-outline" onClick={failed.reload}>{t(locale, "assetBrowser.retry")}</button>
               </div>
             ) : loading ? (
-              <SiriusLoader locale={locale} label={t(locale, "assetBrowser.loading")} className="my-auto min-h-72 text-on-surface-variant" />
+              <SiriusLoader locale={locale} label={t(locale, "assetBrowser.loading")} className="my-auto min-h-40 text-muted" />
             ) : !displayedFolders.length && !filteredFiles.length ? (
-              <div className="my-auto flex min-h-72 flex-col items-center justify-center gap-3 p-8 text-center text-body-medium text-on-surface-variant">
-                <Icon name="folder" className="h-10 w-10 text-amber-500 opacity-40" />
+              <div className="my-auto flex min-h-40 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted">
                 <p>{t(locale, emptyMessage)}</p>
-                {hasFilters && <button type="button" className="md3-button md3-button--outlined" onClick={resetFilters}>{t(locale, "filter.reset")}</button>}
-              </div>
-            ) : view === "list" ? (
-              /* Single Unified Table: Subfolders + Files together vertically */
-              <div className="flex-1 overflow-x-auto">
-                <table className="w-full text-left text-body-small">
-                  <thead className="sticky top-0 z-10 border-b border-outline-variant bg-surface-container text-on-surface-variant">
-                    <tr>
-                      <th scope="col" className="px-4 py-2.5 font-bold">{t(locale, "assetBrowser.name")}</th>
-                      <th scope="col" className="w-28 px-4 py-2.5 font-bold text-right">{t(locale, "assetBrowser.resourceType")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant">
-                    {/* Subfolders rows */}
-                    {displayedFolders.map((folder) => (
-                      <tr
-                        key={`folder:${folder.path}`}
-                        className="group cursor-pointer transition hover:bg-secondary-container"
-                        onClick={() => navigate({ directory: folder.path, page: 0 })}
-                      >
-                        <td className="px-4 py-2.5">
-                          <div className="flex items-center gap-3">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-shape-sm bg-amber-500/10 text-amber-500 transition group-hover:scale-110">
-                              <Icon name="folder" className="h-5 w-5" />
-                            </span>
-                            <span className="text-label-large text-on-surface group-hover:text-primary">
-                              {folder.name}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <span className="inline-flex items-center rounded-shape-sm border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-label-small text-amber-600 dark:text-amber-400">
-                            {t(locale, "assetBrowser.kinds.folder")}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-
-                    {/* File rows with Image Thumbnails */}
-                    {filteredFiles.map((file, index) => {
-                      const ext = getFileExtension(file.path).toUpperCase();
-                      const category = getFileCategory(file.path);
-                      const preview = getAssetBrowserPreview(file.path, locale, regionServer);
-                      const fileName = query ? file.path : (file.path.split("/").pop() || file.path);
-
-                      return (
-                        <tr
-                          key={`file:${file.bundle_id}:${file.path}:${file.path_id}:${index}`}
-                          className="group cursor-pointer transition hover:bg-surface-container"
-                          onClick={() => {
-                            setSelectedFile(file);
-                            setShowModal(true);
-                          }}
-                        >
-                          <td className="px-4 py-2">
-                            <div className="flex items-center gap-3">
-                              {/* Live Image Thumbnail Preview or Category Icon */}
-                              {preview?.type === "image" ? (
-                                <img
-                                  src={preview.url}
-                                  alt={fileName}
-                                  loading="lazy"
-                                  className="h-10 w-10 shrink-0 rounded-shape-sm border border-outline-variant bg-surface-container-low object-contain shadow-xs transition group-hover:scale-105"
-                                />
-                              ) : (
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-shape-sm border border-outline-variant bg-surface-container-low text-primary">
-                                  <Icon name={fileIcon(file)} className="h-5 w-5" />
-                                </span>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <span className="block truncate text-body-small text-on-surface group-hover:text-primary">
-                                  {fileName}
-                                </span>
-                                {query && <span className="block truncate text-label-small text-on-surface-variant">{file.path}</span>}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-2 text-right">
-                            <span className={`inline-flex items-center rounded-shape-sm border px-2 py-0.5 font-mono text-label-small ${getFileBadgeColor(category)}`}>
-                              {ext || file.kind}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                {hasFilters && <button type="button" className="button button-outline" onClick={resetFilters}>{t(locale, "filter.reset")}</button>}
               </div>
             ) : (
-              /* Grid View: Folders + Files as Cards */
-              <div className="flex-1 p-4">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                  {/* Folders cards */}
+              <div className="min-w-0 flex-1">
+                {view === "list" && (
+                  <div aria-hidden="true" className="flex justify-between gap-2 border-b border-divider p-2 text-caption text-muted sm:px-4">
+                    <span>{t(locale, "assetBrowser.name")}</span>
+                    <span>{t(locale, "assetBrowser.resourceType")}</span>
+                  </div>
+                )}
+                <ul className={view === "list" ? "divide-y divide-divider" : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 p-2"}>
                   {displayedFolders.map((folder) => (
-                    <button
-                      key={`folder:${folder.path}`}
-                      type="button"
-                      onClick={() => navigate({ directory: folder.path, page: 0 })}
-                      className="group flex flex-col items-center justify-center rounded-shape-md border border-outline-variant bg-surface-container p-4 text-center transition hover:border-primary hover:bg-secondary-container"
-                    >
-                      <Icon name="folder" className="mb-2 h-10 w-10 text-amber-500 transition group-hover:scale-110" />
-                      <span className="w-full truncate text-label-medium">{folder.name}</span>
-                      <span className="text-label-small text-on-surface-variant">{t(locale, "assetBrowser.kinds.folder")}</span>
-                    </button>
+                    <li key={`folder:${folder.path}`} className="min-w-0">
+                      <AssetEntry
+                        view={view}
+                        icon="folder"
+                        name={folder.name}
+                        kind={t(locale, "assetBrowser.kinds.folder")}
+                        onClick={() => navigate({ directory: folder.path, page: 0 })}
+                      />
+                    </li>
                   ))}
-
-                  {/* Files cards with thumbnails */}
                   {filteredFiles.map((file, index) => {
-                    const ext = getFileExtension(file.path).toUpperCase();
-                    const category = getFileCategory(file.path);
                     const preview = getAssetBrowserPreview(file.path, locale, regionServer);
-                    const fileName = file.path.split("/").pop() || file.path;
-
                     return (
-                      <button
-                        key={`file:${file.bundle_id}:${file.path}:${file.path_id}:${index}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedFile(file);
-                          setShowModal(true);
-                        }}
-                        className="group flex flex-col justify-between rounded-shape-md border border-outline-variant bg-surface-container p-3 text-left transition hover:border-primary hover:shadow-xs"
-                      >
-                        <div className="mb-2 flex h-24 w-full items-center justify-center overflow-hidden rounded-shape-sm bg-surface-container-low">
-                          {preview?.type === "image" ? (
-                            <img src={preview.url} alt={fileName} loading="lazy" className="h-full w-full object-contain transition group-hover:scale-105" />
-                          ) : (
-                            <Icon name={fileIcon(file)} className="h-9 w-9 text-primary opacity-80" />
-                          )}
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <span className="block truncate text-body-small group-hover:text-primary">
-                            {fileName}
-                          </span>
-                          <span className={`inline-block rounded px-1.5 py-0.5 border font-mono text-label-small ${getFileBadgeColor(category)}`}>
-                            {ext || file.kind}
-                          </span>
-                        </div>
-                      </button>
+                      <li key={`file:${file.bundle_id}:${file.path}:${file.path_id}:${index}`} className="min-w-0">
+                        <AssetEntry
+                          view={view}
+                          icon={fileIcon(file)}
+                          thumbnail={preview?.type === "image" ? preview.url : undefined}
+                          name={file.path.split("/").pop() || file.path}
+                          path={query ? file.path : undefined}
+                          kind={getFileExtension(file.path).toUpperCase() || file.kind}
+                          onClick={() => setSelectedFile(file)}
+                        />
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               </div>
             )}
 
-            {/* Bottom Pagination Bar */}
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant bg-surface-container px-4 py-2 text-body-small text-on-surface-variant">
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-subtle p-2 text-caption text-muted">
               <span aria-live="polite">
                 {t(locale, "assetBrowser.itemCount", { count: subfolders.length + fileCount })}
               </span>
               {fileCount > PAGE_SIZE && (
-                <nav aria-label={t(locale, "assetBrowser.pagination")} className="flex items-center gap-2">
+                <nav aria-label={t(locale, "assetBrowser.pagination")} className="flex flex-wrap items-center gap-2">
                   <span>{t(locale, "assetBrowser.range", { from: page * PAGE_SIZE + 1, to: Math.min((page + 1) * PAGE_SIZE, fileCount), total: fileCount })}</span>
-                  <button type="button" className="md3-button md3-button--text md3-button--small" disabled={page === 0} onClick={() => changePage(page - 1)}>{t(locale, "assetBrowser.previous")}</button>
-                  <button type="button" className="md3-button md3-button--text md3-button--small" disabled={page >= pageCount - 1} onClick={() => changePage(page + 1)}>{t(locale, "assetBrowser.next")}</button>
+                  <button type="button" className="button button-flat button-small" disabled={page === 0} onClick={() => changePage(page - 1)}>{t(locale, "assetBrowser.previous")}</button>
+                  <button type="button" className="button button-flat button-small" disabled={page >= pageCount - 1} onClick={() => changePage(page + 1)}>{t(locale, "assetBrowser.next")}</button>
                 </nav>
               )}
             </div>
@@ -770,20 +606,54 @@ export default function AssetViewer({ locale }: Props) {
         </div>
       </div>
 
-      {/* File Inspector Modal (for mobile or detailed view) */}
       <ContentDetails
-        isOpen={showModal}
+        isOpen={Boolean(selectedFile)}
         locale={locale}
         server={regionServer}
         file={selectedFile}
-        onClose={() => setShowModal(false)}
+        onClose={() => setSelectedFile(null)}
       />
     </section>
   );
 }
 
-/** Directory tree recursive node component */
+interface AssetEntryProps {
+  view: "grid" | "list";
+  icon: IconName;
+  thumbnail?: string | undefined;
+  name: string;
+  path?: string | undefined;
+  kind: string;
+  onClick: () => void;
+}
+
+function AssetEntry({ view, icon, thumbnail, name, path, kind, onClick }: AssetEntryProps) {
+  const grid = view === "grid";
+  return (
+    <button
+      type="button"
+      title={path || name}
+      onClick={onClick}
+      className={`interactive flex h-full w-full min-w-0 items-center gap-2 text-left ${grid ? "flex-col p-2" : "px-2 py-1 sm:px-4"}`}
+    >
+      <span className={`grid shrink-0 place-items-center overflow-hidden rounded-[2px] ${grid ? "h-24 w-full bg-subtle" : "size-10"}`}>
+        {thumbnail ? (
+          <img src={thumbnail} alt="" loading="lazy" className="size-full object-contain" />
+        ) : (
+          <Icon name={icon} className={`${grid ? "h-9 w-9" : "h-5 w-5"} ${icon === "folder" ? "text-primary" : "text-muted"}`} />
+        )}
+      </span>
+      <span className="w-full min-w-0 flex-1">
+        <span className="block truncate text-sm">{name}</span>
+        {path && <span className="block truncate text-caption text-muted">{path}</span>}
+      </span>
+      <span className="max-w-full truncate text-caption text-muted">{kind}</span>
+    </button>
+  );
+}
+
 function TreeNode({
+  locale,
   name,
   path,
   currentDirectory,
@@ -794,6 +664,7 @@ function TreeNode({
   onSelect,
   depth,
 }: {
+  locale: AppLocale;
   name: string;
   path: string;
   currentDirectory: string;
@@ -812,14 +683,15 @@ function TreeNode({
   return (
     <div>
       <div
-        className={`flex items-center gap-1 rounded-shape-sm px-2 py-1 transition ${isActive ? "bg-secondary-container font-bold text-primary" : "hover:bg-surface-container-low"}`}
-        style={{ paddingLeft: `${depth * 14 + 6}px` }}
+        className={`flex items-center rounded-[2px] pr-2 ${isActive ? "bg-primary-light font-medium text-primary-text" : "hover:bg-paper"}`}
+        style={{ paddingLeft: `${Math.min(depth * 12, 96)}px` }}
       >
         <button
           type="button"
           onClick={() => onToggleExpand(path)}
-          className="flex h-4 w-4 shrink-0 items-center justify-center text-on-surface-variant hover:text-on-surface"
-          aria-label={isExpanded ? "Collapse" : "Expand"}
+          className="grid size-8 shrink-0 place-items-center text-muted hover:text-ink"
+          aria-expanded={isExpanded}
+          aria-label={`${t(locale, isExpanded ? "assetBrowser.collapse" : "assetBrowser.expand")} ${name}`}
         >
           {isLoading ? (
             <SiriusIcon className="h-2.5 w-2.5" />
@@ -830,10 +702,11 @@ function TreeNode({
         <button
           type="button"
           onClick={() => onSelect(path)}
-          className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
+          aria-current={isActive ? "location" : undefined}
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 truncate text-left"
           title={name}
         >
-          <Icon name={isExpanded ? "folderOpen" : "folder"} className="h-4 w-4 shrink-0 text-amber-500" />
+          <Icon name={isExpanded ? "folderOpen" : "folder"} className="h-4 w-4 shrink-0 text-primary" />
           <span className="truncate">{name}</span>
         </button>
       </div>
@@ -842,6 +715,7 @@ function TreeNode({
         <div className="space-y-0.5">
           {children.map((child) => (
             <TreeNode
+              locale={locale}
               key={child.path}
               name={child.name}
               path={child.path}
@@ -860,7 +734,6 @@ function TreeNode({
   );
 }
 
-/** File details & inspector modal */
 function ContentDetails({
   isOpen,
   locale,
@@ -879,7 +752,6 @@ function ContentDetails({
       setCopyPathState(true);
       setTimeout(() => setCopyPathState(false), 2000);
     } catch {
-      // ignore
     }
   };
 
@@ -906,119 +778,40 @@ function ContentDetails({
   return (
     <Modal isOpen={isOpen && Boolean(file)} onClose={onClose} title={t(locale, "assetBrowser.fileDetails")} closeLabel={t(locale, "actions.close")} size="lg">
       {file && (
-        <div className="space-y-4">
-          {/* Large Preview */}
-          <div className="rounded-shape-md border border-outline-variant bg-surface-container p-4 text-center">
-            {preview?.type === "image" ? (
-              <div className="space-y-3">
-                <img src={preview.url} alt={file.path} className="max-h-80 max-w-full rounded-shape-sm object-contain mx-auto shadow-sm" />
-                <div className="flex items-center justify-center gap-1">
-                  <button
-                    type="button"
-                    disabled={downloading}
-                    className="md3-button md3-button--text md3-button--small"
-                    onClick={() => handleDownload(preview.url, previewFileName || "image.webp")}
-                  >
-                    <Icon name="download" fit />
-                    <span>{t(locale, downloading ? "assetBrowser.downloading" : "assetBrowser.download")}</span>
-                  </button>
-                  <a
-                    href={preview.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="md3-button md3-button--text md3-button--small"
-                  >
-                    {t(locale, "assetBrowser.openImage")} ↗
-                  </a>
-                </div>
-              </div>
-            ) : preview?.type === "audio" ? (
-              <div className="space-y-3">
-                <audio controls src={preview.url} className="w-full" />
-                <div className="flex items-center justify-center">
-                  <button
-                    type="button"
-                    disabled={downloading}
-                    className="md3-button md3-button--text md3-button--small"
-                    onClick={() => handleDownload(preview.url, previewFileName || "audio.m4a")}
-                  >
-                    <Icon name="download" fit />
-                    <span>{t(locale, downloading ? "assetBrowser.downloading" : "assetBrowser.download")}</span>
-                  </button>
-                </div>
-              </div>
-            ) : preview?.type === "video" ? (
-              <div className="space-y-3">
-                <video controls preload="metadata" playsInline src={preview.url} className="mx-auto max-h-80 w-full rounded-shape-sm bg-black" />
-                <div className="flex items-center justify-center gap-1">
-                  <a
-                    href={preview.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="md3-button md3-button--text md3-button--small"
-                  >
-                    {t(locale, "assetBrowser.openVideo")} ↗
-                  </a>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 py-4">
-                <Icon name={fileIcon(file)} className="h-8 w-8 text-primary shrink-0" />
-                <div className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-label-large">{file.path.split("/").pop()}</p>
-                  <p className="truncate text-body-small text-on-surface-variant">{file.path}</p>
-                </div>
-              </div>
+        <div className="min-w-0 space-y-2">
+          {preview?.type === "image" ? (
+            <img src={preview.url} alt={file.path} className="transparency-grid mx-auto max-h-80 max-w-full object-contain" />
+          ) : preview?.type === "audio" ? (
+            <audio controls src={preview.url} className="w-full" />
+          ) : preview?.type === "video" ? (
+            <video controls preload="metadata" playsInline src={preview.url} className="mx-auto max-h-80 w-full bg-black" />
+          ) : (
+            <p className="py-2 text-sm text-muted">{t(locale, "assetBrowser.previewUnavailable")}</p>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {(preview?.type === "image" || preview?.type === "video") && (
+              <a href={preview.url} target="_blank" rel="noreferrer" className="button button-flat">
+                {t(locale, preview.type === "image" ? "assetBrowser.openImage" : "assetBrowser.openVideo")} ↗
+              </a>
+            )}
+            <button type="button" className="button button-flat" onClick={copyPath} aria-live="polite">
+              <Icon name={copyPathState ? "check" : "copy"} fit />
+              {t(locale, copyPathState ? "assetBrowser.copied" : "assetBrowser.copy")}
+            </button>
+            {preview && (
+              <button type="button" disabled={downloading} className="button button-primary" onClick={() => handleDownload(preview.url, previewFileName)}>
+                <Icon name="download" fit />
+                {t(locale, downloading ? "assetBrowser.downloading" : "assetBrowser.download")}
+              </button>
             )}
           </div>
-
-          {/* Quick Actions: Download + Copy Path */}
-          <div>
-            {preview ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={downloading}
-                  className="md3-button md3-button--filled"
-                  onClick={() => handleDownload(preview.url, previewFileName)}
-                >
-                  <Icon name="download" fit />
-                  <span>{t(locale, downloading ? "assetBrowser.downloading" : "assetBrowser.download")}</span>
-                </button>
-                <button
-                  type="button"
-                  className="md3-button md3-button--outlined"
-                  onClick={copyPath}
-                >
-                  <Icon name={copyPathState ? "check" : "copy"} className={copyPathState ? "text-emerald-500" : ""} fit />
-                  <span>{t(locale, copyPathState ? "assetBrowser.copied" : "assetBrowser.copy")}</span>
-                </button>
-              </div>
-            ) : (
-              <div>
-                <button
-                  type="button"
-                  className="md3-button md3-button--outlined w-full"
-                  onClick={copyPath}
-                >
-                  <Icon name={copyPathState ? "check" : "copy"} className={copyPathState ? "text-emerald-500" : ""} fit />
-                  <span>{t(locale, copyPathState ? "assetBrowser.copied" : "assetBrowser.copy")}</span>
-                </button>
-                <p className="mt-2 text-center text-label-small text-on-surface-variant">
-                  {t(locale, "assetBrowser.previewUnavailable")}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Clean Property List (No technical IDs) */}
-          <dl className="divide-y divide-outline-variant rounded-shape-md border border-outline-variant bg-surface-container px-3 text-body-small">
-            <div className="grid gap-1 py-2.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
-              <dt className="text-on-surface-variant">{t(locale, "assetBrowser.fileKey")}</dt>
+          <dl className="divide-y divide-divider border-t border-divider text-caption">
+            <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
+              <dt className="text-muted">{t(locale, "assetBrowser.fileKey")}</dt>
               <dd className="min-w-0 break-all font-mono select-text">{file.path}</dd>
             </div>
-            <div className="grid gap-1 py-2.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
-              <dt className="text-on-surface-variant">{t(locale, "assetBrowser.resourceType")}</dt>
+            <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
+              <dt className="text-muted">{t(locale, "assetBrowser.resourceType")}</dt>
               <dd className="min-w-0 font-medium">{getFileExtension(file.path).toUpperCase() || file.kind}</dd>
             </div>
           </dl>

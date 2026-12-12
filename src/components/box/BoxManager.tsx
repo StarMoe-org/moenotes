@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import Collapse from "@mui/material/Collapse";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { answerField, createCard, mergeBoxBackup, parseBox, CARD_FIELDS, type BoxCard, type CardBox, type CardFieldName, type CardKind } from "@/lib/box/model";
 import type { CardViewModel } from "@/lib/cards/data";
 import type { SupportCardViewModel } from "@/lib/support-cards/data";
+import { CollectionFilter } from "@/components/shared/CollectionToolbar";
+import CollectionViewSwitch from "@/components/shared/CollectionViewSwitch";
+import { FilterButton, FilterSection } from "@/components/shared/BaseFilters";
 import Modal from "@/components/shared/Modal";
 import { MemberSquareArtwork, SupportSquareArtwork } from "@/components/shared/CardSquareArtwork";
 import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
@@ -55,10 +59,6 @@ export function cardRarityLabel(card: BoxCard, catalog: BoxCatalog): string | nu
   if (!row) return null;
   return ({ 2: "R", 3: "SR", 4: "SSR", 10: "EX", 20: "BD" } as const)[row.rarity];
 }
-/**
- * A Box card's artwork. `square` draws every kind as a plain 1:1 icon (image and frame, no level text), for grids and lists
- * that show the values beside the art; otherwise members carry their level and rank and Snaps keep their wide art.
- */
 export function BoxArtwork({ card, catalog, locale, square = false }: { card: BoxCard; catalog: BoxCatalog; locale: AppLocale; square?: boolean }) {
   const member = card.kind === "member" ? catalog.members.find(item => String(item.id) === card.identity.value) : undefined;
   const snap = card.kind === "snap" ? catalog.snaps.find(item => String(item.id) === card.identity.value) : undefined;
@@ -163,6 +163,8 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
   useEffect(() => { if (view && tab === "review") setTab("member"); }, [view, tab]);
   const tabs: readonly (CardKind | "review" | "player")[] = view ? ["member", "snap", "player"] : ["member", "snap", "review", "player"];
   const [query, setQuery] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [rarity, setRarity] = useState<string | null>(null);
   const [sort, setSort] = useState<BoxSort>("box");
   const [boxView, setBoxView] = useState<BoxView>("grid");
   useEffect(() => { if (safeGetLocalStorage(VIEW_STORAGE_KEY) === "list") setBoxView("list"); }, []);
@@ -175,7 +177,11 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
   const file = useRef<HTMLInputElement>(null);
   const catalog = { members, snaps };
   const review = (card: BoxCard) => card.identity.needsReview || card.identity.value === null || CARD_FIELDS.some(name => card.fields[name].needsReview);
-  const visible = sortCards(shown.cards.filter(card => (tab === "review" ? review(card) : card.kind === tab) && `${cardTitle(card, catalog)} ${cardSubtitle(card, catalog)} ${card.identity.value ?? ""}`.toLowerCase().includes(query.toLowerCase())), sort, catalog);
+  const inTab = shown.cards.filter(card => tab === "review" ? review(card) : card.kind === tab);
+  const rarities = [...new Set(inTab.map(card => cardRarityLabel(card, catalog)).filter(value => value !== null))];
+  const needle = query.trim().toLowerCase();
+  const visible = sortCards(inTab.filter(card => (!rarity || cardRarityLabel(card, catalog) === rarity)
+    && `${cardTitle(card, catalog)} ${cardSubtitle(card, catalog)} ${card.identity.value ?? ""}`.toLowerCase().includes(needle)), sort, catalog);
   // A list shows one kind's columns; the review queue mixes kinds, so it lists the member columns.
   const listFields = STAT_FIELDS[tab === "snap" ? "snap" : "member"];
   const openCard = (key: string) => { setEditingKey(key); setSaveError(false); };
@@ -215,26 +221,41 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
     </div>
     {notice}
     <input className="dw-hidden" ref={file} type="file" accept="application/json,.json" aria-label={collection("import")} onChange={event => void importBox(event.target.files?.[0])} />
-    <div className="cb-navigation-row"><div className="dw-tabs dw-box-tabs cb-tabs" role="tablist" aria-label={tr("boxTitle")}>
-      {tabs.map(value => <button key={value} type="button" role="tab" id={`${tabId}-${value}`} data-box-tab={value} aria-controls={`${tabId}-panel`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={event => {
+    <div className="cb-navigation-row">
+      <div className="dw-tabs cb-tabs" role="tablist" aria-label={tr("boxTitle")}>
+      {tabs.map(value => <button key={value} type="button" role="tab" id={`${tabId}-${value}`} data-box-tab={value} aria-controls={`${tabId}-panel`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => { if (tab !== value) setRarity(null); setTab(value); }} onKeyDown={event => {
         const index = tabs.indexOf(value);
         const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
         if (next === null) return;
-        event.preventDefault(); setTab(tabs[next]!);
+        event.preventDefault(); setRarity(null); setTab(tabs[next]!);
         event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
       }}>{tr(value === "player" ? "playerTitle" : value)}{value !== "player" && <span>{shown.cards.filter(card => value === "review" ? review(card) : card.kind === value).length}</span>}</button>)}
     </div>{tab !== "player" && <div className="cb-list-tools">
       <input className="cb-card-search" type="search" name="card-search" autoComplete="off" aria-label={tr("searchCards")} placeholder={tr("searchCards")} value={query} onChange={event => setQuery(event.target.value)} />
       <select className="cb-sort" aria-label={collection("sort")} value={sort} onChange={event => setSort(event.target.value as BoxSort)}>
         {SORTS.map(value => <option key={value} value={value}>{collection(`sorts.${value}`)}</option>)}</select>
-      <div className="md3-segmented cb-view" role="group" aria-label={collection("view")}>{(["grid", "list"] as const).map(value => <button key={value} type="button" className="md3-segment" aria-pressed={boxView === value}
-        aria-label={collection(`views.${value}`)} title={collection(`views.${value}`)} onClick={() => changeView(value)}><ViewIcon view={value} /></button>)}</div>
+      <div className="ml-auto flex items-center gap-2">
+        <CollectionViewSwitch locale={locale} views={["grid", "list"] as const} label={collection("view")} labels={{ grid: collection("views.grid"), list: collection("views.list") }} value={boxView} onChange={changeView} />
+        {rarities.length > 0 && <CollectionFilter locale={locale} filter={{ expanded: showFilters, controls: `${tabId}-filters`, onToggle: () => setShowFilters(open => !open) }} />}
+      </div>
     </div>}</div>
+    {tab !== "player" && rarities.length > 0 && (
+      <Collapse id={`${tabId}-filters`} in={showFilters} inert={!showFilters}>
+        <div className="py-2">
+          <FilterSection title={t(locale, "cards.rarity")}>
+            <div className="flex flex-wrap gap-2">
+              <FilterButton active={!rarity} onClick={() => setRarity(null)}>{t(locale, "search.kinds.all")}</FilterButton>
+              {rarities.map(value => <FilterButton key={value} active={rarity === value} onClick={() => setRarity(rarity === value ? null : value)}>{value}</FilterButton>)}
+            </div>
+          </FilterSection>
+        </div>
+      </Collapse>
+    )}
     {invalid && <p role="alert" className="dw-alert">{tr("importError")}</p>}
     {saveError && <p role="alert" className="dw-alert">{tr("saveError")}</p>}
     <div className="cb-collection-content" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
     {tab === "player" ? <PlayerStateManager locale={locale} box={box} view={view} catalogue={playerCatalogue ?? null} busy={busy} commit={commit} /> : <>
-    {visible.length > 0 && (boxView === "grid" ? <ul className="cb-grid" data-kind={tab === "snap" ? "snap" : "member"}>{visible.map(card => <li key={card.key} className="cb-tile md3-state" data-review={review(card) || undefined}>
+    {visible.length > 0 && (boxView === "grid" ? <ul className="cb-grid" data-kind={tab === "snap" ? "snap" : "member"}>{visible.map(card => <li key={card.key} className="cb-tile interactive" data-review={review(card) || undefined}>
       <button type="button" className="cb-tile-hit" disabled={busy} aria-label={`${cardTitle(card, catalog)} ${cardSubtitle(card, catalog)}`.trim()} onClick={() => openCard(card.key)} />
       <BoxArtwork card={card} catalog={catalog} locale={locale} square />
       <div className="cb-tile-copy"><strong>{cardTitle(card, catalog)}</strong><span>{cardSubtitle(card, catalog)}</span></div>
@@ -256,8 +277,12 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
         })}
       </tr>)}</tbody>
     </table></div>)}
-    {!visible.length && <div className="dw-empty"><strong>{collection(query ? "noMatches" : tab === "review" ? "reviewComplete" : "emptyCards")}</strong><p>{query ? collection("searchHint") : view ? tr("gameSave.emptyCardsNote") : collection(tab === "review" ? "reviewCompleteNote" : "emptyCardsNote")}</p>{query && <button type="button" onClick={() => setQuery("")}>{collection("clearSearch")}</button>}</div>}
-    {view ? <p className="cb-coverage cb-save-coverage"><CollectionIcon name="check" />{tr("gameSave.coverageNote")}</p> : <div className="dw-coverage cb-coverage">{(["member", "snap"] as const).map(value => <label key={value}><input type="checkbox" className="md3-checkbox" disabled={busy} checked={box.coverage[value].complete} onChange={event => void commit({ ...box, coverage: { ...box.coverage, [value]: { complete: event.target.checked, declaredAt: Date.now() } } })} />{tr(value === "member" ? "allMembers" : "allSnaps")}</label>)}<p>{tr("unknownPreserved")}</p></div>}
+    {!visible.length && <div className="dw-empty">
+      <strong>{collection(query || rarity ? "noMatches" : tab === "review" ? "reviewComplete" : "emptyCards")}</strong>
+      {query || rarity ? <button type="button" onClick={() => { setQuery(""); setRarity(null); }}>{t(locale, "filter.reset")}</button>
+        : <p>{view ? tr("gameSave.emptyCardsNote") : collection(tab === "review" ? "reviewCompleteNote" : "emptyCardsNote")}</p>}
+    </div>}
+    {view ? <p className="cb-coverage cb-save-coverage"><CollectionIcon name="check" />{tr("gameSave.coverageNote")}</p> : <div className="dw-coverage cb-coverage">{(["member", "snap"] as const).map(value => <label key={value}><input type="checkbox" className="checkbox" disabled={busy} checked={box.coverage[value].complete} onChange={event => void commit({ ...box, coverage: { ...box.coverage, [value]: { complete: event.target.checked, declaredAt: Date.now() } } })} />{tr(value === "member" ? "allMembers" : "allSnaps")}</label>)}<p>{tr("unknownPreserved")}</p></div>}
     </>}
     </div>
     <Modal historyNavigation={false} isOpen={adding} onClose={() => setAdding(false)} title={tr("addCard")} closeLabel={tr("close")} size="xl">
@@ -268,8 +293,4 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
     </Modal>
     <BoxCardEditor locale={locale} box={shown} cardKey={editingKey} busy={busy} commit={commit} onClose={() => setEditingKey(null)} readOnly={!!view} {...catalog} />
   </section>;
-}
-function ViewIcon({ view }: { view: BoxView }) {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={view === "grid" ? "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" : "M4 6h16M4 12h16M4 18h16"} /></svg>;
 }

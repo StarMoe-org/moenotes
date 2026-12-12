@@ -16,7 +16,6 @@ import { formatBytes } from "@/lib/format/bytes";
 import { loadLiveSettings, offeredLiveSettings, saveLiveSettings } from "@/lib/music/chart-live-settings";
 import { loadChartAssets } from "@/lib/music/chart-preview-client";
 import { usePageLock } from "@/lib/overlay/page-lock";
-import BrandLogo from "@/components/shared/BrandLogo";
 import { customizeControls, type StageControls } from "@/components/tools/chart-player-controls";
 
 type StageStatus =
@@ -27,18 +26,14 @@ type StageStatus =
   | { kind: "unsupported" }
   | { kind: "error"; missing: boolean; detail: string };
 
-/** `native`: the Fullscreen API; `page`: the frame covers the viewport where there is none (iPhone Safari). */
 type FullscreenMode = "off" | "native" | "page";
 
 interface ChartStageProps {
   locale: AppLocale;
-  /** ournotes-player chart manifest; changing it loads that chart. */
   manifestUrl: string;
-  /** The ready player (null while none is), e.g. for page controls of its Live options. */
   onPlayer?: (player: ChartPlayer | null) => void;
 }
 
-/** Playback speed and the music / sound effect switches, carried from one chart to the next. */
 interface ViewerState {
   speed: number;
   music: boolean;
@@ -46,16 +41,14 @@ interface ViewerState {
 }
 
 const FRAME_CLASSES: Record<FullscreenMode, string> = {
-  off: "overflow-hidden rounded-shape-lg border border-outline-variant bg-black shadow-elevation-1",
+  off: "overflow-hidden rounded-[2px] bg-black",
   native: "flex items-center justify-center bg-black",
   page: "fixed inset-0 z-[1000] m-0 flex items-center justify-center bg-black",
 };
-// Fullscreen, the stage keeps 16:9 inside the safe area (notch, home indicator).
 const PAGE_PADDING = "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 const FULLSCREEN_WIDTH = "min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9))";
 const UNLOCK_HINT_MS = 2500;
 
-/** The 3D chart player (ournotes-player) with the Moenotes signature; the frame is what goes fullscreen. */
 export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStageProps) {
   const onPlayerRef = useRef(onPlayer);
   onPlayerRef.current = onPlayer;
@@ -103,8 +96,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
       if (!controller.signal.aborted) setStatus(describeFailure(error));
     };
     setStatus({ kind: "booting" });
-    // The chart's files (through the browser's file cache), then the player over them. The player (WebGL2 + WebAudio)
-    // only runs in the browser and is split into its own chunk.
     loadChartAssets(manifestUrl, controller.signal, (loaded, total) => {
       if (!controller.signal.aborted) setStatus({ kind: "loading", loaded, total });
     })
@@ -127,8 +118,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
           return await create(saved);
         } catch (error) {
           if (!(error instanceof LiveSettingsError) || controller.signal.aborted) throw error;
-          // A saved choice this chart's data lacks: start it with the defaults (over the files already loaded), then
-          // apply the saved options it offers.
           const created = await create(null);
           const offered = offeredLiveSettings(created, saved);
           if (Object.keys(offered).length) void created.setSettings(offered).catch(() => undefined);
@@ -193,7 +182,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
     if (fullscreen !== "page") return;
     const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     const viewport = meta?.content ?? "";
-    // Lets the frame reach under the notch and home indicator; its padding keeps the stage in the safe area.
     if (meta && !viewport.includes("viewport-fit")) meta.content = `${viewport}, viewport-fit=cover`;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented && !lockedRef.current) setFullscreen("off");
@@ -205,8 +193,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
     };
   }, [fullscreen]);
 
-  // Back (iOS Safari's edge swipe, Android's back button) leaves the page fullscreen rather than the page, and does
-  // nothing while the stage is locked.
   const guardHistory = fullscreen === "page" || lockActive;
   useEffect(() => {
     if (!guardHistory) return;
@@ -247,7 +233,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
   const still = lockActive || fullscreen !== "off";
   return (
     <>
-      {/* Holds the stage's place in the page while the frame covers the viewport. */}
       {fullscreen === "page" && <div className="aspect-video w-full" aria-hidden="true" />}
       <div
         ref={frameRef}
@@ -258,7 +243,6 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
       >
         <div className="relative aspect-video w-full" style={fullscreen === "off" ? undefined : { width: FULLSCREEN_WIDTH }}>
           <div ref={hostRef} className="absolute inset-0" inert={lockActive} />
-          <StageSignature />
 
           {lockActive && (
             <>
@@ -268,7 +252,7 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
                 type="button"
                 onClick={() => setLocked(false)}
                 onFocus={revealUnlock}
-                className={`md3-button md3-button--tonal md3-button--small absolute bottom-3 right-3 z-30 transition-opacity duration-300 hover:opacity-100 ${unlockShown ? "opacity-100" : "opacity-40"}`}
+                className={`button bg-black/75 text-white button-small absolute bottom-2 right-2 z-30 hover:opacity-100 focus-visible:opacity-100 ${unlockShown ? "opacity-100" : "opacity-40"}`}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <rect x="4" y="11" width="16" height="10" rx="2" />
@@ -290,10 +274,10 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
               <SiriusLoader locale={locale} compact label={t(locale, "chartPreview3d.loading")} />
               {status.total > 0 && (
                 <>
-                  <div className="mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-white/20">
-                    <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.min(100, Math.round((status.loaded / status.total) * 100))}%` }} />
+                  <div role="progressbar" aria-label={t(locale, "chartPreview3d.loading")} aria-valuemax={status.total} aria-valuenow={Math.min(status.loaded, status.total)} className="mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
+                    <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round((status.loaded / status.total) * 100))}%` }} />
                   </div>
-                  <p className="mt-2 font-mono text-label-small text-white/60">{formatBytes(status.loaded)} / {formatBytes(status.total)}</p>
+                  <p className="mt-2 font-mono text-caption text-white/80">{formatBytes(status.loaded)} / {formatBytes(status.total)}</p>
                 </>
               )}
             </StageMessage>
@@ -301,21 +285,21 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
 
           {(status.kind === "error" || status.kind === "unsupported") && (
             <StageMessage dim>
-              <h3 className="font-[var(--md-ref-typeface-brand)] text-title-large text-white sm:text-headline-small">
+              <h3 className="text-subtitle text-white">
                 {t(locale, status.kind === "unsupported" ? "chartPreview3d.unsupportedTitle" : "chartPreview3d.loadErrorTitle")}
               </h3>
-              <p className="mt-2 max-w-md text-body-small leading-6 text-white/75 sm:text-body-medium">
+              <p className="mt-2 max-w-md text-caption leading-6 text-white/80 sm:text-sm">
                 {t(locale, status.kind === "unsupported"
                   ? "chartPreview3d.unsupportedDescription"
                   : status.missing ? "chartPreview3d.missingDescription" : "chartPreview3d.loadErrorDescription")}
               </p>
               {status.kind === "error" && (
                 <>
-                  <p className="mt-2 max-w-md break-all font-mono text-label-small text-white/45">{status.detail}</p>
+                  <p className="mt-2 max-w-md break-all font-mono text-caption text-white/80">{status.detail}</p>
                   <button
                     type="button"
                     onClick={() => setAttempt((value) => value + 1)}
-                    className="md3-button md3-button--tonal mt-4"
+                    className="button button-secondary mt-2"
                   >
                     {t(locale, "chartPreview3d.retry")}
                   </button>
@@ -329,18 +313,9 @@ export default function ChartStage({ locale, manifestUrl, onPlayer }: ChartStage
   );
 }
 
-/** Watermark over the stage; it stays on the picture in fullscreen. */
-export function StageSignature() {
-  return (
-    <div className="pointer-events-none absolute left-3 top-2 z-10 w-20 select-none opacity-85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:left-4 sm:top-3 sm:w-28">
-      <BrandLogo light />
-    </div>
-  );
-}
-
 function StageMessage({ children, dim = false }: { children: ReactNode; dim?: boolean }) {
   return (
-    <div className={`absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center ${dim ? "bg-black/75" : ""}`}>
+    <div className={`absolute inset-0 z-10 flex flex-col items-center justify-center-safe overflow-y-auto overscroll-contain p-2 text-center [&>*]:shrink-0 ${dim ? "bg-black/75" : ""}`}>
       {children}
     </div>
   );

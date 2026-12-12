@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { difficultyStyles } from "./difficulty-styles";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
@@ -10,7 +11,7 @@ import DataTable, { type DataTableColumn, type DataTableSort } from "@/component
 import { AttributeFilter, BandFilter, FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
 import { getBandSmallIconUrl, getCardTypeIconUrl, type CardType } from "@/lib/cards/assets";
 import type { MusicViewModel } from "@/lib/music/data";
-import { DIFFICULTY_CHIP_CLASSES, DIFFICULTY_SHORT_LABELS, MUSIC_DIFFICULTIES, type MusicDifficulty } from "@/lib/music/difficulty";
+import { DIFFICULTY_SHORT_LABELS, MUSIC_DIFFICULTIES, type MusicDifficulty } from "@/lib/music/difficulty";
 import { MUSIC_OTHER_BAND, MUSIC_TYPES, hasOtherBandMusic, musicBandOptions } from "@/lib/music/filter";
 import { songMetaRows, type SongMetaMode, type SongMetaRow } from "@/lib/music/song-meta";
 import { formatBpm, formatDuration, formatNumber, formatPercent, GEKISOU_MISSION_KEYS, GEKISOU_MISSIONS, isGekisouMission, type GekisouMission } from "@/lib/music/metrics";
@@ -30,9 +31,8 @@ interface Props {
 const MODES: readonly SongMetaMode[] = ["normal", "gekisou"];
 const dash = "—";
 
-/** Every chart as a row (song facts built in, figures from music-data.json), with mode, difficulty, Gekisou mission, band and attribute filters. */
 export default function SongMetaTable({ locale, servers, initialSongs }: Props) {
-  const { server, pickServer, items: songs } = useServerList(locale, servers, initialSongs);
+  const { server, items: songs } = useServerList(locale, servers, initialSongs);
   const { index: metrics, status } = useChartMetrics();
   const assetUrl = useServerAssetUrl(server);
   const titleOf = useSongTitle();
@@ -55,9 +55,9 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
       sticky: true,
       sortValue: (row) => titleOf(row.song),
       render: (row) => (
-        <span className="flex min-w-[11rem] max-w-[16rem] items-center gap-2.5">
-          <img className="h-9 w-9 shrink-0 rounded-shape-sm border border-outline-variant object-cover" src={assetUrl(row.song.jacketUrl)} alt="" loading="lazy" />
-          <span className="truncate font-bold" title={titleOf(row.song)}>{titleOf(row.song)}</span>
+        <span className="flex min-w-36 max-w-60 items-center gap-2">
+          <img className="size-9 shrink-0 object-cover" src={assetUrl(row.song.jacketUrl)} alt="" loading="lazy" />
+          <span className="truncate font-medium" title={titleOf(row.song)}>{titleOf(row.song)}</span>
         </span>
       ),
     },
@@ -74,7 +74,7 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
       key: "difficulty",
       header: t(locale, "music.filters.difficulty"),
       sortValue: (row) => MUSIC_DIFFICULTIES.indexOf(row.chart.difficulty),
-      render: (row) => <span className={`inline-block rounded border px-1.5 text-label-small ${DIFFICULTY_CHIP_CLASSES[row.chart.difficulty]}`}>{DIFFICULTY_SHORT_LABELS[row.chart.difficulty]}</span>,
+      render: (row) => <span className={`text-caption ${difficultyStyles[row.chart.difficulty].labelColor}`}>{DIFFICULTY_SHORT_LABELS[row.chart.difficulty]}</span>,
     },
     { key: "level", header: t(locale, "music.chart.level"), numeric: true, sortValue: levelOf, render: levelOf },
     {
@@ -84,7 +84,7 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
       render: (row) => row.song.bandName ? (
         <span className="flex items-center gap-1.5 whitespace-nowrap">
           {row.song.bandId > 0 && <img className="h-5 w-auto shrink-0 object-contain" src={assetUrl(getBandSmallIconUrl(row.song.bandId))} alt="" aria-hidden="true" />}
-          <span className="max-w-[8rem] truncate text-body-small">{row.song.bandName}</span>
+          <span className="max-w-[8rem] truncate text-caption">{row.song.bandName}</span>
         </span>
       ) : dash,
     },
@@ -109,7 +109,7 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
         header: t(locale, "music.gekisou.title"),
         render: (row: SongMetaRow) => {
           const missions = row.missions.filter(isGekisouMission);
-          return missions.length ? <span className="whitespace-nowrap text-body-small">{missions.map((mission) => t(locale, `music.gekisou.missions.${GEKISOU_MISSION_KEYS[mission]}`)).join(" / ")}</span> : dash;
+          return missions.length ? <span className="whitespace-nowrap text-caption">{missions.map((mission) => t(locale, `music.gekisou.missions.${GEKISOU_MISSION_KEYS[mission]}`)).join(" / ")}</span> : dash;
         },
       },
       { key: "justRate", header: t(locale, "music.meta.justRate"), numeric: true, sortValue: (row: SongMetaRow) => row.metrics?.justRate, render: (row: SongMetaRow) => formatPercent(row.metrics?.justRate, locale) },
@@ -118,26 +118,23 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
     ] satisfies DataTableColumn<SongMetaRow>[] : []),
   ];
 
-  const segmented = "md3-segmented w-fit";
-  const segment = (_active: boolean) => "md3-segment md3-state";
-
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <div className="space-y-4">
-        <div className="md3-surface space-y-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className={segmented} role="group" aria-label={t(locale, "music.meta.mode")}>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <div className="space-y-2">
+        <div className="grid gap-2 lg:grid-cols-2">
+          <div className="col-span-full flex flex-wrap items-center gap-2">
+            <div className="toggle-group" role="group" aria-label={t(locale, "music.meta.mode")}>
               {MODES.map((entry) => (
-                <button key={entry} type="button" aria-pressed={mode === entry} onClick={() => setMode(entry)} className={segment(mode === entry)}>
+                <button key={entry} type="button" aria-pressed={mode === entry} onClick={() => setMode(entry)} className="toggle-button">
                   {t(locale, `music.meta.modes.${entry}`)}
                 </button>
               ))}
             </div>
-            <span className="text-label-medium text-on-surface-variant">{t(locale, "music.meta.count", { count: rows.length })}</span>
+            <span className="text-caption text-muted">{t(locale, "music.meta.count", { count: rows.length })}</span>
           </div>
           <FilterSection title={t(locale, "music.filters.difficulty")}>
-            <div className="flex flex-wrap gap-2">
-              <FilterButton active={difficulties.length === 0} onClick={() => setDifficulties([])}>ALL</FilterButton>
+            <div className="flex flex-wrap gap-1">
+              <FilterButton active={difficulties.length === 0} onClick={() => setDifficulties([])}>{t(locale, "search.kinds.all")}</FilterButton>
               {MUSIC_DIFFICULTIES.map((difficulty) => (
                 <FilterButton key={difficulty} active={difficulties.includes(difficulty)} onClick={() => setDifficulties((current) => toggleArrayItem(current, difficulty))}>
                   {t(locale, `music.difficultyLevels.${difficulty}`)}
@@ -146,8 +143,8 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
             </div>
           </FilterSection>
           <FilterSection title={t(locale, "music.gekisou.title")}>
-            <div className="flex flex-wrap gap-2">
-              <FilterButton active={missions.length === 0} onClick={() => setMissions([])}>ALL</FilterButton>
+            <div className="flex flex-wrap gap-1">
+              <FilterButton active={missions.length === 0} onClick={() => setMissions([])}>{t(locale, "search.kinds.all")}</FilterButton>
               {GEKISOU_MISSIONS.map((mission) => (
                 <FilterButton key={mission} active={missions.includes(mission)} onClick={() => setMissions((current) => toggleArrayItem(current, mission))}>
                   {t(locale, `music.gekisou.missions.${GEKISOU_MISSION_KEYS[mission]}`)}
@@ -155,24 +152,22 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
               ))}
             </div>
           </FilterSection>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <BandFilter
-              title={t(locale, "cards.band")}
-              bands={bandOptions}
-              selectedBands={bands}
-              onChange={setBands}
-              getIconUrl={(id) => assetUrl(getBandSmallIconUrl(id))}
-              extraOption={hasOtherBand ? { id: MUSIC_OTHER_BAND, label: t(locale, "music.filters.bandOther") } : undefined}
-            />
-            <AttributeFilter
-              title={t(locale, "cards.attribute")}
-              attributes={MUSIC_TYPES}
-              selectedAttributes={types}
-              onChange={setTypes}
-              getAttributeLabel={(value) => t(locale, `cards.attributes.${value}`)}
-            />
-          </div>
-          <p className="text-label-small leading-5 text-on-surface-variant">
+          <BandFilter allLabel={t(locale, "search.kinds.all")}
+            title={t(locale, "cards.band")}
+            bands={bandOptions}
+            selectedBands={bands}
+            onChange={setBands}
+            getIconUrl={(id) => assetUrl(getBandSmallIconUrl(id))}
+            extraOption={hasOtherBand ? { id: MUSIC_OTHER_BAND, label: t(locale, "music.filters.bandOther") } : undefined}
+          />
+          <AttributeFilter allLabel={t(locale, "search.kinds.all")}
+            title={t(locale, "cards.attribute")}
+            attributes={MUSIC_TYPES}
+            selectedAttributes={types}
+            onChange={setTypes}
+            getAttributeLabel={(value) => t(locale, `cards.attributes.${value}`)}
+          />
+          <p className="col-span-full text-caption leading-5 text-muted">
             {status === "loading" ? t(locale, "music.meta.loading") : status === "error" ? t(locale, "music.chart.unavailable") : t(locale, `music.meta.hints.${mode}`)}
           </p>
         </div>
@@ -189,9 +184,8 @@ export default function SongMetaTable({ locale, servers, initialSongs }: Props) 
           maxHeight="78vh"
           dense
           empty={(
-            <div className="md3-surface p-8 text-center">
-              <p className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "music.emptyTitle")}</p>
-              <p className="mt-2 text-body-medium text-on-surface-variant">{t(locale, "music.emptyDescription")}</p>
+            <div className="py-5 text-center">
+              <p className="text-subtitle text-ink">{t(locale, "music.emptyTitle")}</p>
             </div>
           )}
         />

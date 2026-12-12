@@ -1,60 +1,73 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Modal from "@/components/shared/Modal";
+import { accountApi } from "@/config/account";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
-import { accountApi } from "@/config/account";
 import { openPlatformRequest as api, publicAppPath } from "@/lib/account/open-platform";
-import Modal from "@/components/shared/Modal";
+import { createOperationGate, toggleSelection } from "@/lib/account/ui-state.mjs";
+import { accountButton, accountInput, accountPrimary, accountSection } from "./ui-styles";
 
 type Save = { server: string; accountId: string };
 type PublicApp = { clientID: string; name: string };
 type Grant = { applicationName?: string; clientID: string; saveServer: string; accountID: string; createdAt: number };
-type ConfirmGrant = Grant | null;
 
-import { accountButton as btn, accountPrimary as primary, accountInput as input } from "./ui-styles";
-import { createOperationGate, toggleSelection } from "@/lib/account/ui-state.mjs";
-
-export default function SaveAuthorizations({ locale, panel }: { locale: AppLocale; panel: string }) {
+export default function SaveAuthorizations({ locale }: { locale: AppLocale }) {
   const gate = useRef(createOperationGate());
   const [saves, setSaves] = useState<Save[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [clientID, setClientID] = useState("");
   const [found, setFound] = useState<PublicApp | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [partialFailure, setPartialFailure] = useState(false);
   const [savesFailed, setSavesFailed] = useState(false);
   const [grantsFailed, setGrantsFailed] = useState(false);
-  const [confirmGrant, setConfirmGrant] = useState<ConfirmGrant>(null);
+  const [confirmGrant, setConfirmGrant] = useState<Grant | null>(null);
+  const partialFailure = savesFailed || grantsFailed;
 
   async function load() {
-    const results = await Promise.allSettled([api<{ saves: Save[] }>(accountApi.saves), api<{ authorizations: Grant[] }>(accountApi.saveAuthorizations)]);
-    const [s, g] = results;
+    const [s, g] = await Promise.allSettled([
+      api<{ saves: Save[] }>(accountApi.saves),
+      api<{ authorizations: Grant[] }>(accountApi.saveAuthorizations),
+    ]);
     setSavesFailed(s.status === "rejected");
     setGrantsFailed(g.status === "rejected");
-    setPartialFailure(results.some((result) => result.status === "rejected"));
     if (s.status === "fulfilled") setSaves(s.value.saves || []);
     if (g.status === "fulfilled") {
       const authorizations = g.value.authorizations || [];
       const names = new Map<string, string>();
-      await Promise.all([...new Set(authorizations.filter((grant) => !grant.applicationName).map((grant) => grant.clientID))].map(async (id) => {
-        try { const result = await api<{ application: PublicApp }>(publicAppPath(id)); names.set(id, result.application.name); } catch { /* existing grants remain visible with a fallback label */ }
+      const missing = new Set(authorizations.filter((grant) => !grant.applicationName).map((grant) => grant.clientID));
+      await Promise.all([...missing].map(async (id) => {
+        try {
+          const result = await api<{ application: PublicApp }>(publicAppPath(id));
+          names.set(id, result.application.name);
+        } catch {
+          names.set(id, t(locale, "openPlatform.unavailable"));
+        }
       }));
-      setGrants(authorizations.map((grant) => ({ ...grant, applicationName: grant.applicationName || names.get(grant.clientID) || t(locale, "openPlatform.unavailable") })));
+      setGrants(authorizations.map((grant) => ({
+        ...grant,
+        applicationName: grant.applicationName || names.get(grant.clientID) || t(locale, "openPlatform.unavailable"),
+      })));
     }
     setLoaded(true);
-    if (results.some((result) => result.status === "rejected")) throw new Error("load");
   }
 
   async function run(call: () => Promise<void>) {
     if (!gate.current.enter()) return;
-    setBusy(true); setFailed(false); setMessage("");
-    try { await call(); } catch { setFailed(true); setMessage(t(locale, "openPlatform.error")); }
-    finally { gate.current.leave(); setBusy(false); }
+    setBusy(true);
+    setFailed(false);
+    try {
+      await call();
+    } catch {
+      setFailed(true);
+    } finally {
+      gate.current.leave();
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -69,7 +82,8 @@ export default function SaveAuthorizations({ locale, panel }: { locale: AppLocal
   async function lookup(id = clientID) {
     const value = id.trim();
     if (!value) return;
-    setFound(null); setSelected([]);
+    setFound(null);
+    setSelected([]);
     const result = await api<{ application: PublicApp }>(publicAppPath(value));
     setFound(result.application);
   }
@@ -82,7 +96,9 @@ export default function SaveAuthorizations({ locale, panel }: { locale: AppLocal
         await api(accountApi.saveAuthorizations, "POST", { clientID: found.clientID, saveServer, accountID });
         setSelected((current) => current.filter((value) => value !== id));
       }
-    } finally { await load(); }
+    } finally {
+      await load();
+    }
   }
 
   async function revoke(grant: Grant) {
@@ -90,15 +106,110 @@ export default function SaveAuthorizations({ locale, panel }: { locale: AppLocal
     await load();
   }
 
-  return <section className={panel} aria-busy={busy}>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-title-medium text-on-surface">{t(locale, "openPlatform.grants")}</h2><p className="mt-1 max-w-2xl text-body-small text-on-surface-variant">{t(locale, "openPlatform.grantsHint")}</p></div><button type="button" className={btn} disabled={busy} onClick={() => void run(load)}>{t(locale, "openPlatform.refresh")}</button></div>
-    {partialFailure && <p className="mt-3 rounded-shape-md border border-error/40 p-3 text-body-small text-error" role="alert">{t(locale, "openPlatform.partialLoadError")} <button type="button" className="ml-1 font-bold underline" onClick={() => void run(load)}>{t(locale, "openPlatform.retry")}</button></p>}
-    <form className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); void run(lookup); }}><label className="min-w-0 flex-1"><span className="mb-1 block text-label-medium">{t(locale, "openPlatform.clientId")}</span><input disabled={busy} className={input} required value={clientID} onChange={(event) => { setClientID(event.target.value); setFound(null); setSelected([]); }} /></label><button className={primary} disabled={busy || !clientID.trim()}>{t(locale, "openPlatform.lookup")}</button></form>
-
-    {found && <div className="mt-5 border-t border-outline-variant pt-5"><p className="text-label-medium text-on-surface-variant">{t(locale, "openPlatform.applicationFound")}</p><h3 className="mt-1 text-title-medium">{found.name}</h3><code className="mt-1 block break-all text-body-small text-on-surface-variant">{found.clientID}</code><p className="mt-3 text-body-small text-on-surface-variant">{t(locale, "openPlatform.consent")}</p><fieldset className="mt-4"><legend className="text-label-medium">{t(locale, "openPlatform.choose")}</legend>{!saves.length ? <p className="mt-2 rounded-shape-md border border-dashed border-outline-variant p-3 text-body-small text-on-surface-variant">{t(locale, savesFailed ? "openPlatform.partialLoadError" : "openPlatform.emptyArchives")}</p> : <div className="mt-2 grid gap-2 sm:grid-cols-2">{saves.map((save) => { const id = `${save.server}/${save.accountId}`; const checked = selected.includes(id); return <label key={id} className={`mn-list-card md3-card-outlined relative flex cursor-pointer items-start gap-3 p-5 text-body-medium focus-within:ring-2 focus-within:ring-primary/40 ${checked ? "border-primary bg-secondary-container ring-2 ring-primary/40" : "bg-surface-container-low"}`}><input className="md3-checkbox -mt-px" type="checkbox" disabled={busy} checked={checked} onChange={(event) => setSelected((current) => toggleSelection(current, id, event.target.checked))} /><span><strong className="block">{save.accountId}</strong><span className="text-body-small text-on-surface-variant">{t(locale, "openPlatform.saveServer")}: {save.server}</span></span></label>; })}</div>}</fieldset><button type="button" className={`${primary} mt-4`} disabled={busy || !selected.length} onClick={() => void run(authorize)}>{t(locale, "openPlatform.authorize")}{selected.length ? ` (${selected.length})` : ""}</button></div>}
-
-    <div className="mt-6"><h3 className="text-label-medium text-on-surface-variant">{t(locale, "openPlatform.currentGrants")}</h3><ul className="mt-2 divide-y divide-dashed divide-outline-variant/60">{loaded && !grantsFailed && !grants.length && <li className="py-3 text-body-small text-on-surface-variant">{t(locale, "openPlatform.emptyGrants")}</li>}{grants.map((grant) => <li key={`${grant.clientID}/${grant.saveServer}/${grant.accountID}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-body-medium"><span className="min-w-0"><strong className="block truncate">{grant.applicationName}</strong><span className="block break-all text-body-small text-on-surface-variant">{grant.clientID} · {grant.saveServer}/{grant.accountID}</span><span className="block text-body-small text-on-surface-variant">{new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(grant.createdAt))}</span></span><button type="button" className={`${btn} enabled:text-error`} disabled={busy} onClick={() => setConfirmGrant(grant)}>{t(locale, "openPlatform.revoke")}</button></li>)}</ul></div>
-    {message && <p role={failed ? "alert" : "status"} className={`mt-3 text-body-small ${failed ? "text-error" : "text-on-surface-variant"}`}>{message}</p>}
-    <Modal isOpen={Boolean(confirmGrant)} onClose={() => setConfirmGrant(null)} title={t(locale, "openPlatform.confirmRevokeTitle")} closeLabel={t(locale, "actions.close")} size="sm"><p className="text-body-medium text-on-surface-variant">{t(locale, "openPlatform.confirmRevoke")}</p><div className="mt-5 flex justify-end gap-2"><button type="button" className={btn} onClick={() => setConfirmGrant(null)}>{t(locale, "actions.cancel")}</button><button type="button" className={`${btn} enabled:text-error`} disabled={busy} onClick={() => { const grant = confirmGrant; setConfirmGrant(null); if (grant) void run(() => revoke(grant)); }}>{t(locale, "openPlatform.confirm")}</button></div></Modal>
-  </section>;
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+  return (
+    <section className={accountSection} aria-busy={busy}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-subtitle">{t(locale, "openPlatform.grants")}</h2>
+        <button type="button" className={accountButton} disabled={busy} onClick={() => void run(load)}>{t(locale, "openPlatform.refresh")}</button>
+      </div>
+      <p className="text-caption text-muted">{t(locale, "openPlatform.grantsHint")}</p>
+      {partialFailure && (
+        <p role="alert" className="mt-2 text-caption text-error">
+          {t(locale, "openPlatform.partialLoadError")}
+          <button type="button" className={accountButton} disabled={busy} onClick={() => void run(load)}>{t(locale, "openPlatform.retry")}</button>
+        </p>
+      )}
+      <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void run(lookup); }}>
+        <label className="min-w-0 flex-[1_1_16rem]">
+          <span className="block text-caption text-muted">{t(locale, "openPlatform.clientId")}</span>
+          <input
+            disabled={busy}
+            className={accountInput}
+            required
+            value={clientID}
+            onChange={(event) => { setClientID(event.target.value); setFound(null); setSelected([]); }}
+          />
+        </label>
+        <button className={accountPrimary} disabled={busy || !clientID.trim()}>{t(locale, "openPlatform.lookup")}</button>
+      </form>
+      {found && (
+        <div className="mt-4 space-y-2 border-t border-divider pt-4">
+          <p className="text-caption text-muted">{t(locale, "openPlatform.applicationFound")}</p>
+          <h3 className="text-subtitle">{found.name}</h3>
+          <code className="block break-all text-caption text-muted">{found.clientID}</code>
+          <p className="text-sm">{t(locale, "openPlatform.consent")}</p>
+          <fieldset className="min-w-0">
+            <legend className="text-label">{t(locale, "openPlatform.choose")}</legend>
+            {!saves.length ? (
+              !savesFailed && <p className="py-2 text-caption text-muted">{t(locale, "openPlatform.emptyArchives")}</p>
+            ) : (
+              <div className="mt-2 divide-y divide-divider border-y border-divider">
+                {saves.map((save) => {
+                  const id = `${save.server}/${save.accountId}`;
+                  return (
+                    <label key={id} className="flex min-h-12 cursor-pointer items-center gap-2 py-2 hover:bg-hover has-checked:bg-subtle">
+                      <input
+                        className="checkbox"
+                        type="checkbox"
+                        disabled={busy}
+                        checked={selected.includes(id)}
+                        onChange={(event) => setSelected((current) => toggleSelection(current, id, event.target.checked))}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
+                        <span className="text-sm">{save.accountId}</span>
+                        <span className="text-caption text-muted">{t(locale, "openPlatform.saveServer")}: {save.server}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </fieldset>
+          <button type="button" className={accountPrimary} disabled={busy || !selected.length} onClick={() => void run(authorize)}>
+            {t(locale, "openPlatform.authorize")}{selected.length ? ` (${selected.length})` : ""}
+          </button>
+        </div>
+      )}
+      <h3 className="mt-4 text-label">{t(locale, "openPlatform.currentGrants")}</h3>
+      <ul className="mt-2 divide-y divide-divider border-t border-divider">
+        {loaded && !grantsFailed && !grants.length && (
+          <li className="pt-2 text-caption text-muted">{t(locale, "openPlatform.emptyGrants")}</li>
+        )}
+        {grants.map((grant) => (
+          <li key={`${grant.clientID}/${grant.saveServer}/${grant.accountID}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2 last:pb-0">
+            <div className="min-w-0 flex-[1_1_16rem]">
+              <p className="text-sm">{grant.applicationName}</p>
+              <p className="text-caption text-muted">{grant.clientID} · {grant.saveServer}/{grant.accountID}</p>
+            </div>
+            <span className="text-caption text-muted">{date.format(new Date(grant.createdAt))}</span>
+            <button type="button" className={`${accountButton} enabled:text-error`} disabled={busy} onClick={() => setConfirmGrant(grant)}>
+              {t(locale, "openPlatform.revoke")}
+              <span className="sr-only"> {grant.applicationName} {grant.saveServer}/{grant.accountID}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {failed && <p role="alert" className="mt-2 text-caption text-error">{t(locale, "openPlatform.error")}</p>}
+      <Modal isOpen={Boolean(confirmGrant)} onClose={() => setConfirmGrant(null)} title={t(locale, "openPlatform.confirmRevokeTitle")} closeLabel={t(locale, "actions.close")} size="sm">
+        <p className="text-sm">{t(locale, "openPlatform.confirmRevoke")}</p>
+        {confirmGrant && (
+          <p className="mt-2 text-caption text-muted [overflow-wrap:anywhere]">
+            {confirmGrant.applicationName} · {confirmGrant.saveServer}/{confirmGrant.accountID}
+          </p>
+        )}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" className={accountButton} onClick={() => setConfirmGrant(null)}>{t(locale, "openPlatform.cancel")}</button>
+          <button
+            type="button"
+            className={`${accountButton} enabled:text-error`}
+            disabled={busy}
+            onClick={() => { setConfirmGrant(null); if (confirmGrant) void run(() => revoke(confirmGrant)); }}
+          >
+            {t(locale, "openPlatform.confirm")}
+          </button>
+        </div>
+      </Modal>
+    </section>
+  );
 }

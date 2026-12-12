@@ -13,7 +13,7 @@ import { currentSnapRank, snapRankFigures, snapRankStatusKey } from "@/lib/chart
 import SettingsPanel, { MISSIONS, ScenarioPanel } from "./SettingsPanel";
 import { Heading, Icon, Jacket, fmt, fmtBounds, fmtInt, diffShort, SongLink, type ChartDataContext } from "./shared";
 
-const KIND_COLOR: Record<string, string> = { tap: "var(--md-sys-color-primary)", flick: "var(--md-sys-color-category1)", slide: "var(--md-sys-color-success)", trace: "var(--md-sys-color-category3)", combo: "var(--md-sys-color-outline-variant)" };
+const KIND_COLOR: Record<string, string> = { tap: "var(--primary)", flick: "var(--category1)", slide: "var(--success)", trace: "var(--category3)", combo: "var(--divider)" };
 type Figured = ChartRow & { base: number; weights: number[] };
 
 function Tile({ label, value, sub, wide = false }: { label: string; value: string; sub?: string | null; wide?: boolean }) {
@@ -227,8 +227,7 @@ export default function ChartDetail({ ctx, row }: { ctx: ChartDataContext; row: 
   const solo = free ? scoreRate(free, ctx.skills) : null;
   return (
     <div className="mn-cd mn-cd-detail">
-      <div className="mn-cd-hero" style={{ ["--band" as string]: ctx.bandColor(row) }}>
-        {ctx.jacketUrl(row) ? <div className="mn-cd-hero-bg" style={{ backgroundImage: `url("${ctx.jacketUrl(row)}")` }} /> : null}
+      <div className="mn-cd-hero">
         <Jacket ctx={ctx} row={row} size="xl" />
         <div className="mn-cd-hero-text">
           <div className="mn-cd-hero-band"><i className="mn-cd-dot" style={{ background: ctx.bandColor(row) }} />{ctx.bandName(row)}</div>

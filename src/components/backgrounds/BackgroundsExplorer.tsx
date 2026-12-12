@@ -23,17 +23,15 @@ interface Props {
   servers: GameServer[];
 }
 
-// View models carry server-neutral file URLs; the list shows the page server's files.
 const BACKGROUND_FILES = ["imageUrl", "thumbnailUrl"] as const;
 
 export default function BackgroundsExplorer({ locale, servers, initialBackgrounds }: Props) {
   const memory = useListPageMemory("backgrounds");
-  const { server, pickServer, items: serverItems } = useServerList(locale, servers, initialBackgrounds);
+  const { server, items: serverItems } = useServerList(locale, servers, initialBackgrounds);
   const backgrounds = useServerFiles(serverItems, server, BACKGROUND_FILES);
   const [query, setQuery] = useState("");
   const sort = useListSort("backgrounds", locale);
   const [selectedTypes, setSelectedTypes] = useState<number[]>([]);
-  // `?id=<background>` deep links (search) open the background's overlay; see useQueryOverlay.
   const isListed = useCallback((id: number) => backgrounds.some((background) => background.id === id), [backgrounds]);
   const overlay = useQueryOverlay("id", { parse: parsePositiveIntParam, isShown: isListed });
   const preview = useMemo(() => (overlay.value === null ? null : backgrounds.find((background) => background.id === overlay.value) ?? null), [backgrounds, overlay.value]);
@@ -107,8 +105,8 @@ export default function BackgroundsExplorer({ locale, servers, initialBackground
       expandLabel={t(locale, "filter.expand")}
     >
       <FilterSection title={t(locale, "backgrounds.type")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedTypes.length === 0} onClick={() => setSelectedTypes([])}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={selectedTypes.length === 0} onClick={() => setSelectedTypes([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {types.map((type) => (
             <FilterButton key={type} active={selectedTypes.includes(type)} onClick={() => setSelectedTypes((current) => toggleArrayItem(current, type))}>
               {t(locale, `backgrounds.types.${type}`) || `#${type}`}
@@ -130,18 +128,17 @@ export default function BackgroundsExplorer({ locale, servers, initialBackground
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredBackgrounds.length === 0 ? (
-          <div className="md3-surface p-8 text-center sm:p-12">
-            <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "backgrounds.emptyTitle")}</h2>
-            <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "backgrounds.emptyDescription")}</p>
-            <button type="button" onClick={resetFilters} className="md3-button md3-button--tonal mt-6">
+          <div className="py-6 text-center">
+            <h2 className="text-subtitle">{t(locale, "backgrounds.emptyTitle")}</h2>
+            <button type="button" onClick={resetFilters} className="button button-flat mt-2">
               {t(locale, "backgrounds.reset")}
             </button>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 4xl:grid-cols-5">
+          <div className="grid gap-2 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {sortedBackgrounds.map((background) => (
               <button
                 key={background.id}
@@ -150,14 +147,14 @@ export default function BackgroundsExplorer({ locale, servers, initialBackground
                 aria-haspopup="dialog"
                 data-list-item-id={background.id}
                 aria-label={t(locale, "backgrounds.openPreview", { name: background.name })}
-                className="mn-list-card group flex min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low text-left shadow-elevation-1 transition hover:shadow-elevation-1"
+                className="list-card flex min-w-0 flex-col overflow-hidden text-left"
               >
-                <span className="relative block aspect-video overflow-hidden border-b border-outline-variant bg-surface-container-highest">
-                  <img className="h-full w-full object-cover transition duration-300 group-hover:scale-105" src={background.thumbnailUrl} alt="" loading="lazy" decoding="async" />
+                <span className="block aspect-video w-full overflow-hidden bg-subtle">
+                  <img className="h-full w-full object-cover" src={background.thumbnailUrl} alt="" loading="lazy" decoding="async" />
                 </span>
-                <span className="flex items-center justify-between gap-3 p-3">
-                  <span className="min-w-0 truncate text-label-large text-on-surface group-hover:text-primary">{background.name}</span>
-                  <span className="shrink-0 rounded-full border border-outline-variant px-2 py-0.5 text-label-small text-on-surface-variant">{t(locale, `backgrounds.types.${background.type}`)}</span>
+                <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2 px-2 py-1.5">
+                  <span className="line-clamp-2 min-w-0 text-label [overflow-wrap:anywhere]">{background.name}</span>
+                  <span className="text-caption text-muted">{t(locale, `backgrounds.types.${background.type}`) || `#${background.type}`}</span>
                 </span>
               </button>
             ))}
@@ -179,7 +176,7 @@ export default function BackgroundsExplorer({ locale, servers, initialBackground
           facts={preview ? [{ label: t(locale, "backgrounds.type"), value: t(locale, `backgrounds.types.${preview.type}`) || `#${preview.type}` }] : []}
         >
           {preview ? (
-            <a href={preview.imageUrl} target="_blank" rel="noopener noreferrer" className="md3-button md3-button--outlined md3-button--small">
+            <a href={preview.imageUrl} target="_blank" rel="noopener noreferrer" className="button button-flat button-small">
               {t(locale, "backgrounds.openOriginal")}
             </a>
           ) : null}

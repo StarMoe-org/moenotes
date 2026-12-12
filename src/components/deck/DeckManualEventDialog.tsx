@@ -145,7 +145,7 @@ export function DeckEventSourceControls(props: DeckEventSourceControlsProps) {
                 })}
               </strong>
               <Button
-                variant="tonal"
+                variant="text"
                 size="small"
                 onClick={props.onOpenCustomModal}
                 startIcon={<Icon name="tune" className="h-4 w-4" />}
@@ -162,7 +162,7 @@ export function DeckEventSourceControls(props: DeckEventSourceControlsProps) {
         <div className="dc-arena-summary is-inactive" role="status">
           <p>{tr("scoreGoalNotice")}</p>
           {props.onSwitchToEventGoal && (
-            <Button variant="tonal" size="small" onClick={props.onSwitchToEventGoal}>
+            <Button variant="text" size="small" onClick={props.onSwitchToEventGoal}>
               {tr("switchToEventGoal")}
             </Button>
           )}
@@ -279,11 +279,11 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
         }
       >
         <div className="flex flex-col gap-5 py-1">
-          <p className="m-0 text-sm text-on-surface-variant">{tr("templateHint")}</p>
+          <p className="m-0 text-sm text-muted">{tr("templateHint")}</p>
 
           {template.attributeProfile.length > 0 && (
             <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-on-surface-variant">{tr("attributes")}</span>
+              <span className="text-xs font-medium text-muted">{tr("attributes")}</span>
               <div className="flex flex-wrap gap-2">
                 {EVENT_ATTRIBUTE_IDS.map((attr) => {
                   const selected = draft.attributes.includes(attr);
@@ -324,7 +324,7 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
 
             {draft.targetKind === "band" && (
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-on-surface-variant">{tr("selectBands")}</span>
+                <span className="text-xs font-medium text-muted">{tr("selectBands")}</span>
                 <div className="flex flex-wrap gap-2">
                   {bands.map((band) => {
                     const selected = draft.targets.includes(band.id);
@@ -350,7 +350,7 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
 
             {draft.targetKind === "character" && (
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-on-surface-variant">{tr("selectCharacters")}</span>
+                <span className="text-xs font-medium text-muted">{tr("selectCharacters")}</span>
                 <div className="flex flex-wrap gap-1.5">
                   {characters.map((character) => {
                     const selected = draft.targets.includes(character.id);
@@ -379,9 +379,9 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
           {template.memberTiers.length > 0 && (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-on-surface-variant">{tr("featuredMembers")}</span>
+                <span className="text-xs font-medium text-muted">{tr("featuredMembers")}</span>
                 <Button
-                  variant="tonal"
+                  variant="text"
                   size="small"
                   onClick={() => setPickingKind("member")}
                 >
@@ -398,10 +398,10 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
                     return (
                       <div
                         key={entry.cardId}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-container px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-2 border-t border-divider py-2"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="h-10 w-10 shrink-0 overflow-hidden">
                             {card ? (
                               <MemberSquareArtwork card={card} locale={locale} className="dw-card-art" native={false} />
                             ) : (
@@ -409,10 +409,10 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
                             )}
                           </div>
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-medium text-on-surface">
+                            <div className="truncate text-sm font-medium text-ink">
                               {card?.characterName ?? `#${entry.cardId}`}
                             </div>
-                            <div className="truncate text-xs text-on-surface-variant">
+                            <div className="truncate text-xs text-muted">
                               {card?.title ?? ""}
                             </div>
                           </div>
@@ -447,9 +447,9 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
           {template.snapTiers.length > 0 && (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-on-surface-variant">{tr("featuredSnaps")}</span>
+                <span className="text-xs font-medium text-muted">{tr("featuredSnaps")}</span>
                 <Button
-                  variant="tonal"
+                  variant="text"
                   size="small"
                   onClick={() => setPickingKind("snap")}
                 >
@@ -466,10 +466,10 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
                     return (
                       <div
                         key={entry.cardId}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-container px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-2 border-t border-divider py-2"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="h-10 w-10 shrink-0 overflow-hidden">
                             {snap ? (
                               <SupportSquareArtwork card={snap} locale={locale} className="dw-card-art" native={false} />
                             ) : (
@@ -477,10 +477,10 @@ export default function DeckManualEventDialog(props: DeckManualEventDialogProps)
                             )}
                           </div>
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-medium text-on-surface">
+                            <div className="truncate text-sm font-medium text-ink">
                               {snap?.name ?? `#${entry.cardId}`}
                             </div>
-                            <div className="truncate text-xs text-on-surface-variant">
+                            <div className="truncate text-xs text-muted">
                               {snap?.title ?? ""}
                             </div>
                           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "../src/components/md3/Md3Provider";
+import { AppTheme } from "../src/components/AppTheme";
 import AccentColorPicker, {
   buildAccentCatalogue,
   findSelectedAccentChoice,
@@ -19,7 +19,7 @@ describe("theme band and character color builder", () => {
     const bands = [
       { id: 4, name: "millsage", color: "#aa22ee" },
       { id: 1, name: "MyGO!!!!!", color: "3388bb" },
-      { id: 99, name: "Invalid", color: "var(--md-sys-color-primary)" },
+      { id: 99, name: "Invalid", color: "var(--primary)" },
     ];
     const characters = [
       { id: 1, bandId: 1, displayOrder: 3, isNonPlayable: false, name: "Tomori", mainColor: "#77BBDD" },
@@ -114,9 +114,9 @@ describe("AccentColorPicker and AppearanceSettings", () => {
   test("renders AppearanceSettings with band and character swatches across all 5 core locales", () => {
     for (const locale of CORE_LOCALES) {
       const html = renderToStaticMarkup(
-        <Md3Provider>
+        <AppTheme>
           <AppearanceSettings locale={locale} pathname="/" bands={sampleBands} />
-        </Md3Provider>,
+        </AppTheme>,
       );
       expect(html).toContain(t(locale, "settings.accent.title"));
       expect(html).toContain(t(locale, "settings.accent.default"));

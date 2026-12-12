@@ -1,13 +1,8 @@
 import { storageKeys } from "@/config/storage";
 import { safeGetLocalStorage, safeRemoveLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
 
-/**
- * The home page's modules, their order and which are hidden. Every module is a direct child of the home page's flex
- * column marked `data-home-module`; the layout is applied as a stylesheet of `order` / `display: none` rules, which
- * the head's bootstrap script (src/lib/settings/apply-theme.ts) writes before the first paint from the stored value.
- */
-
-export const HOME_MODULES = ["now", "event", "birthdays", "rewards", "music", "cards", "shortcuts"] as const;
+// The pre-paint script uses these IDs to restore the order and visibility of the home modules.
+export const HOME_MODULES = ["now", "event", "birthdays", "rewards", "blog", "music", "cards", "shortcuts"] as const;
 export type HomeModuleId = (typeof HOME_MODULES)[number];
 
 export interface HomeLayout {
@@ -27,10 +22,7 @@ function isModule(value: unknown): value is HomeModuleId {
   return typeof value === "string" && (HOME_MODULES as readonly string[]).includes(value);
 }
 
-/**
- * A stored layout made valid: unknown and repeated modules dropped, modules it does not know (added in a later
- * version) inserted after the module that precedes them by default, so they appear where they were designed to.
- */
+// Add new modules after their default predecessor without reordering saved ones.
 export function normalizeHomeLayout(raw: unknown): HomeLayout {
   if (!raw || typeof raw !== "object") return defaultHomeLayout();
   const value = raw as { order?: unknown; hidden?: unknown };
@@ -49,10 +41,27 @@ export function isDefaultHomeLayout(layout: HomeLayout): boolean {
   return layout.hidden.length === 0 && layout.order.every((id, index) => id === HOME_MODULES[index]);
 }
 
-/** Moves a module one step up (-1) or down (1). */
-export function moveHomeModule(layout: HomeLayout, id: HomeModuleId, step: -1 | 1): HomeLayout {
+const wideModules = new Set<HomeModuleId>(["music", "cards", "shortcuts"]);
+
+export function homeModuleRows(visible: readonly HomeModuleId[]): HomeModuleId[][] {
+  const rows: HomeModuleId[][] = [];
+  for (const id of visible) {
+    const row = rows.at(-1);
+    if (id === "blog" && row?.[0] === "birthdays" && row[1] === "rewards") {
+      row.push(id);
+    } else if (row?.length === 1 && !wideModules.has(row[0]!) && !wideModules.has(id)) {
+      row.push(id);
+    } else {
+      rows.push([id]);
+    }
+  }
+  return rows;
+}
+
+export function moveHomeModule(layout: HomeLayout, id: HomeModuleId, step: -1 | 1, available: readonly HomeModuleId[] = layout.order): HomeLayout {
   const index = layout.order.indexOf(id);
-  const target = index + step;
+  let target = index + step;
+  while (layout.order[target] && !available.includes(layout.order[target]!)) target += step;
   if (index < 0 || target < 0 || target >= layout.order.length) return layout;
   const order = [...layout.order];
   [order[index], order[target]] = [order[target]!, order[index]!];

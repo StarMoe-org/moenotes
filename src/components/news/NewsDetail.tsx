@@ -29,11 +29,6 @@ type Load =
   | { state: "ready"; announcement: Announcement; revision: string | null; listed: boolean }
   | { state: "error"; kind: "not_found" | "pending" | "upstream" | "failed" };
 
-/**
- * One announcement, picked by `?server=&id=` (and `&rev=` for an older version). The body is the game's own
- * HTML document and is shown only inside a sandboxed iframe without any allow flag: no scripts, no same-origin
- * access, no forms, no popups. It never enters this page's DOM.
- */
 export default function NewsDetail({ locale }: Props) {
   const [target, setTarget] = useState<Target | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -96,31 +91,31 @@ export default function NewsDetail({ locale }: Props) {
 
   const listHref = `${localizePath(getRoutePathById("news"), locale)}${target ? `?${new URLSearchParams({ server: target.server })}` : ""}`;
   const back = (
-    <a href={listHref} className="md3-button md3-button--tonal">
+    <a href={listHref} className="button button-secondary">
       {t(locale, "news.backToList")}
     </a>
   );
 
   if (invalid || (load.state === "error" && load.kind === "not_found")) {
     return (
-      <div className="md3-surface p-8 text-center sm:p-12" role="alert">
-        <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "news.notFound")}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "news.notFoundHint")}</p>
-        <div className="mt-6 flex justify-center">{back}</div>
+      <div className="paper p-4 text-center sm:p-6" role="alert">
+        <h2 className="text-subtitle text-ink">{t(locale, "news.notFound")}</h2>
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-muted">{t(locale, "news.notFoundHint")}</p>
+        <div className="mt-4 flex justify-center">{back}</div>
       </div>
     );
   }
 
   if (load.state === "error") {
     return (
-      <div className="md3-surface p-8 text-center sm:p-12" role="alert">
-        <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, `news.errors.${load.kind}`)}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, `news.errors.${load.kind}Hint`)}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
+      <div className="paper p-4 text-center sm:p-6" role="alert">
+        <h2 className="text-subtitle text-ink">{t(locale, `news.errors.${load.kind}`)}</h2>
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-muted">{t(locale, `news.errors.${load.kind}Hint`)}</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-3">
           <button
             type="button"
             onClick={() => setAttempt((value) => value + 1)}
-            className="md3-button md3-button--filled"
+            className="button button-primary"
           >
             {t(locale, "news.retry")}
           </button>
@@ -132,7 +127,7 @@ export default function NewsDetail({ locale }: Props) {
 
   if (load.state === "loading" || !target) {
     return (
-      <SiriusLoader locale={locale} label={t(locale, "news.loading")} className="md3-surface min-h-72" />
+      <SiriusLoader locale={locale} label={t(locale, "news.loading")} className="paper min-h-40" />
     );
   }
 
@@ -143,23 +138,23 @@ export default function NewsDetail({ locale }: Props) {
   const olderVersion = revision !== null && revisions.length > 0 && revision !== revisions[0];
 
   return (
-    <article className="space-y-5">
-      <header className="md3-surface space-y-3 p-5 sm:p-6">
+    <article className="space-y-4">
+      <header className="paper space-y-2 p-2 sm:p-4">
         <div className="flex flex-wrap items-center gap-2">
           <NewsCategoryBadge locale={locale} category={newsCategory(announcement.category)} />
-          <span className="flex items-center gap-1.5 rounded-full border border-outline-variant px-2.5 py-0.5 text-label-small text-on-surface-variant">
+          <span className="flex items-center gap-1 text-caption text-muted">
             <ServerFlag server={target.server} className="h-3.5 w-3.5" />
             {t(locale, `gameServer.names.${target.server}`)}
           </span>
-          {!listed && <span className="rounded-full border border-dashed border-outline-variant bg-surface-container-highest px-2.5 py-0.5 text-label-small text-on-surface-variant">{t(locale, "news.withdrawn")}</span>}
-          {olderVersion && <span className="rounded-full border border-dashed border-outline-variant bg-surface-container-highest px-2.5 py-0.5 text-label-small text-on-surface-variant">{t(locale, "news.olderVersion")}</span>}
+          {!listed && <span className="text-caption text-error">{t(locale, "news.withdrawn")}</span>}
+          {olderVersion && <span className="text-caption text-error">{t(locale, "news.olderVersion")}</span>}
         </div>
-        <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-medium">{announcement.title}</h2>
-        <dl className="grid gap-x-6 gap-y-1 text-label-medium text-on-surface-variant sm:grid-cols-[auto_1fr]">
+        <h2 className="text-subtitle text-ink [overflow-wrap:anywhere] sm:text-heading">{announcement.title}</h2>
+        <dl className="grid gap-x-4 gap-y-1 text-caption text-muted sm:grid-cols-[auto_1fr]">
           {start !== null && (
             <>
               <dt>{t(locale, "news.period")}</dt>
-              <dd className="text-on-surface">
+              <dd className="text-ink">
                 {formatServerSchedule(start, end, target.server, locale)}
               </dd>
             </>
@@ -167,16 +162,16 @@ export default function NewsDetail({ locale }: Props) {
           {updatedAt !== null && (
             <>
               <dt>{t(locale, "news.lastUpdated")}</dt>
-              <dd className="text-on-surface">{formatServerTimeInZone(updatedAt, target.server, locale)}</dd>
+              <dd className="text-ink">{formatServerTimeInZone(updatedAt, target.server, locale)}</dd>
             </>
           )}
         </dl>
 
         {revisions.length > 1 && (
-          <label className="flex flex-wrap items-center gap-2 text-label-medium text-on-surface">
+          <label className="flex flex-wrap items-center gap-2 text-caption text-ink">
             <span>{t(locale, "news.history")}</span>
             <select
-              className="md3-select"
+              className="select-field max-w-full truncate"
               value={revision ?? revisions[0]}
               onChange={(event) => pickRevision(event.target.value)}
             >
@@ -201,10 +196,10 @@ export default function NewsDetail({ locale }: Props) {
           sandbox=""
           srcDoc={announcementSrcdoc(announcement.body)}
           referrerPolicy="no-referrer"
-          className="block h-[70vh] min-h-[24rem] w-full rounded-shape-md border border-outline-variant bg-surface-container-highest"
+          className="block h-[70vh] min-h-[24rem] w-full rounded-[2px] border border-divider bg-track"
         />
       ) : (
-        <p className="md3-surface p-6 text-center text-label-large text-on-surface-variant">{t(locale, "news.noBody")}</p>
+        <p className="paper p-6 text-center text-label text-muted">{t(locale, "news.noBody")}</p>
       )}
 
       <div className="flex justify-start">{back}</div>

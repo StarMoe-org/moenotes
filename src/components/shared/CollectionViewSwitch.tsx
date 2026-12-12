@@ -18,22 +18,16 @@ const ICONS: Record<CollectionView, ReactNode> = {
 
 export interface CollectionViewSwitchProps<V extends CollectionView> {
   locale: AppLocale;
-  /** Views offered, in order. */
   views: readonly V[];
   value: V;
   onChange: (view: V) => void;
-  /** Accessible group name (default `collectionView.label`). */
   label?: string;
-  /** Button text per view (default `collectionView.<view>`). */
   labels?: Partial<Record<V, string>>;
-  /** Hide the text on narrow screens, leaving the icon (the text stays the button's name). */
-  compact?: boolean;
 }
 
-/** View switch as M3 segmented buttons; pair with {@link useCollectionView}. */
-export default function CollectionViewSwitch<V extends CollectionView>({ locale, views, value, onChange, label, labels, compact = false }: CollectionViewSwitchProps<V>) {
+export default function CollectionViewSwitch<V extends CollectionView>({ locale, views, value, onChange, label, labels }: CollectionViewSwitchProps<V>) {
   return (
-    <div className="md3-segmented w-fit" role="group" aria-label={label ?? t(locale, "collectionView.label")}>
+    <div className="toggle-group collection-views" role="group" aria-label={label ?? t(locale, "collectionView.label")}>
       {views.map((view) => {
         const text = labels?.[view] ?? t(locale, `collectionView.${view}`);
         return (
@@ -42,12 +36,11 @@ export default function CollectionViewSwitch<V extends CollectionView>({ locale,
             type="button"
             onClick={() => onChange(view)}
             aria-pressed={view === value}
-            aria-label={compact ? text : undefined}
-            title={compact ? text : undefined}
-            className="md3-segment md3-state"
+            aria-label={text}
+            title={text}
+            className="toggle-button"
           >
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">{ICONS[view]}</svg>
-            {compact ? <span className="hidden sm:inline">{text}</span> : text}
           </button>
         );
       })}

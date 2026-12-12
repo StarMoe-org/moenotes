@@ -28,7 +28,6 @@ export interface FreePlayResultsProps {
   onBackToSetup: () => void;
 }
 
-/** Final score, the game's settings with a share link, and every round. */
 export default function FreePlayResults({ locale, state, settings, preset, server, library, onCopyLink, onReplay, onNewGame, onBackToSetup }: FreePlayResultsProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const config = state.config;
@@ -44,18 +43,18 @@ export default function FreePlayResults({ locale, state, settings, preset, serve
   ];
 
   return (
-    <div className="gm-stack" style={{ gap: 16 }}>
-      <section className="gm-panel gm-final">
+    <div className="gm-stack">
+      <section className="paper gm-panel gm-final">
         <h2 className="gm-panel-title">{tr("results.title")}</h2>
         <p className="gm-muted gm-final-label">{tr("results.finalScore")}</p>
         <div className="gm-final-score">{state.score}</div>
-        <div className="gm-row" style={{ justifyContent: "center", marginTop: 8 }}>
+        <div className="gm-row gm-center mt-2">
           <span className="gm-chip">{tr("results.correctCount", { correct: correctCount(state.results), total: state.rounds.length })}</span>
           <span className="gm-chip">{tr("results.maxCombo", { combo: maxCombo(state.results) })}</span>
         </div>
         <dl className="gm-summary">
           {summary.map(([label, value]) => (
-            <div key={label} style={{ display: "contents" }}>
+            <div key={label} className="contents">
               <dt>{label}</dt>
               <dd>{value}</dd>
             </div>
@@ -77,19 +76,19 @@ export default function FreePlayResults({ locale, state, settings, preset, serve
         </div>
       </section>
 
-      <ol className="gm-results">
+      <ol className="paper gm-results">
         {state.results.map((result) => {
           const song = library.songById.get(result.musicId);
           const entry = library.entryById.get(result.musicId);
           const correct = result.outcome === "correct";
           return (
             <li key={result.index}>
-              <a className="gm-result md3-state" href={localizePath(entityLinkPath({ routeId: "music", detailId: result.musicId }), locale)}>
+              <a className="gm-result interactive" href={localizePath(entityLinkPath({ routeId: "music", detailId: result.musicId }), locale)}>
                 <img className="gm-jacket" src={song?.jacketUrl} alt="" loading="lazy" width={56} height={56} />
-                <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="min-w-0 flex-1">
                   <div className="gm-result-meta">
                     <span className="gm-num">{tr("results.roundLabel", { round: result.index + 1 })}</span>
-                    <span className={`gm-row ${correct ? "gm-good" : "gm-bad"}`} style={{ gap: 4 }}>
+                    <span className={`gm-row ${correct ? "gm-good" : "gm-bad"}`}>
                       <GuessIcon name={OUTCOME_ICON[result.outcome]} size={14} />
                       {tr(`outcome.${result.outcome}`)}
                     </span>
@@ -98,10 +97,10 @@ export default function FreePlayResults({ locale, state, settings, preset, serve
                     <span>{entry?.title ?? song?.title}</span>
                     {entry?.subtitle && <span>{entry.subtitle}</span>}
                   </div>
-                  <div className="gm-result-meta" style={{ marginTop: 4 }}>
+                  <div className="gm-result-meta mt-1">
                     {result.clipStart !== null && <span className="gm-num">{formatClock(result.clipStart)}</span>}
                     {result.timeTaken > 0 && <span className="gm-num">{tr("results.timeTaken", { seconds: result.timeTaken.toFixed(1) })}</span>}
-                    {result.comboMultiplier > 1 && <span className="gm-chip" style={{ minHeight: 20 }}>{tr("reveal.combo", { multiplier: formatMultiplier(result.comboMultiplier) })}</span>}
+                    {result.comboMultiplier > 1 && <span className="gm-chip">{tr("reveal.combo", { multiplier: formatMultiplier(result.comboMultiplier) })}</span>}
                   </div>
                 </div>
                 <span className={`gm-result-points${correct ? "" : " gm-muted"}`}>+{result.score}</span>

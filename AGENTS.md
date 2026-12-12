@@ -42,7 +42,7 @@ All locales listed in `SUPPORTED_LOCALES` are first-class: same keys, same routi
 2. Prefer drafting English first in `en-US.ts`, then mirror into the other 4 core locales.
 3. Do **not** leave a new key missing from any of the 5 **core** languages (`bun run lint:i18n` will fail if a core locale is missing a key).
 4. Do **not** touch non-core locale files unless user explicitly asks.
-5. Do **not** hardcode CJK UI strings in `.astro` / `.tsx` / `.ts` components. Use `t(locale, "…")`.
+5. Do **not** hardcode CJK UI strings in `.tsx` / `.ts` components. Use `t(locale, "…")`.
 6. Do **not** add `Record<AppLocale, …>` copy maps in components/libs. All user-facing strings go in `src/i18n/messages/*` and are read via `t()`.
 7. Escape hatch only with an inline `// i18n-allow-hardcoded` (or JSX comment) on that line.
 8. Settings language label should stay bilingual (`… / Language`) so users can always find the switcher.
@@ -71,7 +71,7 @@ Masterdata text (game tables) uses `localizeMasterText` in `src/lib/masterdata/l
 
 1. Extend `SUPPORTED_LOCALES` + path/label/HTML/OG maps in `src/config/locales.ts`.
 2. Add `src/i18n/messages/<locale>.ts` with the same keys as `zh-CN`.
-3. Register the locale in `astro.config.mjs` `i18n.locales`.
+3. Check the Next.js locale routing and server-rendered links.
 4. Wire the export into `src/i18n/index.ts` `messagesByLocale`.
 5. Update `scripts/check-i18n-keys.mjs` export-name map.
 6. Run `bun run lint` and `bun run check:search-seo`.
@@ -87,15 +87,15 @@ Keep locale lists derived from `SUPPORTED_LOCALES` wherever possible so Agent ed
 - Putting large content translations (full story scripts, asset dumps) into UI message files.
 - Locale `if/else` trees for UI placeholders (comics/stamps names, etc.) — use message keys with `{id}` / `{name}` instead.
 
-## UI: Material Design 3
+## UI and code style
 
-The UI follows Material Design 3; `VISUAL_DESIGN.md` is the rulebook and `/tools/design-system` the live gallery.
+Follow [VISUAL_DESIGN.md](VISUAL_DESIGN.md) and the live examples at `/tools/design-system`. Use classic Material Design and the compact navigation and data layouts of Sekai Viewer.
 
-- Colors are M3 roles only: Tailwind `bg-surface-container-low`, `text-on-surface-variant`, `bg-primary text-on-primary`, … or `var(--md-sys-color-*)`. The retired `--mn-*` color/shadow/font tokens and old classes (`mn-paper`, `mn-stamp*`, `mn-segmented`, …) fail `bun run lint:arch`.
-- Typography uses the M3 scale utilities (`text-title-medium`, `text-body-large`, …); no forced uppercase or 600+ weights.
-- Interactive controls and overlays in React islands are MUI components, imported by path (`@mui/material/Button`, never the barrel or `@mui/icons-material`); wrap each island's root with `withMd3()` from `src/components/md3/Md3Provider.tsx`. Dense lists and static Astro markup use the CSS primitives in `src/styles/md3/primitives.css` (`md3-surface`, `md3-state`, `md3-list-card`, `md3-filter-chip`, `md3-segmented`, …).
-- `src/styles/md3/colors.css` is generated (`bun scripts/generate-md3-tokens.ts`); a test keeps it in sync. Band seeds go through `src/lib/md3/scheme.ts`.
-- Icons stay the site's own line SVGs (`RouteGlyph`, `src/components/shared/icons.tsx`).
+- Name components, styles, tests and scripts for their job. Keep design version numbers out of identifiers. Prefer ordinary functions and direct JSX. Extract repeated behavior when it has real callers.
+- Write code that can be read without commentary. Omit section banners, narrated steps, obvious JSX labels and redundant documentation. Use one short line only for a non-obvious constraint. Preserve licenses, tool directives and essential compatibility notes.
+- Start with the page title, actions and data. Omit pitch copy, repeated descriptions, redundant badges and instructions for obvious controls. Keep requirements, units, actionable errors, confirmations and accessible names.
+- Use the root theme, MUI path imports, shared controls and the existing SVG icons. Preserve keyboard support and localized labels. Avoid decorative gradients, glass, glow, hover transforms, entrance effects, pill-shaped toolbars and nested cards.
+- Keep visual changes consistent across lists, details, tools, dialogs, loading and error states. Exercise narrow screens, dark mode and custom colors.
 
 ## Checks before finishing a task
 

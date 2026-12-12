@@ -4,10 +4,9 @@ import { useEffect, useCallback, useMemo } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
-import { localizePath } from "@/i18n/routing";
 import CardFilters, { useCardFilters } from "@/components/shared/CardFilters";
 import CardViewSwitch from "@/components/shared/CardViewSwitch";
-import { getRoutePathById } from "@/lib/route/registry";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
 import SupportCardItem, { SupportCardTile } from "@/components/support-cards/SupportCardItem";
 import ServerScope from "@/components/shared/ServerScope";
@@ -28,7 +27,6 @@ interface Props {
   locale: AppLocale;
   initialSupportCards: ServerFaceted<SupportCardViewModel>[];
   servers: GameServer[];
-  /** Skill names by id (table view and skill sort). */
   skillNames: CardSkillNames;
 }
 
@@ -36,7 +34,7 @@ export default function SupportCardsExplorer({ locale, servers, initialSupportCa
   const memory = useListPageMemory("support-cards");
   const now = useNow();
   const { showSpoiler } = useSpoiler();
-  const { server, pickServer, items: cards } = useServerList(locale, servers, initialSupportCards);
+  const { server, items: cards } = useServerList(locale, servers, initialSupportCards);
   const visibleCards = useMemo(() => {
     if (showSpoiler) return cards;
     return cards.filter((card) => !isSpoiler(card.startAt, now));
@@ -99,23 +97,11 @@ export default function SupportCardsExplorer({ locale, servers, initialSupportCa
     locale,
   ]);
 
-  const skillsHref = `${localizePath(getRoutePathById("skills"), locale)}?family=support`;
-
   return (
-    <ServerScope
-      locale={locale}
-      servers={servers}
-      server={server}
-      onChange={pickServer}
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={skillsHref} className="md3-button md3-button--outlined md3-button--small">
-            {t(locale, "skillsDictionary.shortcutFromSupport")}
-          </a>
-          <CardViewSwitch locale={locale} value={view} onChange={setView} />
-        </div>
-      }
-    >
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <CollectionToolbar locale={locale}>
+        <CardViewSwitch locale={locale} value={view} onChange={setView} />
+      </CollectionToolbar>
       <section className="min-w-0" aria-live="polite">
         {filtered.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
@@ -128,7 +114,7 @@ export default function SupportCardsExplorer({ locale, servers, initialSupportCa
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
             {sorted.map((card) => (
               <SupportCardItem key={card.id} card={card} locale={locale} onClick={saveCurrentState} badge={serverOnlyLabel(locale, card, servers)} />
             ))}
@@ -141,10 +127,9 @@ export default function SupportCardsExplorer({ locale, servers, initialSupportCa
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "supportCards.emptyTitle")}</h3>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "supportCards.emptyDescription")}</p>
-      <button type="button" onClick={onReset} className="md3-button md3-button--tonal mt-6">
+    <div className="py-6 text-center">
+      <h3 className="text-subtitle text-ink">{t(locale, "supportCards.emptyTitle")}</h3>
+      <button type="button" onClick={onReset} className="button button-flat mt-2">
         {t(locale, "supportCards.reset")}
       </button>
     </div>

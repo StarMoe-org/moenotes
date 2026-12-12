@@ -15,15 +15,11 @@ interface Scheduled {
 
 interface Props<T extends Scheduled> {
   locale: AppLocale;
-  /** The entity as every server has it. */
   faceted: ServerFacetedValue<T>;
-  /** The build's servers. */
   servers: readonly GameServer[];
-  /** Label of an open-ended schedule. */
   alwaysLabel: string;
 }
 
-/** Each server's window of a scheduled entity, in the reader's time (the server's in the static HTML); nothing when the servers agree. */
 export default function ServerSchedules<T extends Scheduled>({ locale, faceted, servers, alwaysLabel }: Props<T>) {
   const timeZone = useDisplayTimeZone();
   const windows = faceted.servers
@@ -32,18 +28,17 @@ export default function ServerSchedules<T extends Scheduled>({ locale, faceted, 
   const instants = new Set(windows.map((entry) => `${parseMasterDate(entry.startAt)}-${parseMasterDate(entry.endAt)}`));
   if (windows.length < 2 || instants.size < 2) return null;
   return (
-    <div className="mt-4 rounded-shape-md bg-surface-container p-3">
-      <p className="text-title-small text-on-surface-variant">{t(locale, "gameServer.schedules")}</p>
-      <ul className="mt-2 space-y-1 text-body-medium">
+    <div className="mt-4 rounded bg-subtle p-3">
+      <p className="text-label text-muted">{t(locale, "gameServer.schedules")}</p>
+      <ul className="mt-2 space-y-1 text-sm">
         {windows.map(({ server, startAt, endAt }) => (
           <li key={server} className="flex flex-wrap items-baseline gap-x-2">
-            {/* The flag alone marks the server; the name is in the title and for screen readers. */}
             <span className="flex shrink-0 items-center self-center" title={t(locale, `gameServer.names.${server}`)}>
               <ServerFlag server={server} />
               <span className="sr-only">{t(locale, `gameServer.names.${server}`)}</span>
             </span>
-            <span className="tabular-nums text-on-surface">{formatScheduleRange(startAt, endAt, locale, timeZone) || alwaysLabel}</span>
-            <span className="text-body-small text-on-surface-variant">{displayUtcLabel(startAt || endAt, timeZone)}</span>
+            <span className="tabular-nums text-ink">{formatScheduleRange(startAt, endAt, locale, timeZone) || alwaysLabel}</span>
+            <span className="text-caption text-muted">{displayUtcLabel(startAt || endAt, timeZone)}</span>
           </li>
         ))}
       </ul>

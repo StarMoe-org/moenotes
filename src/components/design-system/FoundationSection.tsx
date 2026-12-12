@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Collapse from "@mui/material/Collapse";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
 import AudioPlayButton from "@/components/shared/AudioPlayButton";
 import CharacterAvatarStack from "@/components/shared/CharacterAvatarStack";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import CollectionViewSwitch from "@/components/shared/CollectionViewSwitch";
 import DataTable, { type DataTableColumn } from "@/components/shared/DataTable";
 import DetailOverlay from "@/components/shared/DetailOverlay";
@@ -31,7 +33,6 @@ import { useNow } from "@/lib/schedule/use-now";
 
 const DAY = 86_400_000;
 
-/** A MasterData-style timestamp (UTC+8 wall time) `days` from `now`. */
 function masterTime(now: number, days: number): string {
   const date = new Date(now + days * DAY + 8 * 3_600_000);
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -50,14 +51,13 @@ interface SampleRow {
 
 function Demo({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-3 border-b border-outline-variant pb-8 last:border-0 last:pb-0">
-      <h3 className="text-label-medium text-on-surface-variant">{title}</h3>
+    <div className="space-y-3 border-b border-divider pb-8 last:border-0 last:pb-0">
+      <h3 className="text-caption text-muted">{title}</h3>
       {children}
     </div>
   );
 }
 
-/** Wave 1 shared components, each with sample data. */
 export default function FoundationSection({ locale }: { locale: AppLocale }) {
   const f = (key: string, values?: Record<string, string | number>) => t(locale, `designSystem.foundation.${key}`, values);
   const now = useNow();
@@ -75,7 +75,7 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [base, locale]);
 
-  // 1 view switch (synced to ?view=)
+  const [showFilters, setShowFilters] = useState(false);
   const [view, setView] = useCollectionView("design-system", ["grid", "list", "table"] as const, "grid");
 
   // 2/3 table + list sort (endingSoon + numeric fields)
@@ -137,17 +137,21 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
   const overlayRow = rows.find((row) => row.id === overlay.value) ?? null;
 
   return (
-    <div className="space-y-8">
-      <p className="text-body-medium text-on-surface-variant">{f("hint")}</p>
+    <div className="space-y-5">
       <Demo title={f("collectionView")}>
-        <CollectionViewSwitch locale={locale} views={["grid", "list", "table"] as const} value={view} onChange={setView} />
+        <CollectionToolbar locale={locale} filter={{ expanded: showFilters, controls: "sample-filters", onToggle: () => setShowFilters(open => !open) }}>
+          <CollectionViewSwitch locale={locale} views={["grid", "list", "table"] as const} value={view} onChange={setView} />
+        </CollectionToolbar>
+        <Collapse id="sample-filters" in={showFilters} inert={!showFilters}>
+          <DateRangeFilter title={t(locale, "filter.dateRange")} value={range} onChange={setRange} fromLabel={t(locale, "filter.dateFrom")} toLabel={t(locale, "filter.dateTo")} clearLabel={t(locale, "filter.dateClear")} />
+        </Collapse>
         {view === "table" ? (
-          <DataTable locale={locale} columns={columns} rows={sorted} rowKey={(row) => row.id} caption={f("dataTable")} empty={<p className="text-body-medium text-on-surface-variant">{f("sampleEmpty")}</p>} />
+          <DataTable locale={locale} columns={columns} rows={sorted} rowKey={(row) => row.id} caption={f("dataTable")} empty={<p className="text-sm text-muted">{f("sampleEmpty")}</p>} />
         ) : (
           <div className={view === "grid" ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "space-y-2"}>
             {sorted.map((row) => (
-              <div key={row.id} className="flex items-center justify-between gap-3 rounded-shape-lg border border-outline-variant bg-surface-container-low px-4 py-3">
-                <span className="text-label-large text-on-surface">{row.name}</span>
+              <div key={row.id} className="flex items-center justify-between gap-3 rounded border border-divider bg-paper px-4 py-3">
+                <span className="text-label text-ink">{row.name}</span>
                 <ScheduleCountdown locale={locale} startAt={row.startAt} endAt={row.endAt} now={now} />
               </div>
             ))}
@@ -160,7 +164,7 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
           <SortControl {...sort} />
           <DateRangeFilter title={t(locale, "filter.dateRange")} value={range} onChange={setRange} fromLabel={t(locale, "filter.dateFrom")} toLabel={t(locale, "filter.dateTo")} clearLabel={t(locale, "filter.dateClear")} />
         </div>
-        <p className="text-label-medium text-on-surface-variant">{f("sampleCount", { count: inRange.length, total: rows.length })}</p>
+        <p className="text-caption text-muted">{f("sampleCount", { count: inRange.length, total: rows.length })}</p>
         <DataTable
           locale={locale}
           columns={columns}
@@ -168,7 +172,7 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
           rowKey={(row) => row.id}
           rowHref={(row) => entityLinkPath({ routeId: "cards", detailId: row.id })}
           maxHeight="18rem"
-          empty={<p className="rounded-shape-lg border border-dashed border-outline-variant p-6 text-center text-body-medium text-on-surface-variant">{f("sampleEmpty")}</p>}
+          empty={<p className="rounded border border-dashed border-divider p-6 text-center text-sm text-muted">{f("sampleEmpty")}</p>}
         />
       </Demo>
 
@@ -177,7 +181,7 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
           <CharacterAvatarStack locale={locale} characters={[1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: f("sampleItem", { n: id }) }))} max={5} />
           <CharacterAvatarStack locale={locale} characters={[11, 12, 13].map((id) => ({ id, name: f("sampleItem", { n: id }) }))} size="sm" showNames />
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-label-medium text-on-surface-variant">
+        <div className="flex flex-wrap items-center gap-3 text-caption text-muted">
           <span>{f("someServers")}</span>
           <ServerAvailabilityBadge locale={locale} entity={{ servers: ["jp"] }} servers={buildServers} />
           <ServerAvailabilityBadge locale={locale} entity={{ servers: ["jp", "tw"] }} servers={buildServers} showLabel />
@@ -189,8 +193,8 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
       <Demo title={f("lightbox")}>
         <div className="flex flex-wrap gap-3">
           {images.map((image, index) => (
-            <button key={image.src} type="button" onClick={() => { setLightboxIndex(index); setLightboxOpen(true); }} className="overflow-hidden rounded-shape-md border border-outline-variant" aria-label={`${f("openLightbox")}: ${image.alt}`}>
-              <img src={image.src} alt="" loading="lazy" className="h-24 w-24 bg-surface-container-highest object-cover" />
+            <button key={image.src} type="button" onClick={() => { setLightboxIndex(index); setLightboxOpen(true); }} className="overflow-hidden rounded border border-divider" aria-label={`${f("openLightbox")}: ${image.alt}`}>
+              <img src={image.src} alt="" loading="lazy" className="h-24 w-24 bg-track object-cover" />
             </button>
           ))}
         </div>
@@ -223,13 +227,13 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
       <Demo title={f("detailOverlay")}>
         <div className="flex flex-wrap gap-2">
           {rows.slice(0, 3).map((row) => (
-            <button key={row.id} type="button" onClick={() => overlay.open(row.id)} aria-haspopup="dialog" className="md3-state rounded-full border border-outline-variant bg-surface-container-low px-4 py-2 text-label-large text-on-surface">
+            <button key={row.id} type="button" onClick={() => overlay.open(row.id)} aria-haspopup="dialog" className="interactive button button-outline">
               {f("openOverlay")}: {row.name}
             </button>
           ))}
         </div>
         <DetailOverlay locale={locale} open={overlayRow !== null} onClose={overlay.close} title={overlayRow?.name}>
-          <p className="text-body-medium leading-7 text-on-surface-variant">{f("overlayBody")}</p>
+          <p className="text-sm leading-7 text-muted">{f("overlayBody")}</p>
           {overlayRow ? <ScheduleCountdown locale={locale} startAt={overlayRow.startAt} endAt={overlayRow.endAt} now={now} showPermanent /> : null}
         </DetailOverlay>
       </Demo>

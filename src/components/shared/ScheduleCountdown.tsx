@@ -11,21 +11,18 @@ export interface ScheduleCountdownProps {
   locale: AppLocale;
   startAt: string | null | undefined;
   endAt: string | null | undefined;
-  /** Clock from a parent's `useNow()`; when omitted the component keeps its own (once a minute). */
   now?: number | null;
-  /** Show "Permanent" for open-ended schedules (default false: nothing renders). */
   showPermanent?: boolean;
   className?: string;
 }
 
 const toneByStatus: Record<CountdownParts["status"], string> = {
   ongoing: "text-primary",
-  upcoming: "text-on-surface-variant",
-  permanent: "text-on-success-container",
-  ended: "text-on-surface-variant",
+  upcoming: "text-muted",
+  permanent: "text-success-text",
+  ended: "text-muted",
 };
 
-/** "Starts in 3d" / "5h left" / "Ended" for one schedule. */
 export function countdownText(locale: AppLocale, parts: CountdownParts): string {
   if (parts.status === "ended") return t(locale, "schedule.ended");
   if (parts.status === "permanent" || !parts.unit) return t(locale, "schedule.permanent");
@@ -33,10 +30,6 @@ export function countdownText(locale: AppLocale, parts: CountdownParts): string 
   return t(locale, `schedule.${prefix}${parts.unit === "hour" ? "Hours" : "Days"}`, { count: parts.count });
 }
 
-/**
- * Live countdown text of a MasterData schedule. Renders nothing until the browser clock is known (static HTML never
- * bakes in the build time); the exact edge time is the hover title, in the reader's display zone.
- */
 export default function ScheduleCountdown({ locale, startAt, endAt, now: givenNow, showPermanent = false, className = "" }: ScheduleCountdownProps) {
   const ownNow = useNow();
   const timeZone = useDisplayTimeZone();
@@ -47,7 +40,7 @@ export default function ScheduleCountdown({ locale, startAt, endAt, now: givenNo
   const edge = parts.target === "start" ? startAt : parts.target === "end" ? endAt : parts.status === "ended" ? endAt : null;
   const title = edge ? formatMasterDate(edge, locale, true, timeZone) : undefined;
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap text-label-medium tabular-nums ${toneByStatus[parts.status]} ${className}`} title={title}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap text-caption tabular-nums ${toneByStatus[parts.status]} ${className}`} title={title}>
       <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />

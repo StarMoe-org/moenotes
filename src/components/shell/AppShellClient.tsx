@@ -3,7 +3,6 @@
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore, type ReactNode } from "react";
 import ScrollToTop from "@/components/shared/ScrollToTop";
-import AnnouncementDialog from "@/components/shell/AnnouncementDialog";
 import AudioDock from "@/components/shell/AudioDock";
 import CommandPalette from "@/components/shell/CommandPalette";
 import Footer from "@/components/shell/Footer";
@@ -15,12 +14,12 @@ import ShellBootClient from "@/components/shell/ShellBootClient";
 import Sidebar from "@/components/shell/Sidebar";
 import TopAppBar from "@/components/shell/TopAppBar";
 import FilterDrawerHost from "@/components/shell/filter-drawer/FilterDrawerHost";
-import { HTML_LANG, type AppLocale } from "@/config/locales";
-import { feedbackCallLocale, getFeedbackCall, type FeedbackCall } from "@/i18n/announcements/feedback-call";
+import type { AppLocale } from "@/config/locales";
 import { getLocaleFromPathname, localizePath, stripLocaleFromPathname } from "@/i18n/routing";
 import type { ThemeBandColor } from "@/lib/masterdata/build-settings";
 import { getActiveBreadcrumb, subscribeActiveBreadcrumb } from "@/lib/route/breadcrumb-store";
 import { buildHeaderCrumbs } from "@/lib/route/header-crumbs";
+import { findRouteMatch } from "@/lib/route/registry";
 import type { BreadcrumbDetail } from "@/types/route";
 
 interface AppShellClientProps {
@@ -30,8 +29,6 @@ interface AppShellClientProps {
   sidebarScrollSlot: ReactNode;
   themeBandsByLocale: Partial<Record<AppLocale, readonly ThemeBandColor[]>>;
   defaultThemeBands: readonly ThemeBandColor[];
-  announcement: FeedbackCall;
-  announcementLang: string;
   children: ReactNode;
 }
 
@@ -44,8 +41,6 @@ export default function AppShellClient({
   sidebarScrollSlot,
   themeBandsByLocale,
   defaultThemeBands,
-  announcement,
-  announcementLang,
   children,
 }: AppShellClientProps) {
   const liveRawPathname = usePathname();
@@ -68,25 +63,20 @@ export default function AppShellClient({
   const crumbs = buildHeaderCrumbs(pathname, locale, breadcrumbDetail);
   const activePath = breadcrumbDetail?.ancestors?.at(-1)?.path;
   const themeBands = themeBandsByLocale[locale] ?? defaultThemeBands;
-  // The shell stays mounted across locale changes, so the notice follows the page being shown.
-  const notice = locale === initialLocale ? announcement : getFeedbackCall(locale);
-  const noticeLang = locale === initialLocale ? announcementLang : HTML_LANG[feedbackCallLocale(locale)];
 
   return (
     <>
       <ShellBootClient locale={locale} />
-      <AnnouncementDialog call={notice} lang={noticeLang} />
       <PageUpdateNotice locale={locale} />
-      <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} />
+      <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} filterTitleKey={findRouteMatch(pathname)?.item.filterTitleKey} />
       <Sidebar locale={locale} pathname={pathname} activePath={activePath} />
       {sidebarScrollSlot}
       <FilterDrawerHost locale={locale} pathname={pathname} />
       <main
         id="content"
-        className="mn-shell-offset mx-auto min-h-screen max-w-[var(--mn-layout-max-width,120rem)] px-4 pb-16 pt-[calc(var(--md-app-bar-height,64px)+1rem)] transition-[padding] duration-300 ease-[var(--md-sys-motion-easing-emphasized)] md:pl-[calc(var(--mn-sidebar-offset,17rem)+var(--mn-filter-offset,0rem)+1.5rem)] md:pr-6 md:pt-[calc(var(--md-app-bar-height,64px)+1.5rem)]"
+        className="mn-shell-offset ml-[var(--mn-sidebar-offset)] mr-[var(--mn-filter-offset)] min-h-screen pt-[var(--app-bar-height)]"
       >
-        {/* The page column keeps the reference site's max-w-7xl, centred beside the navigation drawer. */}
-        <div className="mx-auto w-full max-w-7xl">{children}</div>
+        <div className="mx-auto max-w-7xl px-4 pb-8 pt-4 md:px-6 md:pt-6">{children}</div>
       </main>
       <Footer locale={locale} />
       <CommandPalette locale={locale} />

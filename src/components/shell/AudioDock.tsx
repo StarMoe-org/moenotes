@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import IconButton from "@mui/material/IconButton";
 import Slider from "@mui/material/Slider";
 import Tooltip from "@mui/material/Tooltip";
-import { withMd3 } from "@/components/md3/Md3Provider";
 import type { AppLocale } from "@/config/locales";
 import { storageKeys } from "@/config/storage";
 import { t } from "@/i18n";
@@ -58,10 +57,6 @@ function formatTime(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-/**
- * The site-wide mini player: an M3 surface fixed to the bottom while the audio player has a track. It keeps the queue,
- * track and position across page loads (without playing on its own) and answers the system's media keys.
- */
 function AudioDock({ locale }: Props) {
   const state = useAudioPlayer();
   const [showQueue, setShowQueue] = useState(false);
@@ -157,24 +152,24 @@ function AudioDock({ locale }: Props) {
   return (
     <section
       aria-label={t(locale, "audio.dock.label")}
-      className="mn-audio-dock mn-shell-offset fixed inset-x-2 bottom-2 z-40 mx-auto max-w-3xl overflow-hidden rounded-shape-lg bg-surface-container-high text-on-surface shadow-elevation-3 md:left-[calc(var(--mn-sidebar-offset,17rem)+1rem)]"
+      className="mn-audio-dock mn-shell-offset @container fixed bottom-0 left-[var(--mn-sidebar-offset)] right-[var(--mn-filter-offset)] z-40 border-t border-divider bg-paper text-ink shadow-raised"
     >
       {showQueue && (
-        <div className="max-h-[40vh] overflow-y-auto border-b border-outline-variant py-2">
-          <h2 className="px-4 pb-1 text-title-small text-on-surface-variant">{t(locale, "audio.dock.queue")}</h2>
+        <div className="mx-auto max-h-[40vh] max-w-7xl overflow-y-auto border-b border-divider py-2">
+          <h2 className="px-4 pb-1 text-label text-muted">{t(locale, "audio.dock.queue")}</h2>
           {state.queue.length === 0 ? (
-            <p className="px-4 py-3 text-body-medium text-on-surface-variant">{t(locale, "audio.dock.queueEmpty")}</p>
+            <p className="px-4 py-3 text-sm text-muted">{t(locale, "audio.dock.queueEmpty")}</p>
           ) : (
             <ol>
               {state.queue.map((entry, index) => {
                 const current = index === state.queueIndex;
                 return (
-                  <li key={`${entry.id}-${index}`} className={`flex items-center gap-2 pr-2 ${current ? "bg-secondary-container text-on-secondary-container" : ""}`}>
-                    <button type="button" onClick={() => play(entry)} aria-current={current ? "true" : undefined} className="md3-state flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 text-left">
-                      {entry.artwork ? <img src={entry.artwork} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-shape-sm object-cover" /> : <span className="h-10 w-10 shrink-0 rounded-shape-sm bg-surface-container-highest" />}
+                  <li key={`${entry.id}-${index}`} className={`flex items-center gap-2 pr-2 ${current ? "bg-primary-light text-primary-text" : ""}`}>
+                    <button type="button" onClick={() => play(entry)} aria-current={current ? "true" : undefined} className="interactive flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 text-left">
+                      {entry.artwork ? <img src={entry.artwork} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded object-cover" /> : <span className="h-10 w-10 shrink-0 rounded bg-track" />}
                       <span className="min-w-0">
-                        <span className="block truncate text-body-large">{entry.title}</span>
-                        {entry.subtitle && <span className={`block truncate text-body-small ${current ? "" : "text-on-surface-variant"}`}>{entry.subtitle}</span>}
+                        <span className="block truncate text-base">{entry.title}</span>
+                        {entry.subtitle && <span className={`block truncate text-caption ${current ? "" : "text-muted"}`}>{entry.subtitle}</span>}
                       </span>
                     </button>
                     <DockButton label={t(locale, "audio.dock.remove", { title: entry.title })} onClick={() => removeFromQueue(index)} small><path d="M6 6l12 12M18 6 6 18" /></DockButton>
@@ -185,13 +180,13 @@ function AudioDock({ locale }: Props) {
           )}
         </div>
       )}
-      <div className="flex items-center gap-2 p-2 pl-3">
-        {track.artwork ? <img src={track.artwork} alt="" className="h-12 w-12 shrink-0 rounded-shape-sm object-cover" /> : <span className="h-12 w-12 shrink-0 rounded-shape-sm bg-surface-container-highest" />}
+      <div className="mx-auto flex max-w-7xl items-center gap-2 p-2 pl-3 md:px-6">
+        {track.artwork ? <img src={track.artwork} alt="" className="h-12 w-12 shrink-0 rounded object-cover" /> : <span className="h-12 w-12 shrink-0 rounded bg-track" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-title-small">{track.title}</p>
-          {track.subtitle && <p className="truncate text-body-small text-on-surface-variant">{track.subtitle}</p>}
-          <div className="flex items-center gap-3 text-label-small tabular-nums text-on-surface-variant">
-            <span>{formatTime(time)}</span>
+          <p className="truncate text-label">{track.title}</p>
+          {track.subtitle && <p className="truncate text-caption text-muted">{track.subtitle}</p>}
+          <div className="flex items-center gap-3 text-caption tabular-nums text-muted">
+            <span className="hidden @md:inline">{formatTime(time)}</span>
             <Slider
               size="small"
               min={0}
@@ -204,19 +199,19 @@ function AudioDock({ locale }: Props) {
               onChangeCommitted={commitSeek}
               className="!py-2"
             />
-            <span>{formatTime(duration)}</span>
+            <span className="hidden @md:inline">{formatTime(duration)}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center">
-          <DockButton label={t(locale, "audio.previous")} onClick={previous} className="max-sm:!hidden"><path d="M7 6v12M18 6l-8 6 8 6z" /></DockButton>
+          <DockButton label={t(locale, "audio.previous")} onClick={previous} className="@max-lg:!hidden"><path d="M7 6v12M18 6l-8 6 8 6z" /></DockButton>
           <DockButton label={t(locale, playing ? "audio.pause" : "audio.play")} onClick={() => (playing ? pause() : play())} primary>
             {playing ? <path d="M9 6v12M15 6v12" /> : <path d="M8 5.5v13l10-6.5z" />}
           </DockButton>
           <DockButton label={t(locale, "audio.next")} onClick={next}><path d="M17 6v12M6 6l8 6-8 6z" /></DockButton>
-          <DockButton label={modeLabel} onClick={() => setMode(nextMode)} pressed={state.mode !== "sequential"} className="max-sm:!hidden">
+          <DockButton label={modeLabel} onClick={() => setMode(nextMode)} pressed={state.mode !== "sequential"} className="@max-lg:!hidden">
             <ModeIcon mode={state.mode} />
           </DockButton>
-          <div className="hidden w-24 items-center px-2 md:flex">
+          <div className="hidden w-24 items-center px-2 @2xl:flex">
             <Slider size="small" min={0} max={1} step={0.05} value={state.volume} onChange={(_, value) => setVolume(value as number)} aria-label={t(locale, "audio.dock.volume")} />
           </div>
           <DockButton label={t(locale, showQueue ? "audio.dock.collapse" : "audio.dock.expand")} onClick={() => setShowQueue((value) => !value)} pressed={showQueue}><path d="M4 6h16M4 12h16M4 18h10" /></DockButton>
@@ -234,7 +229,6 @@ function ModeIcon({ mode }: { mode: PlaybackMode }) {
   return <path d="M4 7h12M4 12h12M4 17h8M18 14v6l3-3" />;
 }
 
-/** M3 icon button: standard, filled (play/pause) or toggle (`pressed`). */
 function DockButton({ label, onClick, children, primary = false, small = false, pressed, className = "" }: { label: string; onClick: () => void; children: ReactNode; primary?: boolean; small?: boolean; pressed?: boolean; className?: string }) {
   return (
     <Tooltip title={label}>
@@ -243,13 +237,13 @@ function DockButton({ label, onClick, children, primary = false, small = false, 
         aria-label={label}
         size={small ? "small" : "medium"}
         className={className}
-        data-variant={primary ? "filled" : pressed ? "tonal" : undefined}
+        data-variant={primary ? "filled" : undefined}
         {...(pressed === undefined ? {} : { "aria-pressed": pressed })}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
       </IconButton>
     </Tooltip>
   );
 }
 
-export default withMd3(AudioDock);
+export default AudioDock;

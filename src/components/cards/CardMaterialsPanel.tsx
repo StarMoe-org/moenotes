@@ -14,7 +14,6 @@ interface Props {
   groups: CardMaterialGroup[];
 }
 
-/** i18n key of each material kind's tab and of its step label (`{level}` / `{rank}`). */
 const LABEL_KEY: Record<CardMaterialKind, string> = {
   training: "cards.materials.kinds.training",
   awaken: "cards.materials.kinds.awaken",
@@ -23,7 +22,6 @@ const LABEL_KEY: Record<CardMaterialKind, string> = {
   limitBreak: "supportCards.materials.limitBreak",
 };
 
-/** A card's upgrade materials: one tab per kind (training, awakening, skills…), each a step-by-step cost table. */
 export default function CardMaterialsPanel({ locale, groups }: Props) {
   const assetUrl = useAssetUrl();
   const [active, setActive] = useState<CardMaterialKind | null>(null);
@@ -35,18 +33,18 @@ export default function CardMaterialsPanel({ locale, groups }: Props) {
   })), [current, assetUrl]);
 
   return (
-    <div className="md3-surface overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-6 py-4 sm:px-8">
-        <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{t(locale, "cards.materials.title")}</h3>
+    <div className="paper overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-3 py-2">
+        <h2 className="text-subtitle">{t(locale, "cards.materials.title")}</h2>
         {groups.length > 1 && (
-          <div className="md3-segmented" role="group" aria-label={t(locale, "cards.materials.title")}>
+          <div className="toggle-group" role="group" aria-label={t(locale, "cards.materials.title")}>
             {groups.map((group) => (
               <button
                 key={group.kind}
                 type="button"
                 aria-pressed={group === current}
                 onClick={() => setActive(group.kind)}
-                className="md3-segment md3-state"
+                className="toggle-button"
               >
                 {t(locale, LABEL_KEY[group.kind])}
               </button>
@@ -54,17 +52,17 @@ export default function CardMaterialsPanel({ locale, groups }: Props) {
           </div>
         )}
       </div>
-      <div className="space-y-3 p-6 sm:p-8">
+      <div className="space-y-2 p-3">
         {!current ? (
-          <p className="text-body-medium text-on-surface-variant">{t(locale, "cards.materials.empty")}</p>
+          <p className="text-sm text-muted">{t(locale, "cards.materials.empty")}</p>
         ) : (
           <>
             {current.alternative && (
-              <p className="text-body-small text-on-surface-variant">
+              <p className="text-caption text-muted">
                 {t(locale, "cards.materials.alternative")}{" "}
                 {current.alternative.link
-                  ? <a className="font-bold text-primary underline decoration-dotted underline-offset-4" href={localizePath(entityLinkPath(current.alternative.link), locale)}>{current.alternative.name}</a>
-                  : <span className="font-bold text-on-surface">{current.alternative.name}</span>}
+                  ? <a className="font-medium text-primary underline decoration-dotted underline-offset-4" href={localizePath(entityLinkPath(current.alternative.link), locale)}>{current.alternative.name}</a>
+                  : <span className="font-medium text-ink">{current.alternative.name}</span>}
               </p>
             )}
             <UpgradeCostTable

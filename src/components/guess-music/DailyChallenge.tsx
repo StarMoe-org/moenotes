@@ -1,5 +1,6 @@
 "use client";
 
+import CircularProgress from "@mui/material/CircularProgress";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Button from "@mui/material/Button";
 import { accountLoginUrl } from "@/config/account";
@@ -39,7 +40,6 @@ import DailyResults from "./DailyResults";
 import DailyRound from "./DailyRound";
 import GuessIcon from "./GuessIcon";
 
-/** Whether this visitor can play ranked runs right now. */
 type RankedAccess = "loading" | "ready" | "login" | "unavailable";
 
 type View =
@@ -71,21 +71,13 @@ function signIn(locale: AppLocale): void {
 export interface DailyChallengeProps {
   locale: AppLocale;
   songs: ServerFaceted<GuessSong>[];
-  /** A run is on screen: the page hides its tabs, so the clip and the timer never carry on behind another tab. */
   onPlayingChange: (playing: boolean) => void;
-  /** No daily challenge here: offer free play instead. */
   onPlayFree: () => void;
 }
 
-/**
- * The daily challenge: today's three tiers, each with a ranked run (StarMoe Passport, once a day, on the leaderboard)
- * and an unranked practice run on another question set, plus the leaderboards. The questions, clips and scores live
- * in starmoe-api; this page only plays them.
- */
 export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayFree }: DailyChallengeProps) {
   const tr = useCallback((key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params), [locale]);
   const account = useAccount();
-  // The session cookie rides along; a 401 means it is gone, and the account is asked again.
   const api = useMemo(() => createDailyApi({ onSignedOut: () => void refreshAccount() }), []);
 
   const [info, setInfo] = useState<DailyInfo | null>(null);
@@ -97,18 +89,15 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
   const [finishError, setFinishError] = useState<DailyErrorKind | null>(null);
   const [boardTier, setBoardTier] = useState<DailyTierId>("easy");
   const [boardKey, setBoardKey] = useState(0);
-  // Bumped whenever this tab's stored runs change, so the tier cards read them again.
   const [, setStoreVersion] = useState(0);
   const hasInfoRef = useRef(false);
   const resetForRef = useRef<string | null>(null);
-  // The run on screen, for callbacks that must not change with every answer.
   const runRef = useRef<StoredDailyRun | null>(null);
 
   const playing = view.kind === "playing";
   useEffect(() => onPlayingChange(playing), [playing, onPlayingChange]);
   useEffect(() => () => onPlayingChange(false), [onPlayingChange]);
 
-  // "me" follows the session cookie: ask again once the account is known, and whenever it changes.
   const accountKey = account?.status === "signed-in" ? `in:${account.user.id ?? account.user.name ?? ""}` : (account?.status ?? "loading");
   useEffect(() => {
     const controller = new AbortController();
@@ -122,13 +111,11 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return;
-        // A failed background refresh keeps what is on screen.
         if (!hasInfoRef.current) setInfoError(classifyDailyError(error));
       });
     return () => controller.abort();
   }, [api, infoAttempt, accountKey]);
 
-  // The questions come from the server's game data: show and match them with that server's songs.
   const server: GameServer = info && isGameServer(info.server) ? info.server : "tw";
   const library = useMemo(() => {
     if (!info) return null;
@@ -208,7 +195,6 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
       }
       setTierError(null);
       const saved = loadStoredRun(info.date, tier, mode);
-      // A practice run kept in this tab resumes without asking the server.
       if (mode === "practice" && saved && !fresh) {
         play(saved);
         return;
@@ -237,7 +223,6 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
         }
         const kind = classifyDailyError(error);
         if (kind === "tierUnavailable") {
-          // The instrumentals went away since the page loaded: the card says so itself.
           setInfo((current) => current && { ...current, tiers: current.tiers.map((item) => (item.id === tier ? { ...item, available: false } : item)) });
           return;
         }
@@ -347,7 +332,7 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
   if (view.kind === "result") {
     const { result } = view;
     return (
-      <div className="gm-stack" style={{ gap: 16 }}>
+      <div className="gm-stack">
         {library && (
           <DailyResults
             locale={locale}
@@ -363,7 +348,6 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
     );
   }
 
-  // Practice runs kept in this tab (read on every render: three small session storage reads).
   const practiceRound = (tier: DailyTierId) => {
     const saved = loadStoredRun(today, tier, "practice");
     return saved ? Math.min(saved.round, saved.rounds - 1) : null;
@@ -371,7 +355,7 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
   const playerName = account?.status === "signed-in" ? (account.user.name ?? account.user.username ?? "") : "";
 
   return (
-    <div className="gm-stack" style={{ gap: 16 }}>
+    <div className="gm-stack">
       <InfoCard locale={locale} info={info} ranked={ranked} playerName={playerName} onReset={onReset} />
       <div className="gm-tiers">
         {info.tiers.map((tier) => (
@@ -396,11 +380,11 @@ export default function DailyChallenge({ locale, songs, onPlayingChange, onPlayF
 
 function StatePanel({ busy, title, text, actions }: { busy?: boolean; title?: string; text: string; actions?: ReactNode }) {
   return (
-    <section className="gm-panel gm-state" role={busy ? undefined : "alert"}>
-      {busy ? <span className="gm-spinner" role="img" aria-label={text} /> : <GuessIcon name="warning" size={28} className="gm-bad" />}
+    <section className="paper gm-panel gm-state" role={busy ? "status" : "alert"}>
+      {busy ? <CircularProgress size={32} aria-label={text} /> : <GuessIcon name="warning" size={28} className="gm-bad" />}
       {title && <h2 className="gm-panel-title">{title}</h2>}
       <p className={busy ? "gm-muted" : "gm-state-text"}>{text}</p>
-      {actions && <div className="gm-row" style={{ justifyContent: "center" }}>{actions}</div>}
+      {actions && <div className="gm-row gm-center">{actions}</div>}
     </section>
   );
 }
@@ -422,9 +406,9 @@ function InfoCard({ locale, info, ranked, playerName, onReset }: { locale: AppLo
   const vocalTier = info.tiers.find((tier) => tier.vocalRemoval && tier.available);
 
   return (
-    <section className="gm-panel gm-stack" style={{ gap: 14 }}>
+    <section className="paper gm-panel gm-stack">
       <div className="gm-between">
-        <h2 className="gm-panel-title gm-row" style={{ gap: 8 }}>
+        <h2 className="gm-panel-title gm-row">
           <GuessIcon name="calendar" size={20} />
           {tr("daily.info.title", { date: info.date })}
         </h2>
@@ -433,29 +417,34 @@ function InfoCard({ locale, info, ranked, playerName, onReset }: { locale: AppLo
           {tr("daily.info.resetIn", { time: formatCountdown(left) })}
         </span>
       </div>
-      <p className="gm-muted">{tr("daily.info.summary", { tiers: info.tiers.length, rounds: first?.rounds ?? 20 })}</p>
-      <ul className="gm-rules">
-        <li>{tr("daily.info.rules.time", { seconds: first?.timeLimitSeconds ?? 45 })}</li>
-        <li>{tr("daily.info.rules.attempts", { strikes: MAX_STRIKES })}</li>
-        <li>{tr("daily.info.rules.score")}</li>
-        {vocalTier && <li>{tr("daily.info.rules.vocal", { tier: tr(`daily.tiers.${vocalTier.id}`) })}</li>}
-      </ul>
-      <div className="gm-grid-2 gm-modes">
-        <div>
-          <h3 className="gm-label gm-row" style={{ gap: 6 }}>
-            <GuessIcon name="trophy" size={16} />
-            {tr("daily.info.rankedTitle")}
-          </h3>
-          <p className="gm-hint">{tr("daily.info.ranked")}</p>
+      <details>
+        <summary className="gm-rules-summary">{tr("setup.rulesTitle")}</summary>
+        <div className="gm-stack">
+          <p className="gm-muted">{tr("daily.info.summary", { tiers: info.tiers.length, rounds: first?.rounds ?? 20 })}</p>
+          <ul className="gm-rules">
+            <li>{tr("daily.info.rules.time", { seconds: first?.timeLimitSeconds ?? 45 })}</li>
+            <li>{tr("daily.info.rules.attempts", { strikes: MAX_STRIKES })}</li>
+            <li>{tr("daily.info.rules.score")}</li>
+            {vocalTier && <li>{tr("daily.info.rules.vocal", { tier: tr(`daily.tiers.${vocalTier.id}`) })}</li>}
+          </ul>
+          <div className="gm-grid-2">
+            <div>
+              <h3 className="gm-label gm-row">
+                <GuessIcon name="trophy" size={16} />
+                {tr("daily.info.rankedTitle")}
+              </h3>
+              <p className="gm-hint">{tr("daily.info.ranked")}</p>
+            </div>
+            <div>
+              <h3 className="gm-label gm-row">
+                <GuessIcon name="practice" size={16} />
+                {tr("daily.info.practiceTitle")}
+              </h3>
+              <p className="gm-hint">{tr("daily.info.practice")}</p>
+            </div>
+          </div>
         </div>
-        <div>
-          <h3 className="gm-label gm-row" style={{ gap: 6 }}>
-            <GuessIcon name="practice" size={16} />
-            {tr("daily.info.practiceTitle")}
-          </h3>
-          <p className="gm-hint">{tr("daily.info.practice")}</p>
-        </div>
-      </div>
+      </details>
       {ranked !== "loading" && (
         <div className="gm-account">
           <span>{ranked === "ready" ? (playerName ? tr("daily.info.signedIn", { name: playerName }) : tr("daily.info.signedInAnonymous")) : ranked === "login" ? tr("daily.info.signedOut") : tr("daily.info.rankedOff")}</span>
@@ -475,7 +464,6 @@ interface TierCardProps {
   tier: DailyTierInfo;
   ranked: RankedAccess;
   status: DailyTierStatus | undefined;
-  /** The round a practice run kept in this tab is on, or null. */
   practiceRound: number | null;
   pending: DailyMode | null;
   busy: boolean;
@@ -511,15 +499,13 @@ function TierCard({ locale, tier, ranked, status, practiceRound, pending, busy, 
   const practiceLabel = pending === "practice" ? tr("daily.tier.starting") : practiceRound !== null ? tr("daily.tier.practiceResume", { round: practiceRound + 1 }) : tr("daily.tier.practice");
 
   return (
-    <article className="gm-panel gm-tier" aria-labelledby={`gm-tier-${tier.id}`}>
-      <div className="gm-between">
-        <h3 id={`gm-tier-${tier.id}`} className="gm-tier-name">{tr(`daily.tiers.${tier.id}`)}</h3>
-      </div>
-      <div className="gm-row" style={{ gap: 6 }}>
-        <span className="gm-chip">{tr("setup.seconds", { seconds: tier.clipSeconds })}</span>
-        <span className="gm-chip">{mode}</span>
-        <span className="gm-chip">{tr("setup.roundCount", { count: tier.rounds })}</span>
-        {tier.vocalRemoval && <span className="gm-chip">{tr("daily.tier.vocalRemoval")}</span>}
+    <article className="paper gm-panel gm-tier" aria-labelledby={`gm-tier-${tier.id}`}>
+      <h3 id={`gm-tier-${tier.id}`} className="gm-tier-name">{tr(`daily.tiers.${tier.id}`)}</h3>
+      <div className="gm-row gm-muted">
+        <span>{tr("setup.seconds", { seconds: tier.clipSeconds })}</span>
+        <span>{mode}</span>
+        <span>{tr("setup.roundCount", { count: tier.rounds })}</span>
+        {tier.vocalRemoval && <span>{tr("daily.tier.vocalRemoval")}</span>}
       </div>
       {!tier.available ? (
         <p className="gm-hint">{tr("daily.tier.unavailable")}</p>
@@ -528,7 +514,7 @@ function TierCard({ locale, tier, ranked, status, practiceRound, pending, busy, 
           {ranked === "ready" && <p className="gm-tier-status">{statusLine}</p>}
           <div className="gm-tier-actions">
             <Button
-              variant={ranked === "unavailable" ? "outlined" : "filled"}
+              variant={ranked === "unavailable" ? "outlined" : "contained"}
               disabled={busy || ranked === "loading" || ranked === "unavailable"}
               onClick={() => onStart("ranked")}
               startIcon={<GuessIcon name={ranked === "login" ? "login" : "trophy"} />}

@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
 import type { StoryVolumeCategory } from "@/lib/story/player-settings";
 
-/** The story player's glyphs (24×24, 1.8 stroke like the stage controls of the chart previewer). */
-
 function Glyph({ className = "h-5 w-5", children }: { className?: string | undefined; children: ReactNode }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -21,12 +19,10 @@ export function PauseIcon({ className }: IconProps) {
   return <Glyph className={className}><rect x="6.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" /><rect x="14" y="5" width="3.5" height="14" rx="1" fill="currentColor" /></Glyph>;
 }
 
-/** The next line: a step forward. */
 export function NextLineIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M6 5.5v13l9.5-6.5z" fill="currentColor" /><path d="M18.5 5.5v13" /></Glyph>;
 }
 
-/** Auto: a loop around a play mark. */
 export function AutoIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4.5V9h-4.5" /><path d="M10 9v6l5-3z" fill="currentColor" /></Glyph>;
 }
@@ -35,12 +31,10 @@ export function FastForwardIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M3.5 6.5v11L11 12z" fill="currentColor" /><path d="M12.5 6.5v11L20 12z" fill="currentColor" /></Glyph>;
 }
 
-/** Skip: on to the end. */
 export function SkipIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="m4.5 6 6 6-6 6" /><path d="m11 6 6 6-6 6" /><path d="M20 5v14" /></Glyph>;
 }
 
-/** The site header's gear. */
 export function SettingsIcon({ className }: IconProps) {
   return (
     <Glyph className={className}>
@@ -58,7 +52,6 @@ export function ReplayIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M4 12a8 8 0 1 0 2.34-5.66" /><path d="M4 4.5V9h4.5" /></Glyph>;
 }
 
-/** Shows the control bar on touch screens. */
 export function ControlsIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></Glyph>;
 }
@@ -67,7 +60,6 @@ export function InfoIcon({ className }: IconProps) {
   return <Glyph className={className}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></Glyph>;
 }
 
-/** The story list (the picker). */
 export function StoryListIcon({ className }: IconProps) {
   return <Glyph className={className}><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z" /></Glyph>;
 }
@@ -94,7 +86,6 @@ export function SpeakerIcon({ className, muted = false }: IconProps & { muted?: 
   );
 }
 
-/** Music, sound effects, voices and the videos' own sound. */
 export function VolumeCategoryIcon({ className, category }: IconProps & { category: StoryVolumeCategory }) {
   switch (category) {
     case "Bgm":

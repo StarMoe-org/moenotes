@@ -26,12 +26,10 @@ interface Props {
 
 export default function BandItemsExplorer({ locale, servers, initialItems, initialBandNames }: Props) {
   const memory = useListPageMemory("band-items");
-  const { server, pickServer, items } = useServerList(locale, servers, initialItems);
+  const { server, items } = useServerList(locale, servers, initialItems);
   const [query, setQuery] = useState("");
   const sort = useListSort("band-items", locale, "");
   const [selectedBands, setSelectedBands] = useState<number[]>([]);
-  // `?item=<id>` deep links and history: see useQueryOverlay. Only an id the current server's list has opens (and is
-  // written back to the URL).
   const isListedItem = useCallback((id: number) => items.some((item) => item.id === id), [items]);
   const { value: activeItemId, open: openItem, close: closeItem } = useQueryOverlay("item", { parse: parsePositiveIntParam, isShown: isListedItem });
 
@@ -120,7 +118,7 @@ export default function BandItemsExplorer({ locale, servers, initialItems, initi
       resetLabel={t(locale, "filter.reset")}
       expandLabel={t(locale, "filter.expand")}
     >
-      <BandFilter
+      <BandFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.band")}
         bands={bands}
         selectedBands={selectedBands}
@@ -143,12 +141,12 @@ export default function BandItemsExplorer({ locale, servers, initialItems, initi
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredItems.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {sortedEntries.map((item) => (
               <BandItemCard key={item.id} item={item} locale={locale} onOpen={() => openItem(item.id)} />
             ))}
@@ -170,15 +168,15 @@ function BandItemCard({ item, locale, onOpen }: { item: BandItemViewModel; local
 
   return (
     <div
-      className="mn-list-card group flex flex-col min-w-0 overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card flex min-w-0 flex-col overflow-hidden"
       data-list-item-id={item.id}
     >
-      <div className="flex flex-col flex-1 min-w-0 p-3 sm:p-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-2 sm:p-3">
         <button
           type="button"
           onClick={onOpen}
           aria-haspopup="dialog"
-          className="mb-2 flex items-center gap-3 rounded-shape-sm -m-1 p-1 text-left"
+          className="interactive flex min-w-0 items-center gap-2 text-left hover:text-primary"
         >
           {artUrl && !artFailed ? (
             <img
@@ -187,31 +185,31 @@ function BandItemCard({ item, locale, onOpen }: { item: BandItemViewModel; local
               loading="lazy"
               width={270}
               height={516}
-              className="h-16 w-auto shrink-0 object-contain transition group-hover:scale-105"
+              className="h-16 w-auto shrink-0 object-contain"
               onError={() => setArtFailed(true)}
             />
           ) : null}
-          <div className="min-w-0">
-            <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface" title={item.name}>
+          <span className="min-w-0">
+            <span className="line-clamp-2 text-label [overflow-wrap:anywhere]" title={item.name}>
               {item.name}
-            </h3>
-            <p className="mt-1 text-label-medium text-on-surface-variant/80" title={item.bandName}>
+            </span>
+            <span className="block text-caption text-muted" title={item.bandName}>
               {item.bandName}
-            </p>
-            <span className="mt-1 inline-block text-label-small text-primary">
+            </span>
+            <span className="sr-only">
               {t(locale, "bandItems.openDetail")}
             </span>
-          </div>
+          </span>
         </button>
         {effectText ? (
-          <p className="mt-1.5 text-body-small text-on-surface-variant min-h-[3rem]" title={effectText}>
+          <p className="text-caption text-muted [overflow-wrap:anywhere]" title={effectText}>
             {effectText}
           </p>
         ) : null}
 
         {maxLevel > 1 && effect ? (
-          <div className="mt-3">
-            <div className="flex items-center justify-between gap-2 text-label-small text-on-surface-variant/80">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 text-caption tabular-nums text-muted">
               <span>{t(locale, "bandItems.level", { level })}</span>
               <span>{t(locale, "bandItems.effectValue", { value: formatBandItemEffectPercent(effect.value, locale) })}</span>
             </div>
@@ -221,16 +219,16 @@ function BandItemCard({ item, locale, onOpen }: { item: BandItemViewModel; local
               max={maxLevel}
               value={level}
               onChange={(event) => setLevel(Number(event.target.value))}
-              className="md3-range mt-2 w-full"
-              style={{ "--md3-range-progress": `${maxLevel > 1 ? ((level - 1) / (maxLevel - 1)) * 100 : 0}%` } as React.CSSProperties}
+              className="range mt-1 w-full"
+              style={{ "--range-progress": `${maxLevel > 1 ? ((level - 1) / (maxLevel - 1)) * 100 : 0}%` } as React.CSSProperties}
               aria-label={t(locale, "bandItems.level", { level })}
             />
           </div>
         ) : null}
 
-        <div className="mt-auto pt-2 flex items-center justify-between gap-2 border-t border-dashed border-on-surface-variant/30 text-label-small text-on-surface-variant/80">
-          <span>ID #{item.id}</span>
-          <span className="bg-surface-container-highest px-2.5 py-0.5 rounded-full border border-outline-variant text-label-small">
+        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 border-t border-divider pt-1.5 text-caption tabular-nums text-muted">
+          <span>#{item.id}</span>
+          <span>
             {t(locale, "bandItems.maxLevel", { level: maxLevel })}
           </span>
         </div>
@@ -241,13 +239,12 @@ function BandItemCard({ item, locale, onOpen }: { item: BandItemViewModel; local
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "bandItems.emptyTitle")}</h3>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "bandItems.emptyDescription")}</p>
+    <div className="py-6 text-center">
+      <h3 className="text-subtitle text-ink">{t(locale, "bandItems.emptyTitle")}</h3>
       <button
         type="button"
         onClick={onReset}
-        className="md3-button md3-button--tonal mt-6"
+        className="button button-flat mt-2"
       >
         {t(locale, "bandItems.reset")}
       </button>

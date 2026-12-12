@@ -8,42 +8,28 @@ import { listForServer, missingServers, type ServerFaceted } from "@/lib/servers
 import { useSettings } from "@/lib/settings/use-settings";
 import type { GameServerSetting } from "@/types/settings";
 
-/**
- * The server a content page's static HTML shows: the locale's usual server when the build has it, else the primary
- * server. Most readers keep the `auto` setting, so their page does not change once it has loaded.
- */
 export function bakedContentServer(locale: AppLocale, servers: readonly GameServer[]): GameServer {
   const usual = defaultGameServer(locale);
   if (servers.includes(usual)) return usual;
   return servers.includes(PRIMARY_SERVER) ? PRIMARY_SERVER : servers[0] ?? PRIMARY_SERVER;
 }
 
-/** The server the setting stands for, among the build's servers (a server not built yet shows the baked one). */
 export function resolveContentServer(setting: GameServerSetting, locale: AppLocale, servers: readonly GameServer[]): GameServer {
   const wanted = resolveGameServer(setting, locale);
   return servers.includes(wanted) ? wanted : bakedContentServer(locale, servers);
 }
 
-/**
- * The server a content page shows among `servers` (the build's, see getBuildServers): the baked one while the page
- * hydrates, then the reader's server setting. Picking a server changes the setting, so every content page follows.
- */
-export function useContentServer(locale: AppLocale, servers: readonly GameServer[]): [GameServer, (server: GameServer) => void] {
-  const { settings, updateSettings } = useSettings();
+export function useContentServer(locale: AppLocale, servers: readonly GameServer[]): GameServer {
+  const { settings } = useSettings();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
-  const server = hydrated ? resolveContentServer(settings.gameServer, locale, servers) : bakedContentServer(locale, servers);
-  const pick = useCallback((next: GameServer) => {
-    updateSettings({ gameServer: next });
-  }, [updateSettings]);
-  return [server, pick];
+  return hydrated ? resolveContentServer(settings.gameServer, locale, servers) : bakedContentServer(locale, servers);
 }
 
-/** A merged list as the page's server has it. */
 export function useServerList<T>(locale: AppLocale, servers: readonly GameServer[], entities: readonly ServerFaceted<T>[]) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const items = useMemo(() => listForServer(entities, server), [entities, server]);
-  return { server, pickServer, items };
+  return { server, items };
 }
 
 interface ContentServerScope {

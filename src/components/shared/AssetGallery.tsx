@@ -13,39 +13,26 @@ export type GalleryShape = keyof typeof frameShapes;
 export interface GalleryAsset {
   id: string;
   label: string;
-  /** A note under the switch: the size, "transparent layer". */
   description?: string | undefined;
   url: string;
-  /** Optional per-asset frame shape overriding the gallery's default `shape`. */
   shape?: GalleryShape | undefined;
-  /** The saved file's name; the URL's file name by default. */
   downloadName?: string | undefined;
-  /** Drawn on the transparency grid. */
   transparent?: boolean | undefined;
-  /** Small art (icons, strips) drawn whole with room around it instead of filling the frame. */
   compact?: boolean | undefined;
 }
 
 interface Props {
   locale: AppLocale;
   assets: readonly GalleryAsset[];
-  /** The frame's shape: a card or a standing picture, a jacket, landscape art, or a 7:3 banner. */
   shape?: GalleryShape | undefined;
-  /** Load the active image eagerly when used as a primary above-the-fold visual. */
   eager?: boolean | undefined;
-  /** Rendered when no asset URL is present or all asset URLs fail to load. */
   fallback?: ReactNode | undefined;
-  /** Under the switch, e.g. a song's audio. */
   children?: ReactNode | undefined;
 }
 
-const actionButton = "md3-icon-button md3-icon-button--outlined md3-icon-button--small";
+const actionButton = "icon-button button-outline icon-button-small";
 const checkIcon = <svg className="text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>;
 
-/**
- * A detail page's images, one at a time in a frame, with chips to switch between them below it; the frame opens the
- * image in a dialog that downloads or copies it.
- */
 export default function AssetGallery({ locale, assets, shape = "portrait", eager = false, fallback = null, children }: Props) {
   const [activeId, setActiveId] = useState(assets[0]?.id);
   const [failedUrls, setFailedUrls] = useState<ReadonlySet<string>>(() => new Set());
@@ -89,7 +76,7 @@ export default function AssetGallery({ locale, assets, shape = "portrait", eager
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`group relative block w-full overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-high ${frameShapes[activeShape]} ${active.transparent ? "md3-transparency-grid" : ""}`}
+        className={`group relative block w-full overflow-hidden rounded border border-divider bg-hover ${frameShapes[activeShape]} ${active.transparent ? "transparency-grid" : ""}`}
         aria-label={t(locale, "lightbox.open", { name: active.label })}
       >
         <img
@@ -114,13 +101,13 @@ export default function AssetGallery({ locale, assets, shape = "portrait", eager
       {availableAssets.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t(locale, "lightbox.images")}>
           {availableAssets.map((asset) => (
-            <button key={asset.id} type="button" aria-pressed={asset.id === active.id} onClick={() => setActiveId(asset.id)} className="md3-filter-chip md3-state">
+            <button key={asset.id} type="button" aria-pressed={asset.id === active.id} onClick={() => setActiveId(asset.id)} className="filter-option">
               {asset.label}
             </button>
           ))}
         </div>
       )}
-      {active.description && <p className="text-body-small text-on-surface-variant">{active.description}</p>}
+      {active.description && <p className="text-caption text-muted">{active.description}</p>}
       {children}
 
       <Modal
@@ -146,7 +133,7 @@ export default function AssetGallery({ locale, assets, shape = "portrait", eager
           </>
         }
       >
-        <div className={`w-full overflow-hidden rounded-shape-lg border border-outline-variant ${active.transparent ? "md3-transparency-grid bg-surface-container-highest" : "bg-surface-container"}`}>
+        <div className={`w-full overflow-hidden rounded border border-divider ${active.transparent ? "transparency-grid bg-track" : "bg-subtle"}`}>
           <img className="mx-auto max-h-[65vh] w-full object-contain" src={active.url} alt={active.label} />
         </div>
       </Modal>

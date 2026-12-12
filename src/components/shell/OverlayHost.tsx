@@ -15,7 +15,7 @@ export default function OverlayHost({ locale }: OverlayHostProps) {
     const toggleCommand = () => toggleOverlay("command");
     const toggleSettings = () => toggleOverlay("settings");
     const toggleSidebar = () => {
-      if (window.matchMedia("(min-width: 768px)").matches) {
+      if (window.matchMedia("(min-width: 48rem)").matches) {
         window.dispatchEvent(new Event("moenotes:toggle-desktop-sidebar"));
       } else {
         toggleOverlay("mobile-sidebar");

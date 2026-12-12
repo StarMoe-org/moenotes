@@ -5,7 +5,6 @@ import { assetConfig } from "@/config/assets";
 import { loadNativeUiLibrary } from "@/lib/game-ui/source";
 import { useContentServerScope } from "@/lib/servers/use-content-server";
 
-/** Small nnnotes exports use the same source and lazy SHA check as the card artwork. */
 export default function NativeGameSprite({ assetKey, className = "", fallbackUrl }: {
   assetKey: string; className?: string; fallbackUrl?: string | undefined;
 }) {

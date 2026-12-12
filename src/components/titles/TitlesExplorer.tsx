@@ -30,12 +30,11 @@ interface Props {
   characters: Array<{ id: number; name: string; bandId: number }>;
 }
 
-// View models carry server-neutral file URLs; the list shows the page server's files.
 const TITLE_FILES = ["imageUrl"] as const;
 
 export default function TitlesExplorer({ locale, servers, initialTitles, bands, characters }: Props) {
   const memory = useListPageMemory("titles");
-  const { server, pickServer, items: serverItems } = useServerList(locale, servers, initialTitles);
+  const { server, items: serverItems } = useServerList(locale, servers, initialTitles);
   const titles = useServerFiles(serverItems, server, TITLE_FILES);
   const [query, setQuery] = useState("");
   const sort = useListSort("titles", locale, "date");
@@ -45,7 +44,6 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
   const [availability, setAvailability] = useState<Availability>("all");
   const [unlockOnly, setUnlockOnly] = useState(false);
   const now = useNow();
-  // `?id=<title>` deep links (search, reward chips) open the title's overlay; see useQueryOverlay.
   const isListed = useCallback((id: number) => titles.some((title) => title.id === id), [titles]);
   const overlay = useQueryOverlay("id", { parse: parsePositiveIntParam, isShown: isListed });
   const preview = useMemo(() => (overlay.value === null ? null : titles.find((title) => title.id === overlay.value) ?? null), [titles, overlay.value]);
@@ -153,8 +151,8 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
       expandLabel={t(locale, "filter.expand")}
     >
       <FilterSection title={t(locale, "titles.type")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedTypes.length === 0} onClick={() => setSelectedTypes([])}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={selectedTypes.length === 0} onClick={() => setSelectedTypes([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {types.map((type) => (
             <FilterButton key={type} active={selectedTypes.includes(type)} onClick={() => setSelectedTypes((current) => toggleArrayItem(current, type))}>
               {t(locale, `titles.types.${type}`) || `#${type}`}
@@ -162,18 +160,18 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
           ))}
         </div>
       </FilterSection>
-      <BandFilter title={t(locale, "cards.band")} bands={usedBands} selectedBands={selectedBands} onToggle={toggleBand} onReset={() => { setSelectedBands([]); setSelectedCharacters([]); }} />
-      <CharacterFilter title={t(locale, "nav.items.characters")} characters={bandCharacters} selectedCharacters={selectedCharacters} onChange={setSelectedCharacters} />
+      <BandFilter allLabel={t(locale, "search.kinds.all")} title={t(locale, "cards.band")} bands={usedBands} selectedBands={selectedBands} onToggle={toggleBand} onReset={() => { setSelectedBands([]); setSelectedCharacters([]); }} />
+      <CharacterFilter allLabel={t(locale, "search.kinds.all")} title={t(locale, "nav.items.characters")} characters={bandCharacters} selectedCharacters={selectedCharacters} onChange={setSelectedCharacters} />
       <FilterSection title={t(locale, "titles.availability")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={availability === "all"} onClick={() => setAvailability("all")}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={availability === "all"} onClick={() => setAvailability("all")}>{t(locale, "search.kinds.all")}</FilterButton>
           <FilterButton active={availability === "available"} onClick={() => setAvailability("available")}>{t(locale, "titles.available")}</FilterButton>
           <FilterButton active={availability === "retired"} onClick={() => setAvailability("retired")}>{t(locale, "titles.retired")}</FilterButton>
         </div>
       </FilterSection>
       <FilterSection title={t(locale, "titles.unlock")}>
-        <div className="flex flex-wrap gap-2">
-          <FilterButton active={!unlockOnly} onClick={() => setUnlockOnly(false)}>ALL</FilterButton>
+        <div className="flex flex-wrap gap-1">
+          <FilterButton active={!unlockOnly} onClick={() => setUnlockOnly(false)}>{t(locale, "search.kinds.all")}</FilterButton>
           <FilterButton active={unlockOnly} onClick={() => setUnlockOnly(true)}>{t(locale, "titles.hasUnlock")}</FilterButton>
         </div>
       </FilterSection>
@@ -197,18 +195,17 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredTitles.length === 0 ? (
-          <div className="md3-surface p-8 text-center sm:p-12">
-            <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "titles.emptyTitle")}</h2>
-            <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "titles.emptyDescription")}</p>
-            <button type="button" onClick={resetFilters} className="md3-button md3-button--tonal mt-6">
+          <div className="py-6 text-center">
+            <h2 className="text-subtitle">{t(locale, "titles.emptyTitle")}</h2>
+            <button type="button" onClick={resetFilters} className="button button-flat mt-2">
               {t(locale, "titles.reset")}
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7">
             {sortedTitles.map((title) => (
               <button
                 key={title.id}
@@ -217,16 +214,18 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
                 aria-haspopup="dialog"
                 data-list-item-id={title.id}
                 aria-label={t(locale, "titles.openPreview", { name: title.name })}
-                className="mn-list-card group flex min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low text-left shadow-elevation-1 transition hover:shadow-elevation-1"
+                className="list-card flex min-w-0 flex-col overflow-hidden text-left"
               >
-                <span className="md3-transparency-grid relative grid aspect-square place-items-center border-b border-outline-variant bg-surface-container-highest p-3">
-                  <img className="max-h-full max-w-full object-contain transition duration-300 group-hover:scale-105" src={title.imageUrl} alt="" loading="lazy" decoding="async" />
-                  <span className="absolute left-2 top-2 rounded-full border border-outline-variant bg-surface-container-low px-2 py-0.5 text-label-small text-on-surface-variant">{t(locale, `titles.types.${title.type}`)}</span>
-                  {now !== null && isDegreeRetired(title, now) && <span className="absolute right-2 top-2 rounded-full border border-error bg-surface-container-low px-2 py-0.5 text-label-small text-error">{t(locale, "titles.retired")}</span>}
+                <span className="grid aspect-[5/3] w-full place-items-center overflow-hidden bg-paper p-2">
+                  <img className="min-h-0 max-h-full max-w-full object-contain" src={title.imageUrl} alt="" loading="lazy" decoding="async" />
                 </span>
-                <span className="flex flex-1 flex-col gap-1 p-3">
-                  <span className="line-clamp-2 text-label-large leading-5 text-on-surface group-hover:text-primary">{title.name}</span>
-                  {title.source && <span className="line-clamp-2 text-label-small leading-4 text-on-surface-variant">{title.source}</span>}
+                <span className="flex w-full flex-1 flex-col gap-0.5 px-2 py-1.5 [overflow-wrap:anywhere]">
+                  <span className="line-clamp-2 text-label">{title.name}</span>
+                  {title.source && <span className="line-clamp-2 text-caption text-muted">{title.source}</span>}
+                  <span className="mt-auto flex flex-wrap justify-between gap-x-1 pt-1 text-caption text-muted">
+                    <span>{t(locale, `titles.types.${title.type}`) || `#${title.type}`}</span>
+                    {now !== null && isDegreeRetired(title, now) && <span className="text-error">{t(locale, "titles.retired")}</span>}
+                  </span>
                 </span>
               </button>
             ))}
@@ -243,7 +242,7 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
           results={sortedTitles}
           toImage={toImage}
           onNavigate={overlay.open}
-          description={preview?.source ? <><span className="mr-2 font-black text-on-surface">{t(locale, "titles.source")}</span>{preview.source}</> : undefined}
+          description={preview?.source ? <><span className="mr-2 font-medium text-ink">{t(locale, "titles.source")}</span>{preview.source}</> : undefined}
           characters={preview ? preview.characterIds.map((id, index) => ({ id, name: preview.characterNames[index] ?? "" })) : []}
           facts={preview ? [
             { label: t(locale, "titles.type"), value: t(locale, `titles.types.${preview.type}`) || `#${preview.type}` },
@@ -255,9 +254,9 @@ export default function TitlesExplorer({ locale, servers, initialTitles, bands, 
           ] : []}
         >
           {preview && preview.unlocks.length > 0 ? (
-            <div className="rounded-shape-md border border-dashed border-outline-variant p-3">
-              <p className="text-label-medium text-on-surface-variant">{t(locale, "titles.unlock")}</p>
-              <ul className="mt-2 space-y-1 text-label-large">
+            <div className="border-t border-divider pt-2">
+              <p className="text-caption text-muted">{t(locale, "titles.unlock")}</p>
+              <ul className="mt-1 space-y-1 text-sm">
                 {preview.unlocks.map((unlock) => (
                   <li key={`${unlock.characterId}-${unlock.rank}`}>
                     <a className="text-primary underline-offset-2 hover:underline" href={localizePath(entityLinkPath({ routeId: "characters", detailId: unlock.characterId }), locale)}>

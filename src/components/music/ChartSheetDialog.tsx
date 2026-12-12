@@ -40,31 +40,22 @@ const PAN_STEP = 48;
 interface ChartSheetDialogProps {
   locale: AppLocale;
   song: MusicViewModel;
-  /** The difficulty to show; null keeps the dialog closed. */
   difficulty: ChartDifficulty | null;
   onClose: () => void;
 }
 
-/**
- * One difficulty's 2D chart sheet in a dialog: drawn with the upstream moenotes-chart-renderer WASM module (in a module
- * worker) as soon as it opens, then shown in a pan/zoom viewer. Difficulty and sheet colour can be switched inside;
- * a sheet already drawn is shown again without redrawing.
- */
 export default function ChartSheetDialog({ locale, song, difficulty: requested, onClose }: ChartSheetDialogProps) {
-  // The chart and jacket come from the catalog of the page's server (a JP-only song has them only there).
   const assetUrl = useAssetUrl();
   const titleOf = useSongTitle();
   const title = titleOf(song);
   const [difficulty, setDifficulty] = useState<ChartDifficulty>(requested ?? song.difficulties.at(-1)?.difficulty ?? "expert");
   const [theme, setTheme] = useState<ChartSheetTheme>("white");
-  // Mirrored sheet (lanes flipped left to right), remembered across visits (chart-view-prefs.ts).
   const [mirror, setMirror] = useState(false);
   const [sheet, setSheet] = useState<SheetState>({ stage: "idle" });
   const [downloadState, setDownloadState] = useState<"idle" | "downloading" | "success">("idle");
   // Only the newest request may publish its result; switching difficulty mid-render supersedes the old one.
   const generationRef = useRef(0);
   const sheetUrlRef = useRef<string | null>(null);
-  // The sheet the newest request draws (or drew), as `${difficulty}:${theme}`, and whether it failed.
   const drawnRef = useRef<{ key: string; failed: boolean } | null>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -98,7 +89,6 @@ export default function ChartSheetDialog({ locale, song, difficulty: requested, 
     try {
       const [chartBytes, cover] = await Promise.all([
         fetchReleaseBytes(assetUrl(getChartFileUrl(chart.chartKey)), fetch),
-        // The jacket is decoration; a sheet without it is still useful.
         fetchReleaseBytes(assetUrl(getChartJacketUrl(song.jacketAssetName)), fetch).catch(() => null),
       ]);
       if (!isCurrent()) return;
@@ -133,12 +123,10 @@ export default function ChartSheetDialog({ locale, song, difficulty: requested, 
     }
   }, [locale, song, title, assetUrl]);
 
-  // Another song, server or locale makes the drawn sheet stale.
   useEffect(() => {
     drawnRef.current = null;
   }, [draw]);
 
-  // Opening on a difficulty draws it, unless that sheet is already drawn or being drawn.
   useEffect(() => {
     if (requested === null) return;
     setDifficulty(requested);
@@ -193,7 +181,7 @@ export default function ChartSheetDialog({ locale, song, difficulty: requested, 
       type="button"
       onClick={download}
       disabled={downloadState === "downloading"}
-      className="md3-icon-button md3-icon-button--outlined md3-icon-button--small"
+      className="icon-button button-outline icon-button-small"
       aria-label={t(locale, "music.chartPreview.download")}
       title={t(locale, "music.chartPreview.download")}
     >
@@ -221,8 +209,8 @@ export default function ChartSheetDialog({ locale, song, difficulty: requested, 
       size="xl"
       headerActions={previewActions}
     >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
           <Segmented
             label={t(locale, "music.chartPreview.difficultyLabel")}
             value={difficulty}
@@ -270,17 +258,16 @@ export default function ChartSheetDialog({ locale, song, difficulty: requested, 
   );
 }
 
-/** Progress and failure, in the frame the viewer takes once the sheet is drawn. */
 function SheetStatus({ locale, sheet, onRetry }: { locale: AppLocale; sheet: SheetState; onRetry: () => void }) {
-  const frame = "flex h-[60vh] w-full flex-col items-center justify-center gap-3 rounded-shape-lg border border-outline-variant bg-surface-container-highest p-6 text-center";
+  const frame = "flex min-h-56 w-full flex-col items-center justify-center gap-2 bg-subtle p-3 text-center";
 
   if (sheet.stage === "failed") {
     return (
       <div className={frame} role="alert">
-        <h4 className="font-[var(--md-ref-typeface-brand)] text-title-large text-on-surface">{t(locale, `music.chartPreview.${sheet.kind}Title`)}</h4>
-        <p className="max-w-md text-body-medium leading-7 text-on-surface-variant">{t(locale, `music.chartPreview.${sheet.kind}Description`)}</p>
+        <h4 className="text-subtitle text-ink">{t(locale, `music.chartPreview.${sheet.kind}Title`)}</h4>
+        <p className="max-w-md text-sm text-muted">{t(locale, `music.chartPreview.${sheet.kind}Description`)}</p>
         {sheet.kind !== "unsupported" && (
-          <button type="button" onClick={onRetry} className="md3-button md3-button--filled">{t(locale, "music.chartPreview.retry")}</button>
+          <button type="button" onClick={onRetry} className="button button-primary">{t(locale, "music.chartPreview.retry")}</button>
         )}
       </div>
     );
@@ -288,14 +275,12 @@ function SheetStatus({ locale, sheet, onRetry }: { locale: AppLocale; sheet: She
 
   const stage = sheet.stage === "rendering" ? "rendering" : "fetching";
   return (
-    <div className={frame}>
+    <div className={frame} role="status">
       <SiriusLoader locale={locale} label={t(locale, `music.chartPreview.${stage}`)} />
-      <p className="max-w-md text-body-small leading-6 text-on-surface-variant">{t(locale, `music.chartPreview.${stage}Hint`)}</p>
     </div>
   );
 }
 
-/** Drag or arrow keys pan; wheel, pinch, double-click, +/- and the buttons zoom around the pointer or centre. */
 function SheetViewer({ locale, url, width, height, alt }: { locale: AppLocale; url: string; width: number; height: number; alt: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
@@ -304,7 +289,6 @@ function SheetViewer({ locale, url, width, height, alt }: { locale: AppLocale; u
   const fit = useCallback(() => {
     const element = viewportRef.current;
     if (!element) return;
-    // Layout size, not the bounding box: the Modal scales in with a transform.
     const { clientWidth, clientHeight } = element;
     const scale = Math.min(clientWidth / width, clientHeight / height);
     setView({ scale, x: (clientWidth - width * scale) / 2, y: (clientHeight - height * scale) / 2 });
@@ -359,7 +343,6 @@ function SheetViewer({ locale, url, width, height, alt }: { locale: AppLocale; u
     if (pointers.size === 1) {
       setView((current) => ({ ...current, x: current.x + next.x - previous.x, y: current.y + next.y - previous.y }));
     } else if (pointers.size === 2) {
-      // Pinch: scale by the change in finger distance, anchored between the fingers.
       const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)![1];
       const before = Math.hypot(previous.x - other.x, previous.y - other.y);
       const after = Math.hypot(next.x - other.x, next.y - other.y);
@@ -394,12 +377,12 @@ function SheetViewer({ locale, url, width, height, alt }: { locale: AppLocale; u
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-end gap-2">
-        <button type="button" className="md3-icon-button md3-icon-button--outlined" onClick={() => zoomAtCentre(0.8)} aria-label={t(locale, "music.chartPreview.zoomOut")}><MinusIcon /></button>
-        <span className="w-12 text-center font-mono text-label-medium text-on-surface" aria-live="polite">{Math.round(view.scale * 100)}%</span>
-        <button type="button" className="md3-icon-button md3-icon-button--outlined" onClick={() => zoomAtCentre(1.25)} aria-label={t(locale, "music.chartPreview.zoomIn")}><PlusIcon /></button>
-        <button type="button" className="md3-button md3-button--outlined" onClick={fit}>{t(locale, "music.chartPreview.fit")}</button>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        <button type="button" className="icon-button button-outline" onClick={() => zoomAtCentre(0.8)} aria-label={t(locale, "music.chartPreview.zoomOut")}><MinusIcon /></button>
+        <span className="w-12 text-center font-mono text-caption text-ink" aria-live="polite">{Math.round(view.scale * 100)}%</span>
+        <button type="button" className="icon-button button-outline" onClick={() => zoomAtCentre(1.25)} aria-label={t(locale, "music.chartPreview.zoomIn")}><PlusIcon /></button>
+        <button type="button" className="button button-outline" onClick={fit}>{t(locale, "music.chartPreview.fit")}</button>
       </div>
       <div
         ref={viewportRef}
@@ -415,7 +398,7 @@ function SheetViewer({ locale, url, width, height, alt }: { locale: AppLocale; u
           const point = localPoint(event.clientX, event.clientY);
           zoomAt(point.x, point.y, 2);
         }}
-        className="relative h-[60vh] w-full cursor-grab touch-none select-none overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-highest active:cursor-grabbing"
+        className="relative h-[60vh] w-full cursor-grab touch-none select-none overflow-hidden bg-subtle active:cursor-grabbing"
       >
         <img
           className="pointer-events-none absolute left-0 top-0 max-w-none origin-top-left"
@@ -439,9 +422,9 @@ function Segmented({ label, options, value, disabled, onChange }: {
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="space-y-2">
-      <span className="block text-label-medium text-on-surface-variant">{label}</span>
-      <div className="md3-segmented w-fit" role="group" aria-label={label}>
+    <div className="min-w-0 space-y-1">
+      <span className="block text-caption text-muted">{label}</span>
+      <div className="toggle-group w-fit" role="group" aria-label={label}>
         {options.map((option) => (
           <button
             key={option.key}
@@ -451,9 +434,9 @@ function Segmented({ label, options, value, disabled, onChange }: {
             title={option.title}
             aria-label={option.title}
             onClick={() => onChange(option.key)}
-            className="md3-segment md3-state"
+            className="toggle-button"
           >
-            {option.dot && <span className={`h-2 w-2 shrink-0 rounded-full ${option.dot}`} aria-hidden="true" />}
+            {option.dot && <span className={`size-2 shrink-0 ${option.dot}`} aria-hidden="true" />}
             {option.label}
           </button>
         ))}

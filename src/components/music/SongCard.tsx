@@ -10,16 +10,14 @@ import type { MusicViewModel } from "@/lib/music/data";
 import { useSongTitle } from "@/lib/music/title-preference";
 import { songTrack } from "@/lib/music/tracks";
 import { getRoutePathById } from "@/lib/route/registry";
-import { DIFFICULTY_CHIP_CLASSES, DIFFICULTY_SHORT_LABELS, MUSIC_DIFFICULTIES } from "@/lib/music/difficulty";
 import { useAssetUrl } from "@/lib/servers/use-content-server";
+import SongLevels from "./SongLevels";
 
 interface Props {
   song: MusicViewModel;
   locale: AppLocale;
   onClick?: () => void;
-  /** Short overlay label on the jacket, e.g. an upcoming release. */
   badge?: string | undefined;
-  /** Show a preview play button on the jacket (when the song has audio). */
   playable?: boolean;
 }
 
@@ -28,74 +26,40 @@ export default function SongCard({ song, locale, onClick, badge, playable = fals
   const titleOf = useSongTitle();
   const title = titleOf(song);
   const track = playable ? songTrack(song, title, assetUrl) : null;
+
   return (
-    <div className="mn-list-card group relative rounded-shape-lg border border-outline-variant bg-surface-container-low overflow-hidden shadow-elevation-1 transition-all hover:scale-[1.01] hover:shadow-elevation-1">
+    <div className="list-card relative min-w-0 overflow-hidden focus-within:outline-2 focus-within:outline-primary">
       <a
         href={localizePath(`${getRoutePathById("music")}/${song.id}`, locale)}
         onClick={onClick}
-        className="block rounded-shape-lg"
+        className="block"
       >
-        {/* Top Cover Block */}
-        <div className="relative aspect-square w-full shrink-0 border-b-[1.5px] border-outline-variant bg-surface-container-highest overflow-hidden">
-          <img
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-            src={assetUrl(song.jacketUrl)}
-            alt={title}
-            loading="lazy"
-          />
-          {/* Band Icon Overlaid (Top Left) */}
-          <img
-            className="absolute top-2 left-2 z-10 h-6 w-auto object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
-            src={assetUrl(getBandSmallIconUrl(song.bandId))}
-            alt={song.bandName}
-            title={song.bandName}
-            onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
-          />
-          {/* Attribute Icon Overlaid (Top Right) */}
-          <img
-            className="absolute top-2 right-2 z-10 h-5 w-5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
-            src={getCardTypeIconUrl(song.musicType as CardType)}
-            alt=""
-            aria-hidden="true"
-          />
-          {badge && <ListCardBadge label={badge} position="bottom-2 left-2" />}
+        <div className="relative aspect-square bg-subtle">
+          <img className="size-full object-cover" src={assetUrl(song.jacketUrl)} alt={title} loading="lazy" />
+          {badge && <ListCardBadge label={badge} position="left-2 top-2" />}
         </div>
-
-        {/* Bottom Info Area */}
-        <div className="p-3 flex-1 flex flex-col justify-between gap-3">
-          <div className="space-y-0.5">
-            <h3 className="font-[var(--md-ref-typeface-brand)] text-title-medium text-on-surface truncate">
-              {title}
-            </h3>
-            <p className="text-label-small text-on-surface-variant truncate">
-              {t(locale, "music.composer")}: {song.composer}
-            </p>
+        <div className="px-2 py-1.5 sm:px-3">
+          <h3 className="truncate text-label" title={title}>{title}</h3>
+          <div className="flex min-w-0 items-center gap-1">
+            <p className="min-w-0 flex-1 truncate text-caption text-muted" title={song.composer}>{t(locale, "music.composer")}: {song.composer}</p>
+            <img
+              className="h-4 w-auto max-w-9 shrink-0 object-contain"
+              src={assetUrl(getBandSmallIconUrl(song.bandId))}
+              alt={song.bandName}
+              title={song.bandName}
+              onError={(event) => { event.currentTarget.hidden = true; }}
+            />
+            <img className="size-4 shrink-0" src={getCardTypeIconUrl(song.musicType as CardType)} alt={t(locale, `cards.attributes.${song.musicType}`)} />
           </div>
-
-          {/* Difficulties Display */}
-          <div className="flex items-center gap-1">
-            {MUSIC_DIFFICULTIES.map((diffKey) => {
-              const diff = song.difficulties.find((d) => d.difficulty === diffKey);
-              if (!diff) return null;
-
-              return (
-                <div
-                  key={diffKey}
-                  className={`flex-1 text-center py-0.5 rounded text-label-medium border ${DIFFICULTY_CHIP_CLASSES[diffKey]}`}
-                >
-                  <span className="block opacity-60 text-[6px] leading-none mb-0.5">{DIFFICULTY_SHORT_LABELS[diffKey]}</span>
-                  <span className="font-mono text-label-small">{diff.displayLevel}</span>
-                </div>
-              );
-            })}
-          </div>
+        </div>
+        <div className="border-t border-divider py-1.5">
+          <SongLevels locale={locale} song={song} />
         </div>
       </a>
-      {/* Outside the link (a button inside an anchor is invalid), over the jacket's bottom-right corner. */}
       {track && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 aspect-square">
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
           <div className="pointer-events-auto absolute bottom-2 right-2">
-            <AudioPlayButton locale={locale} track={track} size="sm" />
+            <AudioPlayButton locale={locale} track={track} className="bg-black/75 text-white" />
           </div>
         </div>
       )}

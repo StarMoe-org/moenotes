@@ -3,17 +3,17 @@ import { t } from "@/i18n";
 import type { NewsCategory } from "@/lib/game-api/announcements";
 
 const toneByCategory: Record<NewsCategory, string> = {
-  maintenance: "border-primary/45 bg-secondary-container text-primary",
-  bug: "border-error/55 bg-error/14 text-error",
-  campaign: "border-category1/70 bg-category1-container text-on-surface-variant",
-  update: "border-success/80 bg-success-container text-on-success-container",
-  gacha: "border-category3/60 bg-category3/16 text-on-surface",
-  other: "border-outline-variant bg-surface-container-highest text-on-surface-variant",
+  maintenance: "bg-primary-light text-primary-text",
+  bug: "bg-error-light text-error-text",
+  campaign: "bg-category1-light text-muted",
+  update: "bg-success-light text-success-text",
+  gacha: "bg-tertiary-light text-tertiary-text",
+  other: "bg-track text-muted",
 };
 
 export default function NewsCategoryBadge({ locale, category }: { locale: AppLocale; category: NewsCategory }) {
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-label-small leading-4 ${toneByCategory[category]}`}>
+    <span className={`inline-flex items-center rounded-[2px] px-2 py-0.5 text-caption ${toneByCategory[category]}`}>
       {t(locale, `news.category.${category}`)}
     </span>
   );

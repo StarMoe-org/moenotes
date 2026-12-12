@@ -1,0 +1,20 @@
+html[data-theme] {
+  --mui-palette-primary-main: var(--primary);
+  --mui-palette-primary-mainChannel: var(--primary-rgb);
+  --mui-palette-primary-contrastText: var(--on-primary);
+  --mui-palette-primary-contrastTextChannel: var(--on-primary-rgb);
+  --mui-palette-primary-light: var(--primary-light);
+  --mui-palette-primary-dark: color-mix(in srgb, var(--primary) 90%, black);
+  --mui-palette-info-main: var(--primary);
+  --mui-palette-info-mainChannel: var(--primary-rgb);
+  --mui-palette-Slider-primaryTrack: var(--primary-light);
+  --mui-palette-LinearProgress-primaryBg: var(--primary-light);
+  --mui-palette-SnackbarContent-bg: var(--inverse);
+  --mui-palette-SnackbarContent-color: var(--inverse-ink);
+  --mui-palette-Tooltip-bg: var(--inverse);
+  --mui-palette-TableCell-border: var(--divider);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .MuiTouchRipple-root { display: none; }
+}

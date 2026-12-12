@@ -362,7 +362,7 @@ export function charactersOn(server: GameServer, locale: AppLocale): Promise<{ c
       id: band.id,
       name: localizeMasterText(textMap.get(band.nameTextID), locale) || band.nameTextID,
       description: localizeMasterText(textMap.get(band.descriptionTextID || band.descriptionTextId || ""), locale),
-      color: band.mainColorCode?.trim() || "var(--md-sys-color-primary)",
+      color: band.mainColorCode?.trim() || "var(--primary)",
     }));
     return { characters: normalized, bands: resolvedBands };
   });

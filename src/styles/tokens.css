@@ -1,24 +1,18 @@
-/* Layout and data variables. Colors, shapes, type and elevation are Material 3 tokens (./md3/*.css); the legacy
-   --mn-* color tokens are retired and rejected by `bun run lint:arch`. */
 :root {
-  --mn-layout-max-width: 120rem;
+  --mn-sidebar-width: 240px;
+  --mn-sidebar-offset: 0px;
   --mn-filter-drawer-w: 20rem;
-  --mn-filter-offset: 0rem;
-  /* Width the docked navigation drawer takes (0 when folded, below). */
-  --mn-sidebar-offset: 17rem;
-  /* Height of the top app bar (M3 small top app bar: 64dp). */
-  --md-app-bar-height: 64px;
+  --mn-filter-offset: 0px;
+  --app-bar-height: 56px;
 
-  /* Cache categories (settings' Data tab): fixed categorical hues, deliberately not seed-derived. */
+  /* Cache categories have fixed colors, independent of the selected accent. */
   --mn-cache-live2d: #2a78d6;
   --mn-cache-images: #eb6834;
   --mn-cache-audio: #1baf7a;
   --mn-cache-chart: #eda100;
   --mn-cache-data: #e87ba4;
 
-  /* Font stacks behind the M3 typefaces (src/styles/md3/tokens.css --md-ref-typeface-*), as MoeSekai sets them: Roboto
-     Flex (self-hosted, RootLayout) covers Latin; CJK uses the platform fonts of the page's language, so kanji, hanzi
-     and hangul get their native shapes without shipping a CJK web font. */
+  /* Self-hosted Latin text and platform fonts for the page language. */
   --mn-font-latin: "Roboto Flex Variable", "Roboto Flex", Roboto;
   --mn-font-cjk: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC";
   --mn-font-system: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
@@ -26,12 +20,33 @@
   --mn-font-body: var(--mn-font-latin), var(--mn-font-cjk), var(--mn-font-system);
 }
 
-/* The drawers' offsets change on the elements that clear them (.mn-shell-offset), never on the root: when an inherited
-   custom property changes there, WebKit repaints every element, the backdrop's blurred shapes included, and folding the
-   sidebar stalls Safari for a few hundred milliseconds. The states are set by src/lib/sidebar/sidebar-store.ts and
-   src/lib/filter/quick-filter-store.ts. */
-:root[data-sidebar="closed"] .mn-shell-offset { --mn-sidebar-offset: 0rem; }
+@media (min-width: 48rem) {
+  :root {
+    --mn-sidebar-offset: var(--mn-sidebar-width);
+    --app-bar-height: 64px;
+  }
+}
+
+/* Apply the saved state before hydration, only on elements that clear the drawers. */
+:root[data-sidebar="closed"] .mn-desktop-sidebar { transform: translateX(-100%); visibility: hidden; }
+:root[data-sidebar="closed"] .mn-shell-offset { --mn-sidebar-offset: 0px; }
 :root[data-filter-drawer="open"] .mn-shell-offset { --mn-filter-offset: var(--mn-filter-drawer-w); }
+
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  :root {
+    --mn-slide-in: 225ms cubic-bezier(0, 0, .2, 1);
+    --mn-slide-out: 195ms cubic-bezier(.4, 0, .6, 1);
+    --mn-sidebar-motion: var(--mn-slide-in);
+    --mn-filter-motion: var(--mn-slide-out);
+  }
+  :root[data-sidebar="closed"] { --mn-sidebar-motion: var(--mn-slide-out); }
+  :root[data-filter-drawer="open"] { --mn-filter-motion: var(--mn-slide-in); }
+  .mn-desktop-sidebar { transition: transform var(--mn-sidebar-motion), visibility var(--mn-sidebar-motion); }
+  .mn-top-app-bar { transition: left var(--mn-sidebar-motion); }
+  .mn-audio-dock { transition: left var(--mn-sidebar-motion), right var(--mn-filter-motion); }
+  .mn-scroll-top { transition: right var(--mn-filter-motion); }
+  #content, .mn-site-footer { transition: margin-left var(--mn-sidebar-motion), margin-right var(--mn-filter-motion); }
+}
 
 :root[data-locale="ja-JP"] {
   --mn-font-cjk: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo UI", "Meiryo", "Noto Sans CJK JP", "Source Han Sans JP";
@@ -51,10 +66,4 @@ html[data-theme="dark"] {
   --mn-cache-audio: #199e70;
   --mn-cache-chart: #c98500;
   --mn-cache-data: #d55181;
-}
-
-/* Below md the top app bar carries the breadcrumb trail on a second, 40px row (src/components/shell/TopAppBar.tsx);
-   pages without a trail (home) keep the single 64dp row. */
-@media (width < 48rem) {
-  :root:has(.mn-app-bar-trail) { --md-app-bar-height: 104px; }
 }

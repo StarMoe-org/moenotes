@@ -39,6 +39,13 @@ export interface SiteConfig {
   };
 }
 
+const blogRepository = "StarMoe-org/moenotes-blog";
+export const blogSource = {
+  issues: `https://api.github.com/repos/${blogRepository}/issues?labels=published&state=all&sort=created&direction=desc&per_page=30`,
+  archive: `https://github.com/${blogRepository}/issues?q=is%3Aissue+label%3Apublished+sort%3Acreated-desc`,
+  post: (number: number) => `https://github.com/${blogRepository}/issues/${number}`,
+};
+
 export const haneokaUrl = "https://haneoka.org";
 export const haneokaEngineRepository = "https://github.com/haneoka-gakuen/ournotes-team-builder";
 export const haneokaEngineDocument = (commit: string, file: "LICENSE" | "NOTICE") =>

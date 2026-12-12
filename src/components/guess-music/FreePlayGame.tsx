@@ -20,7 +20,6 @@ const TICK_MS = 100;
 const NOTICE_MS = 1800;
 const LOW_TIME_MS = 5000;
 
-/** A round's clip: a window of the song's full track, or, without vocals, the clip the server cuts for this round. */
 function clipFor(library: SongLibrary, practice: PracticeApi, spec: RoundSpec | undefined, state: Pick<GameState, "gameId" | "config">): ClipRequest | null {
   if (!spec) return null;
   const key = `${state.gameId}:${spec.index}:${spec.musicId}`;
@@ -44,7 +43,6 @@ export interface FreePlayGameProps {
   onQuit: () => void;
 }
 
-/** The playing screen: status bar, clip player, answer panel and the reveal after each round. */
 export default function FreePlayGame({ locale, state, dispatch, library, practice, onQuit }: FreePlayGameProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const round = state.round;
@@ -54,7 +52,6 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The clock only runs while the round is open: it drives the countdown and the timeout.
   useEffect(() => {
     if (status !== "guessing") return;
     const timer = setInterval(() => {
@@ -88,7 +85,6 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
   }, [dispatch]);
   const handleAudioError = useCallback(() => dispatch({ type: "audioFailed", now: performance.now() }), [dispatch]);
 
-  // A round whose song has no track at all fails like one whose audio never loads.
   useEffect(() => {
     if (spec && status === "waiting" && !clip) handleAudioError();
   }, [spec, status, clip, handleAudioError]);
@@ -119,7 +115,6 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
   const potential = potentialScore(state, now);
   const strikesLeft = MAX_STRIKES - round.strikes;
   const low = leftMs <= LOW_TIME_MS && status === "guessing";
-  // Read out by the live region below, which stays mounted (a region inserted together with its text is often not announced).
   const announcement = result
     ? [
         tr(`outcome.${result.outcome}`),
@@ -129,12 +124,12 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
     : "";
 
   return (
-    <div className="gm-stack" style={{ gap: 16 }}>
-      <section className="gm-panel gm-stack" style={{ gap: 12 }} aria-label={tr("hud.status")}>
-        <div className="gm-between" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
-          <div style={{ minWidth: 0 }}>
+    <div className="gm-stack">
+      <section className="paper gm-panel gm-stack" aria-label={tr("hud.status")}>
+        <div className="gm-between gm-hud">
+          <div className="min-w-0">
             <div className="gm-hud-round gm-num">{tr("hud.round", { current: round.index + 1, total: state.rounds.length })}</div>
-            <div className="gm-row" style={{ marginTop: 4 }}>
+            <div className="gm-row mt-1">
               <span className="gm-hearts" role="img" aria-label={tr("hud.strikesLeft", { count: strikesLeft })}>
                 {Array.from({ length: MAX_STRIKES }, (_, index) => (
                   <GuessIcon key={index} name="heart" size={20} className={index < strikesLeft ? undefined : "is-spent"} />
@@ -148,7 +143,7 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
               )}
             </div>
           </div>
-          <div className="gm-row" style={{ flexWrap: "nowrap", alignItems: "flex-start", flex: "0 0 auto" }}>
+          <div className="gm-row gm-hud">
             <div>
               <div className="gm-hud-score gm-num">
                 {state.score}
@@ -163,7 +158,7 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
             </Button>
           </div>
         </div>
-        <div className="gm-stack" style={{ gap: 6 }}>
+        <div className="gm-stack">
           <div className="gm-time">
             <span>{tr(status === "waiting" ? "hud.waiting" : "hud.timeLeft")}</span>
             <span className={`gm-num${low ? " is-low" : ""}`}>{tr("hud.seconds", { seconds: (leftMs / 1000).toFixed(1) })}</span>
@@ -174,7 +169,6 @@ export default function FreePlayGame({ locale, state, dispatch, library, practic
         </div>
       </section>
 
-      {/* Sibling keys share one namespace: prefix them so a game id never equals a round index. */}
       <ClipPlayer
         key={`player:${gameId}`}
         locale={locale}

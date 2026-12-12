@@ -83,7 +83,7 @@ export async function generateMetadata({ params }: CatchAllPageProps): Promise<M
   const match = findRouteMatch(canonicalPathname);
   if (!match) {
     return {
-      title: `${t(locale, "notFound.title")} | ${siteConfig.name}`,
+      title: `${t(locale, "notFound.metaTitle")} | ${siteConfig.name}`,
       robots: "noindex,nofollow",
     };
   }
@@ -95,7 +95,7 @@ export async function generateMetadata({ params }: CatchAllPageProps): Promise<M
 
   if (ENTITY_DETAIL_COMPONENTS.has(component) && !entitySeo) {
     return {
-      title: `${t(locale, "notFound.title")} | ${siteConfig.name}`,
+      title: `${t(locale, "notFound.metaTitle")} | ${siteConfig.name}`,
       robots: "noindex,nofollow",
     };
   }

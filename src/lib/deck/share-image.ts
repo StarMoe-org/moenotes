@@ -1,4 +1,4 @@
-import { MD3_DEFAULT_SEED, md3Colors } from "@/lib/md3/scheme";
+import { defaults } from "@/lib/theme/palette";
 
 export const DECK_SHARE_WIDTH = 1200;
 const LOGO_URL = "/assets/brand/moenotes-signature.svg";
@@ -42,21 +42,21 @@ export interface DeckShareContent {
   footerRight: string;
 }
 
-const scheme = md3Colors(MD3_DEFAULT_SEED, false);
+const scheme = defaults.light;
 const palette = {
-  bgTop: scheme.surfaceContainerLowest ?? "#f9f9ff",
-  bgBottom: scheme.surfaceContainer ?? "#edeef6",
-  card: scheme.surface ?? "#ffffff",
-  cardSubtle: scheme.surfaceContainerLow ?? "#f3f3fb",
-  chip: scheme.secondaryContainer ?? "#dce2f9",
-  chipText: scheme.onSecondaryContainer ?? "#151b2c",
+  bgTop: scheme.paper ?? "#f9f9ff",
+  bgBottom: scheme.subtle ?? "#edeef6",
+  card: scheme.page ?? "#ffffff",
+  cardSubtle: scheme.paper ?? "#f3f3fb",
+  chip: scheme.primaryLight ?? "#dce2f9",
+  chipText: scheme.primaryText ?? "#151b2c",
   primary: scheme.primary ?? "#3f5f90",
   onPrimary: scheme.onPrimary ?? "#ffffff",
-  primarySoft: scheme.primaryContainer ?? "#d6e3ff",
-  onPrimarySoft: scheme.onPrimaryContainer ?? "#001b3d",
-  text: scheme.onSurface ?? "#191c22",
-  muted: scheme.onSurfaceVariant ?? "#434750",
-  border: scheme.outlineVariant ?? "#c3c6d2",
+  primarySoft: scheme.primaryLight ?? "#d6e3ff",
+  onPrimarySoft: scheme.primaryText ?? "#001b3d",
+  text: scheme.ink ?? "#191c22",
+  muted: scheme.muted ?? "#434750",
+  border: scheme.divider ?? "#c3c6d2",
 };
 
 const MAX_AGGREGATE_ROWS = 6;

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import type { AppLocale } from "@/config/locales";
 import type { CardViewModel } from "@/lib/cards/data";
 import type { SupportCardViewModel } from "@/lib/support-cards/data";
@@ -125,12 +124,12 @@ export default function DeckTeamGrowthPanel({
   }, [report, scope, category]);
 
   return (
-    <section className="mt-4 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-3.5">
+    <section className="border-t border-divider pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-col gap-0.5">
-          <h4 className="m-0 text-sm font-semibold text-on-surface">{tr("title")}</h4>
+          <h4 className="m-0 text-sm font-medium text-ink">{tr("title")}</h4>
           {counts && report?.status === "ok" && (
-            <p className="m-0 text-xs text-on-surface-variant">
+            <p className="m-0 text-xs text-muted">
               {tr("summaryCounts", counts)}
             </p>
           )}
@@ -152,7 +151,7 @@ export default function DeckTeamGrowthPanel({
             />
           )}
           <Button
-            variant="tonal"
+            variant="text"
             size="small"
             disabled={loading}
             onClick={onEvaluate}
@@ -164,17 +163,11 @@ export default function DeckTeamGrowthPanel({
       </div>
 
       {report?.status === "ok" && report.scenarios.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="dw-tabs mt-2" role="group" aria-label={tr("title")}>
           {(["all", "level", "awake", "rank", "skill"] as const).map((cat) => (
-            <Chip
-              key={cat}
-              size="small"
-              clickable
-              color={category === cat ? "primary" : "default"}
-              variant={category === cat ? "filled" : "outlined"}
-              label={tr(`category${cat[0]!.toUpperCase()}${cat.slice(1)}`)}
-              onClick={() => setCategory(cat)}
-            />
+            <button key={cat} type="button" aria-pressed={category === cat} onClick={() => setCategory(cat)}>
+              {tr(`category${cat[0]!.toUpperCase()}${cat.slice(1)}`)}
+            </button>
           ))}
         </div>
       )}
@@ -186,7 +179,7 @@ export default function DeckTeamGrowthPanel({
       )}
 
       {report?.status === "ok" && visibleScenarios.length === 0 && (
-        <p className="mt-2.5 mb-0 text-xs text-on-surface-variant">
+        <p className="mt-2.5 mb-0 text-xs text-muted">
           {counts && counts.upgradable === 0 && counts.unknown === 0
             ? tr("emptyAllCapped")
             : tr("emptyNoGain")}
@@ -210,13 +203,13 @@ export default function DeckTeamGrowthPanel({
             return (
               <div
                 key={`${scenario.slot}-${scenario.kind}-${scenario.cardId}-${scenario.action}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-divider py-2"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="w-6 shrink-0 text-xs font-semibold tabular-nums text-on-surface-variant">
+                  <span className="w-6 shrink-0 text-xs font-medium tabular-nums text-muted">
                     #{idx + 1}
                   </span>
-                  <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg">
+                  <div className="h-10 w-10 shrink-0 overflow-hidden">
                     {member ? (
                       <MemberSquareArtwork card={member} locale={locale} className="dw-card-art" native={false} />
                     ) : snap ? (
@@ -227,16 +220,12 @@ export default function DeckTeamGrowthPanel({
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-on-surface">{title}</span>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={
-                          scenario.kind === "member" && scenario.slot === 0
-                            ? tr("leaderBadge")
-                            : tr("slotLabel", { n: DISPLAY_SLOT_FOR_ENGINE_SLOT[scenario.slot] ?? scenario.slot + 1 })
-                        }
-                      />
+                      <span className="truncate text-xs font-medium text-ink">{title}</span>
+                      <span className="text-xs text-muted">
+                        {scenario.kind === "member" && scenario.slot === 0
+                          ? tr("leaderBadge")
+                          : tr("slotLabel", { n: DISPLAY_SLOT_FOR_ENGINE_SLOT[scenario.slot] ?? scenario.slot + 1 })}
+                      </span>
                     </div>
                     <div className="mt-0.5 text-xs font-medium text-primary">
                       {actionLabel(tr, scenario)}
@@ -245,7 +234,7 @@ export default function DeckTeamGrowthPanel({
                 </div>
 
                 <div className="flex flex-col items-end tabular-nums">
-                  <span className="text-sm font-semibold text-primary">
+                  <span className="text-sm font-medium text-primary">
                     {tr("gainPrimary", {
                       delta: formatDelta(
                         locale,
@@ -254,7 +243,7 @@ export default function DeckTeamGrowthPanel({
                     })}
                   </span>
                   {(showScoreSub || showPowerSub) && (
-                    <span className="text-[11px] text-on-surface-variant">
+                    <span className="text-[11px] text-muted">
                       {[
                         showScoreSub ? tr("gainScore", { delta: formatDelta(locale, scenario.scoreGain, 0) }) : null,
                         showPowerSub ? tr("gainPower", { delta: formatDelta(locale, scenario.powerGain, 0) }) : null,

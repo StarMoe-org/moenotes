@@ -308,10 +308,6 @@ function CardFace({ id, catalog, locale, leader = false, changed = false }: { id
   </span>;
 }
 
-/**
- * Each slot's member card and Snap with their values, in formation order under the formation art. Every slot has the
- * same rows (art, name, values for the member, then for the Snap), so names of any length keep the values in line.
- */
 function Slots({ locale, team, box, catalog }: { locale: AppLocale; team: DeckTeam; box: CardBox | null; catalog: BoxCatalog }) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
   const cardOf = (kind: "member" | "snap", id: number | null) => id === null ? null : box?.cards.find(card => card.kind === kind && card.identity.value === String(id)) ?? null;
@@ -371,10 +367,10 @@ function SectionPerformanceSummary({ locale, performance }: { locale: AppLocale;
     : 0;
   const deltaSign = baseDeltaPct > 0 ? "+" : "";
   return (
-    <section className="mt-3 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-3" data-testid="deck-section-performance">
+    <section className="border-t border-divider pt-2" data-testid="deck-section-performance">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="m-0 text-xs font-semibold text-on-surface">{tr("sectionSummaryTitle")}</h4>
-        <span className="text-[11px] tabular-nums text-on-surface-variant">
+        <h4 className="m-0 text-sm font-medium text-ink">{tr("sectionSummaryTitle")}</h4>
+        <span className="text-[11px] tabular-nums text-muted">
           {tr("sectionLossCap", { delta: `${deltaSign}${baseDeltaPct.toFixed(2)}`, cap: (performance.maxBaseLoss * 100).toFixed(1) })}
         </span>
       </div>
@@ -411,16 +407,16 @@ function SectionPerformanceSummary({ locale, performance }: { locale: AppLocale;
 function JustWindowSummary({ locale, window: jw }: { locale: AppLocale; window: DeckJustWindow }) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
   return (
-    <section className="mt-3 rounded-2xl border border-outline-variant/60 bg-surface-container-low p-3" data-testid="deck-just-window">
+    <section className="border-t border-divider pt-2" data-testid="deck-just-window">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-on-surface">{tr("justWindowResultTitle")}</span>
-        <span className="flex items-center gap-2 text-xs tabular-nums text-on-surface">
+        <span className="text-sm font-medium text-ink">{tr("justWindowResultTitle")}</span>
+        <span className="flex items-center gap-2 text-xs tabular-nums text-ink">
           <strong>{tr("justWindowSteadyValue", { before: jw.beforeMs, after: jw.afterMs })}</strong>
           <span
-            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+            className={`rounded-[2px] px-2 py-0.5 text-xs font-medium ${
               jw.meetsTarget
-                ? "bg-secondary-container text-on-secondary-container"
-                : "bg-error-container text-on-error-container"
+                ? "bg-primary-light text-primary-text"
+                : "bg-error-light text-error-text"
             }`}
           >
             {tr(jw.meetsTarget ? "justWindowTargetMet" : "justWindowTargetMissed")}
@@ -428,7 +424,7 @@ function JustWindowSummary({ locale, window: jw }: { locale: AppLocale; window: 
         </span>
       </div>
       {jw.coverage && jw.coverage.ranges.length > 0 && (
-        <ul className="mt-2 mb-0 flex list-none flex-col gap-1 p-0 text-xs tabular-nums text-on-surface-variant">
+        <ul className="mt-2 mb-0 flex list-none flex-col gap-1 p-0 text-xs tabular-nums text-muted">
           {jw.coverage.ranges.map((range, i) => (
             <li key={i}>
               {tr("justWindowCoverageRange", {
@@ -446,10 +442,6 @@ function JustWindowSummary({ locale, window: jw }: { locale: AppLocale; window: 
   );
 }
 
-/**
- * The skill activation order. Each live draws one of the 120 orders; an average objective shows where the team's orders
- * fall and which order scores best, worst and in the middle, and the maximum objective names the order it counts.
- */
 function SkillOrders(props: DeckResultProps & { team: DeckTeam; aggregation: DeckAggregation; final: boolean }) {
   const { locale, team, catalog } = props;
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
@@ -558,17 +550,17 @@ function OrderTimingPanel({ locale, timing, catalog }: { locale: AppLocale; timi
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         {timing.planIsOptimal !== undefined && (
           <span
-            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+            className={`rounded-[2px] px-2 py-0.5 text-xs font-medium ${
               timing.planIsOptimal
-                ? "bg-secondary-container text-on-secondary-container"
-                : "bg-surface-container-high text-on-surface-variant"
+                ? "bg-primary-light text-primary-text"
+                : "bg-hover text-muted"
             }`}
           >
             {tr(timing.planIsOptimal ? "timingPlanOptimal" : "timingPlanSuboptimal")}
           </span>
         )}
         {formattedOrigin !== null && (
-          <span className="tabular-nums text-on-surface-variant">{tr("timingFrameOrigin", { ms: formattedOrigin })}</span>
+          <span className="tabular-nums text-muted">{tr("timingFrameOrigin", { ms: formattedOrigin })}</span>
         )}
       </div>
     )}
@@ -577,7 +569,7 @@ function OrderTimingPanel({ locale, timing, catalog }: { locale: AppLocale; timi
     )}
     {canGuide && (
       <details className="dr-timing-guide">
-        <summary className="dr-timing-guide-summary md3-state">
+        <summary className="dr-timing-guide-summary interactive">
           <span>{tr("timingGuide")}</span>
           <span className="dr-timing-guide-right">
             <span className="dr-timing-advance">
@@ -618,7 +610,7 @@ function OrderTimingPanel({ locale, timing, catalog }: { locale: AppLocale; timi
                       </span>
                     ))}
                   </div>
-                  <table className="dr-timing-steps">
+                  <div className="dr-timing-table"><table className="dr-timing-steps">
                     <tbody>
                       {win.steps.map(step => {
                         const firstInput = step.inputTimesMs?.[0];
@@ -634,7 +626,7 @@ function OrderTimingPanel({ locale, timing, catalog }: { locale: AppLocale; timi
                             <td className="dr-timing-time">
                               <span>{chartClock(firstNote)}</span>
                               {distinctInput && (
-                                <small className="block text-[11px] text-on-surface-variant">
+                                <small className="block text-[11px] text-muted">
                                   {tr("timingInputAt", { time: chartClock(firstInput) })}
                                 </small>
                               )}
@@ -650,7 +642,7 @@ function OrderTimingPanel({ locale, timing, catalog }: { locale: AppLocale; timi
                         );
                       })}
                     </tbody>
-                  </table>
+                  </table></div>
                 </li>
               );
             })}
@@ -671,7 +663,7 @@ function GekisoGuidePanel({ locale, guide, catalog }: { locale: AppLocale; guide
   const memberName = (id: number) => catalog.members.find(card => card.id === id)?.title ?? String(id);
   return (
     <details className="dr-timing-guide mt-2" data-testid="deck-gekiso-guide">
-      <summary className="dr-timing-guide-summary md3-state">
+      <summary className="dr-timing-guide-summary interactive">
         <span>{tr("gekisoGuideTitle")}</span>
         <span className="dr-timing-guide-right">
           {gain > 0 && <em className="dr-timing-delta">+{formatValue(gain, "score", locale)}</em>}
@@ -680,7 +672,7 @@ function GekisoGuidePanel({ locale, guide, catalog }: { locale: AppLocale; guide
         </span>
       </summary>
       <div className="dr-timing-guide-body">
-        <table className="dr-timing-steps">
+        <div className="dr-timing-table"><table className="dr-timing-steps">
           <tbody>
             {included.map((act, idx) => {
               const firstInput = act.inputTimesMs?.[0];
@@ -697,7 +689,7 @@ function GekisoGuidePanel({ locale, guide, catalog }: { locale: AppLocale; guide
                   <td className="dr-timing-time">
                     <span>{chartClock(act.timeMs)}</span>
                     {distinctInput && (
-                      <small className="block text-[11px] text-on-surface-variant">
+                      <small className="block text-[11px] text-muted">
                         {tr("timingInputAt", { time: chartClock(firstInput) })}
                       </small>
                     )}
@@ -715,7 +707,7 @@ function GekisoGuidePanel({ locale, guide, catalog }: { locale: AppLocale; guide
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </details>
   );
@@ -767,11 +759,11 @@ function Issues(props: DeckResultProps & { answer: DeckAnswer }) {
       {entry.card ? <BoxArtwork card={entry.card} catalog={catalog} locale={locale} square /> : <span className="dw-card-art dw-card-unknown">?</span>}
       <div><strong>{entry.card ? cardName(entry.card, catalog) : tr("unknownCard", { id: entry.masterId })}</strong>
         <small>{entry.fields.length ? entry.fields.map(field).join(" · ") : entry.issues[0]?.code}</small></div>
-      {entry.card && !linked && <Button variant="tonal" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key)}>{tr("fill")}</Button>}
+      {entry.card && !linked && <Button variant="text" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key)}>{tr("fill")}</Button>}
     </li>)}</ul>}
     {(groups.vip.length > 0 || groups.player.length > 0) && <div className="dr-issue-player">
       <p>{[...(groups.vip.length ? [tr("vipMissing")] : []), ...groups.player.map(entry => tr(`playerArea.${entry.area}`))].join(" · ")}</p>
-      <Button variant="tonal" size="small" disabled={busy} onClick={props.onPlayer}>{tr("openPlayer")}</Button></div>}
+      <Button variant="text" size="small" disabled={busy} onClick={props.onPlayer}>{tr("openPlayer")}</Button></div>}
     {details.length > 0 && <details className="dr-issue-details"><summary>{tr("details")}</summary>
       <ul>{details.map((issue, index) => <li key={index}><code>{issue.path}</code> <code>{issue.code}</code> {issue.message}</li>)}</ul></details>}
   </div>;

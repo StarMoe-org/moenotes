@@ -24,21 +24,16 @@ import {
 } from "@/lib/account/game-accounts";
 import type { PlayerRanks, PlayerSnapshot } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
+import { accountButton, accountInput, accountPrimary, accountSection } from "./ui-styles";
 
 interface Props {
   locale: AppLocale;
-  panel: string;
-  stampButton: string;
-  /** Build time data from profile-cards.ts. */
   cards: ProfileCardInfo[];
-  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
   playerRanks?: PlayerRanks | undefined;
 }
 
-/** A message for the card; `account` ties it to that account's row, otherwise it shows under the card. */
 type Notice = { tone: "error" | "info" | "success"; text: string; account?: string | undefined };
 
-/** Error codes with their own message; everything else reads as "try again". */
 const errorMessages: Partial<Record<GameAccountError, string>> = {
   invalid_account: "account.games.errors.invalidAccount",
   player_not_found: "account.games.errors.playerNotFound",
@@ -51,7 +46,6 @@ const errorMessages: Partial<Record<GameAccountError, string>> = {
   game_unavailable: "account.games.errors.gameUnavailable",
 };
 
-/** The user may add this many accounts, verified or not; starmoe-api enforces it too. */
 const MAX_ACCOUNTS = 10;
 
 function errorMessage(locale: AppLocale, error: unknown): string {
@@ -61,25 +55,18 @@ function errorMessage(locale: AppLocale, error: unknown): string {
 
 const keyOf = (account: { server: GameServer; profileId: string }) => `${account.server}/${account.profileId}`;
 
-/**
- * Our Notes accounts under the passport user, each unverified or verified. Adding one gives it a code; the user
- * puts the code in their in-game name and verifies, and starmoe-api reads the public profile to see it (its
- * README, "Game accounts").
- */
-export default function GameAccounts({ locale, panel, stampButton, cards, playerRanks }: Props) {
+export default function GameAccounts({ locale, cards, playerRanks }: Props) {
   const cardMap = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
   const [state, setState] = useState<GameAccountsState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  // The account whose panel is open: verification steps when unverified, the profile when verified.
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     loadGameAccounts()
       .then((loaded) => {
         setState(loaded);
-        // With exactly one account waiting, or else exactly one account, open it straight away.
         const pending = loaded.accounts.filter((a) => !a.verified);
         const only = pending.length === 1 ? pending[0] : pending.length === 0 && loaded.accounts.length === 1 ? loaded.accounts[0] : undefined;
         if (only) setOpen(keyOf(only));
@@ -94,7 +81,6 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
     return { tone: "error", account, text: errorMessage(locale, error) };
   }
 
-  /** Runs one call for `account` (a row key, or undefined for the add form); `onDone` picks the notice. */
   async function run(account: string | undefined, call: () => Promise<GameAccountsState>, onDone?: (next: GameAccountsState) => Notice | null) {
     if (busy) return;
     setBusy(true);
@@ -112,28 +98,31 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
 
   const header = (
     <>
-      <h2 className="text-label-large text-on-surface">{t(locale, "account.games.title")}</h2>
-      <p className="mt-1 text-body-small text-on-surface-variant">{t(locale, "account.games.hint")}</p>
+      <h2 className="text-subtitle">{t(locale, "account.games.title")}</h2>
+      <p className="mt-2 text-caption text-muted">{t(locale, "account.games.hint")}</p>
     </>
   );
 
   if (!state) {
     return (
-      <div className={panel}>
+      <section className={accountSection}>
         {header}
-        <div className="mt-4 text-body-medium text-on-surface-variant">{loadFailed ? t(locale, "account.games.loadFailed") : <SiriusLoader locale={locale} compact label={t(locale, "account.loading")} />}</div>
-      </div>
+        {loadFailed ? (
+          <p className="mt-4 text-sm text-error" role="alert">{t(locale, "account.games.loadFailed")}</p>
+        ) : (
+          <SiriusLoader locale={locale} compact label={t(locale, "account.loading")} className="mt-4" />
+        )}
+      </section>
     );
   }
 
   const nameOf = (account: GameAccount) => account.name || t(locale, "account.games.unnamed");
 
   return (
-    <div className={panel}>
+    <section className={accountSection} aria-busy={busy}>
       {header}
-
       {state.accounts.length > 0 && (
-        <ul className="mt-4 divide-y divide-dashed divide-outline-variant/60">
+        <ul className="mt-4 divide-y divide-divider border-y border-divider">
           {state.accounts.map((account) => {
             const key = keyOf(account);
             return (
@@ -142,7 +131,6 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
                 locale={locale}
                 account={account}
                 busy={busy}
-                stampButton={stampButton}
                 open={open === key}
                 cards={cardMap}
                 playerRanks={playerRanks}
@@ -154,7 +142,6 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
                 }}
                 onVerify={() =>
                   void run(key, () => verifyGameAccount(account.server, account.profileId), () => {
-                    // Stays open: the panel turns into the profile.
                     setOpen(key);
                     return { tone: "success", account: key, text: t(locale, "account.games.verifiedNotice", { name: nameOf(account) }) };
                   })
@@ -175,14 +162,13 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
       )}
 
       {!state.available ? (
-        <p className="mt-4 text-body-medium text-on-surface-variant">{t(locale, "account.games.unavailable")}</p>
+        <p className="mt-4 text-sm text-muted">{t(locale, "account.games.unavailable")}</p>
       ) : state.accounts.length >= MAX_ACCOUNTS ? (
-        <p className="mt-4 text-body-small text-on-surface-variant">{t(locale, "account.games.errors.tooManyAccounts")}</p>
+        <p className="mt-4 text-caption text-muted">{t(locale, "account.games.errors.tooManyAccounts")}</p>
       ) : (
         <AddForm
           locale={locale}
           busy={busy}
-          stampButton={stampButton}
           hasAccounts={state.accounts.length > 0}
           onAdd={(server, profileId) =>
             void run(undefined, () => addGameAccount(server, profileId), (next) => {
@@ -196,7 +182,7 @@ export default function GameAccounts({ locale, panel, stampButton, cards, player
       )}
 
       {notice && !notice.account && <NoticeLine notice={notice} />}
-    </div>
+    </section>
   );
 }
 
@@ -204,7 +190,7 @@ function NoticeLine({ notice }: { notice: Notice }) {
   return (
     <p
       role={notice.tone === "error" ? "alert" : "status"}
-      className={`mt-3 text-body-small ${ notice.tone === "error" ? "text-error" : notice.tone === "success" ? "font-bold text-primary" : "text-on-surface-variant" }`}
+      className={`mt-2 text-caption ${notice.tone === "error" ? "text-error" : notice.tone === "success" ? "font-medium text-primary" : "text-muted" }`}
     >
       {notice.text}
     </p>
@@ -219,7 +205,6 @@ interface RowProps {
   locale: AppLocale;
   account: GameAccount;
   busy: boolean;
-  stampButton: string;
   open: boolean;
   cards: ReadonlyMap<number, ProfileCardInfo>;
   playerRanks?: PlayerRanks | undefined;
@@ -233,7 +218,7 @@ interface RowProps {
 }
 
 function AccountRow(props: RowProps) {
-  const { locale, account, busy, stampButton, open, cards, playerRanks, notice, canVerify, onToggle, onVerify, onRefresh, onRemove, onPublic } = props;
+  const { locale, account, busy, open, cards, playerRanks, notice, canVerify, onToggle, onVerify, onRefresh, onRemove, onPublic } = props;
   const [confirming, setConfirming] = useState(false);
   const meta = account.verifiedAt
     ? t(locale, "account.games.verifiedMeta", {
@@ -243,42 +228,35 @@ function AccountRow(props: RowProps) {
     : t(locale, "account.games.unverifiedMeta", { id: account.profileId });
 
   return (
-    <li className="py-3 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-full border border-outline-variant bg-surface-container-highest px-2 py-0.5 text-label-small text-on-surface">
-          {serverLabel(locale, account.server)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <p className="truncate text-label-large text-on-surface">{account.name || t(locale, "account.games.unnamed")}</p>
-            <StatusPill locale={locale} verified={account.verified} />
+    <li className="py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-[1_1_16rem]">
+          <div className="flex flex-wrap items-center gap-x-2">
+            <h3 className="text-label">{account.name || t(locale, "account.games.unnamed")}</h3>
+            <span className={`text-caption ${account.verified ? "text-primary" : "text-muted"}`}>
+              {t(locale, account.verified ? "account.games.verified" : "account.games.unverified")}
+            </span>
           </div>
-          <p className="text-body-small text-on-surface-variant">{meta}</p>
+          <p className="text-caption text-muted">{serverLabel(locale, account.server)} · {meta}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {confirming ? (
             <>
-              <button type="button" disabled={busy} onClick={onRemove} className={`${stampButton} enabled:text-error`}>
+              <button type="button" disabled={busy} onClick={onRemove} className={`${accountButton} enabled:text-error`}>
                 {t(locale, "account.games.removeConfirm")}
               </button>
-              <button type="button" onClick={() => setConfirming(false)} className={stampButton}>
+              <button type="button" onClick={() => setConfirming(false)} className={accountButton}>
                 {t(locale, "account.games.keep")}
               </button>
             </>
           ) : (
             <>
-              {account.verified ? (
-                <button type="button" aria-expanded={open} onClick={onToggle} className={stampButton}>
-                  {t(locale, open ? "account.games.hideVerify" : "account.profile.show")}
+              {(account.verified || canVerify) && (
+                <button type="button" aria-expanded={open} onClick={onToggle} className={accountButton}>
+                  {t(locale, open ? "account.games.hideVerify" : account.verified ? "account.profile.show" : "account.games.startVerify")}
                 </button>
-              ) : (
-                canVerify && (
-                  <button type="button" aria-expanded={open} onClick={onToggle} className={stampButton}>
-                    {t(locale, open ? "account.games.hideVerify" : "account.games.startVerify")}
-                  </button>
-                )
               )}
-              <button type="button" disabled={busy} onClick={() => setConfirming(true)} className={stampButton}>
+              <button type="button" disabled={busy} onClick={() => setConfirming(true)} className={accountButton}>
                 {t(locale, "account.games.remove")}
               </button>
             </>
@@ -287,24 +265,22 @@ function AccountRow(props: RowProps) {
       </div>
 
       {open && !account.verified && account.code && (
-        <VerifyPanel locale={locale} code={account.code} busy={busy} stampButton={stampButton} onVerify={onVerify} onRefresh={onRefresh} />
+        <VerifyPanel locale={locale} code={account.code} busy={busy} onVerify={onVerify} onRefresh={onRefresh} />
       )}
       {open && account.verified && (
-        <ProfilePanel locale={locale} account={account} cards={cards} playerRanks={playerRanks} busy={busy} stampButton={stampButton} onPublic={onPublic} />
+        <ProfilePanel locale={locale} account={account} cards={cards} playerRanks={playerRanks} busy={busy} onPublic={onPublic} />
       )}
       {notice && <NoticeLine notice={notice} />}
     </li>
   );
 }
 
-/** A verified account's profile, with its public switch and a refresh from the game. */
 function ProfilePanel({
   locale,
   account,
   cards,
   playerRanks,
   busy,
-  stampButton,
   onPublic,
 }: {
   locale: AppLocale;
@@ -312,7 +288,6 @@ function ProfilePanel({
   cards: ReadonlyMap<number, ProfileCardInfo>;
   playerRanks?: PlayerRanks | undefined;
   busy: boolean;
-  stampButton: string;
   onPublic: (isPublic: boolean) => void;
 }) {
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
@@ -347,83 +322,79 @@ function ProfilePanel({
   }
 
   return (
-    <div className="mt-3 space-y-4 rounded-shape-lg border border-outline-variant p-4">
+    <div className="mt-4 space-y-4">
       {snapshot ? (
         <PlayerProfileCard locale={locale} snapshot={snapshot} cards={cards} playerRanks={playerRanks} own />
       ) : (
         !error && <SiriusLoader locale={locale} compact label={t(locale, "account.profile.loading")} />
       )}
       {error && (
-        <p role="alert" className="text-body-small text-error">
+        <p role="alert" className="text-caption text-error">
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3 border-t border-dashed border-outline-variant pt-3">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+      <div className="flex flex-wrap items-center gap-2 border-t border-divider pt-4">
+        <label className="flex min-w-0 flex-[1_1_14rem] cursor-pointer items-start gap-2">
           <input
             type="checkbox"
             role="switch"
             checked={account.public}
             disabled={busy}
             onChange={(event) => onPublic(event.target.checked)}
-            className="md3-checkbox -mt-px"
+            className="checkbox"
           />
           <span className="min-w-0">
-            <span className="block text-label-large text-on-surface">{t(locale, "account.profile.public")}</span>
-            <span className="block text-body-small text-on-surface-variant">
+            <span className="block text-label text-ink">{t(locale, "account.profile.public")}</span>
+            <span className="block text-caption text-muted">
               {t(locale, account.public ? "account.profile.publicOn" : "account.profile.publicOff")}
             </span>
           </span>
         </label>
-        <button type="button" disabled={refreshing} onClick={() => void refresh()} className={stampButton}>
+        <button type="button" disabled={refreshing} onClick={() => void refresh()} className={accountButton}>
           {t(locale, refreshing ? "account.games.checking" : "account.profile.refresh")}
         </button>
-        {snapshot && <ShareImageButton locale={locale} snapshot={snapshot} cards={cards} playerRanks={playerRanks} isPublic={account.public} own stampButton={stampButton} />}
+        {snapshot && <ShareImageButton locale={locale} snapshot={snapshot} cards={cards} playerRanks={playerRanks} isPublic={account.public} own />}
       </div>
-      {account.public && <PublicLink locale={locale} account={account} stampButton={stampButton} />}
+      {account.public && <PublicLink locale={locale} account={account} />}
     </div>
   );
 }
 
-/** The public page's address, to copy or open. */
-function PublicLink({ locale, account, stampButton }: { locale: AppLocale; account: GameAccount; stampButton: string }) {
-  const [copied, setCopied] = useState(false);
-  // Only rendered once signed in, which happens in the browser.
-  const href = localizePath(playerPagePath(account.server, account.profileId), locale);
-  const url = new URL(href, window.location.origin).href;
+function CopyButton({ locale, value, label }: { locale: AppLocale; value: string; label: string }) {
+  const [feedback, setFeedback] = useState<string | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(value);
+      setFeedback(t(locale, "account.games.copied"));
     } catch {
-      // The address is on screen to copy by hand.
+      setFeedback(t(locale, "openPlatform.copyFailed"));
     }
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 select-all truncate rounded-shape-md border border-outline-variant bg-surface-container-highest px-3 py-2 font-mono text-body-small text-on-surface">
-        {url}
-      </code>
-      <button type="button" onClick={() => void copy()} className={stampButton}>
-        {t(locale, copied ? "account.games.copied" : "account.profile.copyLink")}
-      </button>
-      <a href={href} target="_blank" rel="noopener" className={stampButton}>
-        {t(locale, "account.profile.openPage")}
-      </a>
-    </div>
+    <button type="button" onClick={() => void copy()} className={accountButton} aria-live="polite">
+      {feedback ?? label}
+    </button>
   );
 }
 
-function StatusPill({ locale, verified }: { locale: AppLocale; verified: boolean }) {
+function PublicLink({ locale, account }: { locale: AppLocale; account: GameAccount }) {
+  const href = localizePath(playerPagePath(account.server, account.profileId), locale);
+  const url = new URL(href, window.location.origin).href;
   return (
-    <span
-      className={`shrink-0 rounded-full border px-2 py-0.5 text-label-small ${ verified ? "border-primary/40 bg-secondary-container text-primary" : "border-dashed border-outline-variant text-on-surface-variant" }`}
-    >
-      {t(locale, verified ? "account.games.verified" : "account.games.unverified")}
-    </span>
+    <div className="flex flex-wrap items-center gap-2">
+      <code className="min-w-0 flex-[1_1_16rem] select-all break-all bg-subtle p-2 text-caption">{url}</code>
+      <CopyButton locale={locale} value={url} label={t(locale, "account.profile.copyLink")} />
+      <a href={href} target="_blank" rel="noopener" className={accountButton}>
+        {t(locale, "account.profile.openPage")}
+      </a>
+    </div>
   );
 }
 
@@ -431,32 +402,18 @@ function VerifyPanel({
   locale,
   code,
   busy,
-  stampButton,
   onVerify,
   onRefresh,
 }: {
   locale: AppLocale;
   code: string;
   busy: boolean;
-  stampButton: string;
   onVerify: () => void;
   onRefresh: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // The code is on screen to type by hand.
-    }
-  }
-
   return (
-    <div className="mt-3 space-y-3 rounded-shape-lg border border-primary/40 bg-secondary-container/40 p-4">
-      <ol className="list-decimal space-y-1 pl-5 text-body-small text-on-surface-variant">
+    <div className="mt-4 space-y-2">
+      <ol className="list-decimal space-y-1 pl-6 text-sm">
         <li>{t(locale, "account.games.stepRename")}</li>
         <li>{t(locale, "account.games.stepVerify")}</li>
         <li>{t(locale, "account.games.stepRestore")}</li>
@@ -464,20 +421,18 @@ function VerifyPanel({
       <div className="flex flex-wrap items-center gap-2">
         <code
           aria-label={t(locale, "account.games.codeLabel")}
-          className="select-all rounded-shape-md border border-outline-variant bg-surface-container-low px-4 py-2 font-mono text-label-medium text-on-surface"
+          className="select-all break-all bg-subtle px-4 py-2 font-mono text-subtitle"
         >
           {code}
         </code>
-        <button type="button" onClick={() => void copy()} className={stampButton}>
-          {t(locale, copied ? "account.games.copied" : "account.games.copy")}
-        </button>
-        <button type="button" disabled={busy} onClick={onRefresh} className={stampButton}>
+        <CopyButton locale={locale} value={code} label={t(locale, "account.games.copy")} />
+        <button type="button" disabled={busy} onClick={onRefresh} className={accountButton}>
           {t(locale, "account.games.refreshCode")}
         </button>
       </div>
-      <p className="text-body-small text-on-surface-variant">{t(locale, "account.games.refreshHint")}</p>
-      <button type="button" disabled={busy} onClick={onVerify} className={stampButton}>
-        {busy && <SiriusIcon className="" />}{t(locale, busy ? "account.games.checking" : "account.games.verify")}
+      <p className="text-caption text-muted">{t(locale, "account.games.refreshHint")}</p>
+      <button type="button" disabled={busy} onClick={onVerify} className={accountPrimary}>
+        {busy && <SiriusIcon />}{t(locale, busy ? "account.games.checking" : "account.games.verify")}
       </button>
     </div>
   );
@@ -486,13 +441,11 @@ function VerifyPanel({
 function AddForm({
   locale,
   busy,
-  stampButton,
   hasAccounts,
   onAdd,
 }: {
   locale: AppLocale;
   busy: boolean;
-  stampButton: string;
   hasAccounts: boolean;
   onAdd: (server: GameServer, profileId: string) => void;
 }) {
@@ -508,29 +461,27 @@ function AddForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-3 rounded-shape-lg border border-dashed border-outline-variant p-4">
-      <p className="text-label-large text-on-surface">{t(locale, hasAccounts ? "account.games.addAnother" : "account.games.add")}</p>
-      <fieldset>
-        <legend className="mb-2 text-label-medium text-on-surface-variant">{t(locale, "account.games.server")}</legend>
-        <div className="flex flex-wrap gap-2">
-          {GAME_SERVERS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={server === option}
-              onClick={() => setServer(option)}
-              className={`rounded-shape-md border px-3 py-1.5 text-label-medium transition-colors ${ server === option ? "border-primary/45 bg-secondary-container text-primary" : "border-outline-variant text-on-surface-variant hover:bg-surface-container-highest" }`}
-            >
-              {serverLabel(locale, option)}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <div>
-        <label htmlFor="game-profile-id" className="mb-2 block text-label-medium text-on-surface-variant">
-          {t(locale, "account.games.profileId")}
-        </label>
-        <div className="flex flex-wrap gap-2">
+    <form onSubmit={submit} className="mt-4 space-y-2">
+      <h3 className="text-label">{t(locale, hasAccounts ? "account.games.addAnother" : "account.games.add")}</h3>
+      <div className="flex flex-wrap items-end gap-4">
+        <fieldset className="min-w-0">
+          <legend className="mb-1 text-caption text-muted">{t(locale, "account.games.server")}</legend>
+          <div className="flex flex-wrap gap-2">
+            {GAME_SERVERS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={server === option}
+                onClick={() => setServer(option)}
+                className="filter-option min-h-10"
+              >
+                {serverLabel(locale, option)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label className="min-w-0 flex-[1_1_10rem]">
+          <span className="block text-caption text-muted">{t(locale, "account.games.profileId")}</span>
           <input
             id="game-profile-id"
             type="text"
@@ -540,16 +491,16 @@ function AddForm({
             onChange={(event) => setProfileId(event.target.value)}
             aria-invalid={showInvalid}
             aria-describedby="game-profile-id-hint"
-            className="min-w-0 flex-1 rounded-shape-md border border-outline-variant bg-surface-container px-4 py-2 font-mono text-body-medium text-on-surface focus:border-primary focus:bg-surface-container-low focus:outline-none"
+            className={`${accountInput} tabular-nums aria-invalid:border-error`}
           />
-          <button type="submit" disabled={busy || !valid} className={stampButton}>
-            {busy && <SiriusIcon className="" />}{t(locale, busy ? "account.games.checking" : "account.games.addButton")}
-          </button>
-        </div>
-        <p id="game-profile-id-hint" className={`mt-2 text-body-small ${showInvalid ? "text-error" : "text-on-surface-variant"}`}>
-          {t(locale, showInvalid ? "account.games.errors.invalidAccount" : server === "jp" ? "account.games.profileIdHintJp" : "account.games.profileIdHint")}
-        </p>
+        </label>
+        <button type="submit" disabled={busy || !valid} className={accountPrimary}>
+          {busy && <SiriusIcon />}{t(locale, busy ? "account.games.checking" : "account.games.addButton")}
+        </button>
       </div>
+      <p id="game-profile-id-hint" className={`text-caption ${showInvalid ? "text-error" : "text-muted"}`}>
+        {t(locale, showInvalid ? "account.games.errors.invalidAccount" : server === "jp" ? "account.games.profileIdHintJp" : "account.games.profileIdHint")}
+      </p>
     </form>
   );
 }

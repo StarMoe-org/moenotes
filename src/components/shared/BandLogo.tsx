@@ -11,7 +11,6 @@ interface Props {
   locale: AppLocale;
 }
 
-/** The band's logo beside its name in a detail page heading (DetailHero `eyebrow`); nothing when the artwork is missing. */
 export function BandLogoMark({ bandId, locale }: { bandId: number; locale: AppLocale }) {
   const [failed, setFailed] = useState(false);
   const assetUrl = useAssetUrl();
@@ -24,13 +23,12 @@ export function BandLogoMark({ bandId, locale }: { bandId: number; locale: AppLo
   );
 }
 
-/** Band logo for list-card footers; falls back to the band name when the artwork is missing. */
 export default function BandLogo({ bandId, bandName, locale }: Props) {
   const [failed, setFailed] = useState(false);
   const assetUrl = useAssetUrl();
 
   if (!bandId || failed) {
-    return <span className="truncate text-[11px] font-medium text-on-surface-variant">{bandName}</span>;
+    return <span className="truncate text-[11px] font-medium text-muted">{bandName}</span>;
   }
 
   return (

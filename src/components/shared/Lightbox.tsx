@@ -12,20 +12,16 @@ export interface LightboxImage {
   src: string;
   alt: string;
   caption?: ReactNode;
-  /** File name the download button suggests; without one the button is hidden. */
   downloadName?: string;
 }
 
 export interface LightboxProps {
   locale: AppLocale;
   images: readonly LightboxImage[];
-  /** Image shown (clamped into range). */
   index: number;
   open: boolean;
   onClose: () => void;
-  /** Previous/next; without it the arrows are hidden and only one image can be viewed. */
   onIndexChange?: (index: number) => void;
-  /** Wrap from the last image to the first (default false). */
   loop?: boolean;
 }
 
@@ -39,7 +35,6 @@ const SWIPE_DISTANCE = 60;
 
 const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 
-/** Zoom to `scale` around `point` (stage-centred px), keeping the image spot under it in place. */
 export function zoomAround(view: View, scale: number, point: { x: number; y: number }): View {
   const next = clampScale(scale);
   if (next === 1) return RESET;
@@ -47,11 +42,6 @@ export function zoomAround(view: View, scale: number, point: { x: number; y: num
   return { scale: next, x: point.x - (point.x - view.x) * ratio, y: point.y - (point.y - view.y) * ratio };
 }
 
-/**
- * Full-screen image viewer: wheel or pinch to zoom, drag to pan, double-click to zoom in/reset, swipe or arrows for
- * the previous/next image, keyboard (←/→, Esc, +/-, 0), a download button and a caption. Shares the Modal layer stack,
- * body scroll lock and Back-button behaviour, so it can open over a Modal.
- */
 export default function Lightbox({ locale, images, index, open, onClose, onIndexChange, loop = false }: LightboxProps) {
   const [mounted, setMounted] = useState(false);
   const reactId = useId();
@@ -231,8 +221,7 @@ export default function Lightbox({ locale, images, index, open, onClose, onIndex
 
   if (!mounted || !open || !image) return null;
 
-  // M3 standard icon buttons on the dark stage (a state layer in white).
-  const controlButton = "md3-icon-button bg-black/40 text-white disabled:text-white/35";
+  const controlButton = "icon-button bg-black/40 text-white disabled:text-white/35";
   const zoomed = view.scale > 1;
 
   return createPortal(
@@ -246,7 +235,7 @@ export default function Lightbox({ locale, images, index, open, onClose, onIndex
     >
       <h2 id={titleId} className="sr-only">{image.alt || t(locale, "lightbox.label")}</h2>
       <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 p-3 sm:p-4">
-        <span className="rounded-full bg-black/40 px-3 py-1 text-label-large tabular-nums" aria-live="polite">
+        <span className="px-2 py-1 text-label tabular-nums" aria-live="polite">
           {count > 1 ? t(locale, "lightbox.counter", { current: current + 1, total: count }) : ""}
         </span>
         <div className="flex items-center gap-2">
@@ -286,8 +275,8 @@ export default function Lightbox({ locale, images, index, open, onClose, onIndex
           if (!onImage) close();
         }}
       >
-        {!loaded && !failed ? <span className="absolute inset-0 grid place-items-center text-body-medium text-white/70">{t(locale, "lightbox.loading")}</span> : null}
-        {failed ? <span className="absolute inset-0 grid place-items-center text-body-medium text-white/70">{t(locale, "lightbox.failed")}</span> : null}
+        {!loaded && !failed ? <span className="absolute inset-0 grid place-items-center text-sm text-white/70">{t(locale, "lightbox.loading")}</span> : null}
+        {failed ? <span className="absolute inset-0 grid place-items-center text-sm text-white/70">{t(locale, "lightbox.failed")}</span> : null}
         <img
           key={image.src}
           ref={imageRef}
@@ -312,7 +301,7 @@ export default function Lightbox({ locale, images, index, open, onClose, onIndex
       </div>
 
       {image.caption ? (
-        <div className="relative z-10 shrink-0 px-4 pb-4 pt-2 text-center text-body-medium text-white/85">{image.caption}</div>
+        <div className="relative z-10 shrink-0 px-4 pb-4 pt-2 text-center text-sm text-white/85">{image.caption}</div>
       ) : null}
     </div>,
     document.body,

@@ -6,7 +6,6 @@ import { t } from "@/i18n";
 import { Icon } from "@/components/shared/icons";
 import LevelSwitch from "@/components/shared/LevelSwitch";
 import RewardChip from "@/components/shared/RewardChip";
-import { difficultyStyles } from "@/components/music/difficulty-styles";
 import { getMusicRankingHref } from "@/lib/game-api/links";
 import { getChartPreviewHref } from "@/lib/music/chart-preview";
 import type { MusicViewModel, SongDifficultyModel } from "@/lib/music/data";
@@ -37,13 +36,12 @@ interface ChartPanelProps {
   justJudgementTypes?: readonly number[];
 }
 
-const sectionHeader = "border-b border-outline-variant px-6 py-4 sm:px-8";
-const subHeading = "text-label-medium text-on-surface-variant";
-const linkButton = "md3-button md3-button--outlined md3-button--small";
+const sectionHeader = "border-b border-divider px-3 py-2";
+const subHeading = "text-caption text-muted";
+const linkButton = "button button-outline button-small";
 
 const EMPTY_PERFECT_TIMINGS: readonly PerfectTimingEntry[] = [];
 
-/** One difficulty at a time: its figures (music-data.json), the Gekisou missions, the combo tier rewards and tool links. */
 export default function MusicChartPanel({ locale, song, metrics, status, comboTiers, perfectTimings = EMPTY_PERFECT_TIMINGS, justJudgementTypes }: ChartPanelProps) {
   const available = MUSIC_DIFFICULTIES.filter((difficulty) => song.difficulties.some((entry) => entry.difficulty === difficulty));
   const [picked, setPicked] = useState<MusicDifficulty>(available.includes("expert") ? "expert" : available.at(-1) ?? "expert");
@@ -77,11 +75,11 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
   ];
 
   return (
-    <div className="md3-surface overflow-hidden">
+    <div className="paper overflow-hidden">
       <div className={sectionHeader}>
-        <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{t(locale, "music.chart.title")}</h3>
+        <h2 className="text-subtitle">{t(locale, "music.chart.title")}</h2>
       </div>
-      <div className="space-y-6 p-6 sm:p-8">
+      <div className="space-y-3 p-3">
         <LevelSwitch
           label={t(locale, "music.chart.difficulty")}
           value={optionIndex(difficulty)}
@@ -90,43 +88,37 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
           onChange={(option) => setPicked(MUSIC_DIFFICULTIES[option] ?? difficulty)}
         />
 
-        <div className={`rounded-shape-lg border p-4 ${difficultyStyles[difficulty].cardBg}`}>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <div className="border-b border-divider pb-2">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 tabular-nums sm:grid-cols-4">
             {cells.map(([label, content]) => (
               <div key={label} className="min-w-0">
-                <dt className="truncate text-label-small text-on-surface-variant">{label}</dt>
-                <dd className="mt-0.5 font-mono text-title-large text-on-surface">{content}</dd>
+                <dt className="text-caption text-muted [overflow-wrap:anywhere]">{label}</dt>
+                <dd className="text-subtitle text-ink [overflow-wrap:anywhere]">{content}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-label-small leading-5 text-on-surface-variant">
+          <p className="mt-3 text-caption leading-5 text-muted">
             {status === "error" ? t(locale, "music.chart.unavailable") : t(locale, "music.chart.efficiencyHint", { overhead: METRICS_OVERHEAD_MS / 1000 })}
           </p>
         </div>
 
         {missions.length > 0 && (
           <section>
-            <h4 className={subHeading}>{t(locale, "music.gekisou.title")}</h4>
-            <ol className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <h3 className={subHeading}>{t(locale, "music.gekisou.title")}</h3>
+            <ol className="mt-1 grid divide-y divide-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               {missions.map((mission, index) => {
                 const seg = gekisoSegments?.[index];
                 const comboSeg = mission === 1 ? seg : undefined;
                 return (
-                  <li key={index} className="rounded-shape-md border border-outline-variant bg-surface-container px-3 py-2 text-center">
-                    <span className="block text-label-small text-on-surface-variant">{t(locale, "music.gekisou.range", { index: index + 1 })}</span>
-                    <span className="mt-0.5 block text-label-large text-primary">{t(locale, `music.gekisou.missions.${GEKISOU_MISSION_KEYS[mission]}`)}</span>
+                  <li key={index} className="min-w-0 px-1 py-1.5 text-center [overflow-wrap:anywhere]">
+                    <span className="block text-caption text-muted">{t(locale, "music.gekisou.range", { index: index + 1 })}</span>
+                    <span className="mt-0.5 block text-label text-primary">{t(locale, `music.gekisou.missions.${GEKISOU_MISSION_KEYS[mission]}`)}</span>
                     {seg && seg.notes !== undefined && seg.maxJust !== undefined && (
-                      <div className="mt-1 flex flex-wrap items-center justify-center gap-1 font-mono text-[11px] tabular-nums">
-                        <span className="inline-flex items-center rounded-full bg-surface-container-highest px-2 py-0.5 font-medium text-on-surface-variant">
+                      <div className="mt-1 flex flex-wrap items-center justify-center gap-1 text-caption tabular-nums">
+                        <span className="text-muted">
                           {t(locale, "music.gekisou.sectionNotes", { count: seg.notes.toLocaleString(locale) })}
                         </span>
-                        <span
-                          className={
-                            mission === 3
-                              ? "inline-flex items-center rounded-full bg-primary-container px-2 py-0.5 font-semibold text-on-primary-container"
-                              : "inline-flex items-center rounded-full bg-surface-container-highest px-2 py-0.5 font-medium text-on-surface-variant"
-                          }
-                        >
+                        <span className={mission === 3 ? "text-primary" : "text-muted"}>
                           {t(locale, "music.gekisou.maxJust", { count: seg.maxJust.toLocaleString(locale) })}
                         </span>
                       </div>
@@ -139,7 +131,7 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
               })}
             </ol>
             {hasAnyComboTiming && (
-              <p className="mt-2 text-label-small leading-5 text-on-surface-variant">
+              <p className="mt-2 text-caption leading-5 text-muted">
                 {t(locale, "music.gekisou.timingHint")}
               </p>
             )}
@@ -148,15 +140,15 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
 
         {tiers.length > 0 && (
           <section>
-            <h4 className={subHeading}>{t(locale, "music.comboTiers.title")}</h4>
-            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+            <h3 className={subHeading}>{t(locale, "music.comboTiers.title")}</h3>
+            <ul className="mt-1 grid gap-x-4 sm:grid-cols-2">
               {tiers.map((tier) => (
-                <li key={tier.percent} className="flex items-center justify-between gap-3 rounded-shape-md border border-outline-variant bg-surface-container-low px-3 py-2">
+                <li key={tier.percent} className="flex items-center justify-between gap-2 border-b border-divider py-2">
                   <span className="shrink-0">
-                    <span className="block text-label-large text-primary">
+                    <span className="block text-label text-primary">
                       {tier.percent === 100 ? t(locale, "music.comboTiers.fullCombo") : t(locale, "music.comboTiers.tier", { percent: tier.percent })}
                     </span>
-                    <span className="block font-mono text-label-small text-on-surface-variant">
+                    <span className="block font-mono text-caption text-muted">
                       {t(locale, "music.comboTiers.combo", { count: comboNeeded(chart, tier.percent).toLocaleString(locale) })}
                     </span>
                   </span>
@@ -184,7 +176,6 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
   );
 }
 
-/** Boundary timing badges ("Late start" / "Early end") for a COMBO Gekisou mission segment. */
 export function GekisoTimingBadges({ locale, segment }: { locale: AppLocale; segment: GekisoTimingSegment }) {
   const edges = (["opening", "ending"] as const).flatMap((edge) => {
     const item = segment[edge];
@@ -204,7 +195,7 @@ export function GekisoTimingBadges({ locale, segment }: { locale: AppLocale; seg
         <span
           key={edge}
           title={summary}
-          className="inline-flex items-center gap-1 rounded-full bg-secondary-container px-2 py-0.5 font-mono text-[11px] font-semibold text-on-secondary-container"
+          className="inline-flex items-center gap-1 bg-primary-light px-1 py-0.5 text-caption tabular-nums text-primary-text"
         >
           <Icon name={edge === "opening" ? "arrowForward" : "arrowBack"} className="h-3 w-3 shrink-0" />
           <span aria-hidden="true">{label}</span>
@@ -217,41 +208,39 @@ export function GekisoTimingBadges({ locale, segment }: { locale: AppLocale; seg
   );
 }
 
-/** The combo a tier asks for: the share of the chart's full combo, rounded up. */
 function comboNeeded(chart: SongDifficultyModel, percent: number): number {
   return Math.ceil((chart.notesCount * percent) / 100);
 }
 
-/** What a live pays per score rank (every song alike). */
 export function MusicExpRewards({ locale, rewards }: { locale: AppLocale; rewards: MusicExpRewardsModel }) {
   if (!rewards.ranks.length || !rewards.fields.length) return null;
   return (
-    <div className="md3-surface overflow-hidden">
+    <div className="paper overflow-hidden">
       <div className={sectionHeader}>
-        <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{t(locale, "music.expRewards.title")}</h3>
+        <h2 className="text-subtitle">{t(locale, "music.expRewards.title")}</h2>
       </div>
-      <div className="p-6 sm:p-8">
-        <div className="overflow-x-auto rounded-shape-md border border-outline-variant">
-          <table className="min-w-full divide-y divide-outline-variant text-body-medium">
-            <thead className="bg-surface-container text-left text-label-medium text-on-surface-variant">
+      <div className="pb-2">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-divider text-sm">
+            <thead className="bg-subtle text-left text-caption text-muted">
               <tr>
                 <th scope="col" className="px-3 py-2">{t(locale, "music.live.rank")}</th>
                 {rewards.fields.map((field) => <th key={field} scope="col" className="whitespace-nowrap px-3 py-2 text-right">{t(locale, `music.expRewards.fields.${field}`)}</th>)}
               </tr>
             </thead>
-            <tbody className="divide-y divide-dashed divide-outline-variant/50 bg-surface-container-low">
+            <tbody className="divide-y divide-divider tabular-nums">
               {rewards.ranks.map((rank) => (
                 <tr key={rank.liveScoreRank}>
-                  <th scope="row" className="px-3 py-2 text-left font-black text-primary">{rank.rank}</th>
+                  <th scope="row" className="px-3 py-2 text-left font-medium text-primary">{rank.rank}</th>
                   {rewards.fields.map((field) => (
-                    <td key={field} className="px-3 py-2 text-right font-mono font-semibold text-on-surface">{rank.values[field].toLocaleString(locale)}</td>
+                    <td key={field} className="px-3 py-2 text-right font-mono font-medium text-ink">{rank.values[field].toLocaleString(locale)}</td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-label-small leading-5 text-on-surface-variant">{t(locale, "music.expRewards.hint")}</p>
+        <p className="mt-2 px-3 text-caption text-muted">{t(locale, "music.expRewards.hint")}</p>
       </div>
     </div>
   );

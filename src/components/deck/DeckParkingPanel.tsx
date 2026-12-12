@@ -44,7 +44,7 @@ export default function DeckParkingPanel({ locale, parking }: DeckParkingPanelPr
 
   return (
     <details className="dr-timing-guide mt-3" data-testid="deck-parking-panel">
-      <summary className="dr-timing-guide-summary md3-state">
+      <summary className="dr-timing-guide-summary interactive">
         <span>{tr("parkingTitle")}</span>
         <span className="dr-timing-guide-right">
           {gap !== null && gap > 0 && (
@@ -54,7 +54,7 @@ export default function DeckParkingPanel({ locale, parking }: DeckParkingPanelPr
         </span>
       </summary>
       <div className="dr-timing-guide-body flex flex-col gap-3">
-        <p className="m-0 text-xs text-on-surface-variant">{tr("parkingSubtitle")}</p>
+        <p className="m-0 text-xs text-muted">{tr("parkingSubtitle")}</p>
         <div className="dc-field-pair">
           <DeckNumberField
             label={tr("parkingCurrentLabel")}
@@ -93,18 +93,18 @@ export default function DeckParkingPanel({ locale, parking }: DeckParkingPanelPr
         )}
 
         {gap === 0 && (
-          <p className="m-0 rounded-xl bg-secondary-container/60 px-3 py-2 text-xs font-medium text-on-secondary-container" role="status">
+          <p className="m-0 py-2 text-sm font-medium text-primary" role="status">
             {tr("parkingAlreadyAtTarget")}
           </p>
         )}
         {gap !== null && gap < 0 && (
-          <p className="m-0 rounded-xl bg-surface-container px-3 py-2 text-xs text-on-surface-variant" role="status">
+          <p className="m-0 py-2 text-sm text-muted" role="status">
             {tr("parkingAlreadyPastTarget", { n: fmt.format(Math.abs(gap)) })}
           </p>
         )}
         {result?.exact && (
-          <div className="flex flex-col gap-2 rounded-xl border border-outline-variant/60 bg-surface-container-low p-3" role="status">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-on-surface">
+          <div className="flex flex-col gap-2 border-t border-divider pt-2" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-ink">
               <span>+{fmt.format(result.exact.points)} PT</span>
               <span className="text-primary">
                 {tr("parkingExactBadge", {
@@ -119,16 +119,16 @@ export default function DeckParkingPanel({ locale, parking }: DeckParkingPanelPr
               {result.exact.steps.map((step, idx) => (
                 <li
                   key={`${step.play.rank}:${step.play.boosts}:${step.play.cpCost}:${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-container px-2.5 py-1.5 text-xs text-on-surface"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-divider py-2 text-xs text-ink"
                 >
                   <span className="flex flex-wrap items-center gap-1.5">
                     <strong>{tr("parkingStepCount", { n: fmt.format(step.count) })}</strong>
                     <span>· {playCostLabel(step.play)}</span>
-                    <span className="rounded bg-secondary-container px-1.5 py-0.5 text-[11px] font-medium text-on-secondary-container">
+                    <span className="text-xs font-medium text-primary">
                       {scoreRankName(step.play.rank)}
                     </span>
                   </span>
-                  <span className="font-medium tabular-nums text-on-surface-variant">
+                  <span className="font-medium tabular-nums text-muted">
                     {tr("parkingStepPoints", {
                       each: fmt.format(step.play.points),
                       total: fmt.format(step.count * step.play.points),
@@ -140,8 +140,8 @@ export default function DeckParkingPanel({ locale, parking }: DeckParkingPanelPr
           </div>
         )}
         {result && !result.exact && gap !== null && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-outline-variant/60 bg-surface-container px-3 py-2.5 text-xs text-on-surface-variant" role="status">
-            <p className="m-0 font-medium text-on-surface">{tr("parkingUnreachable")}</p>
+          <div className="flex flex-col gap-2 border-t border-divider pt-2 text-xs text-muted" role="status">
+            <p className="m-0 font-medium text-ink">{tr("parkingUnreachable")}</p>
             {result.below.points > 0 && (
               <p className="m-0 tabular-nums">
                 {tr("parkingNearestBelow", {

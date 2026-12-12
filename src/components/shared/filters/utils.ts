@@ -1,9 +1,5 @@
 import { useState, useMemo, useCallback } from "react";
 
-/**
- * Immutable toggle helper for array items:
- * If item exists in array, remove it; otherwise, append it.
- */
 export function toggleArrayItem<T>(list: readonly T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
@@ -19,11 +15,6 @@ export interface UseBandCharacterFilterOptions {
   initialCharacters?: number[];
 }
 
-/**
- * Hook to manage band and character filter selection state with cascade cleanup:
- * - When bands change, filters out any selected characters whose band is no longer selected.
- * - When bands are cleared, clears characters as well.
- */
 export function useBandCharacterFilter<T extends BandCascadeCharacter>(
   characters: readonly T[],
   options?: UseBandCharacterFilterOptions,

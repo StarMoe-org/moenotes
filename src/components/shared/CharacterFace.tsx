@@ -7,11 +7,9 @@ import { useAssetUrl } from "@/lib/servers/use-content-server";
 interface Props {
   characterId: number;
   name: string;
-  /** True for characters whose face export is known to be absent (non-playable NPCs). */
   noFaceIcon?: boolean | undefined;
   className?: string;
   style?: CSSProperties;
-  /** Empty for a decorative face beside the character's name. */
   alt?: string;
   loading?: "eager" | "lazy";
 }
@@ -20,20 +18,16 @@ function firstCharacter(name: string): string {
   return Array.from(name.trim())[0]?.toUpperCase() ?? "?";
 }
 
-/**
- * A character's round face icon. Some characters (non-playable NPCs) have no face export; they and any failed
- * image show the name's first character instead of the browser's broken-image marker.
- */
 export default function CharacterFace({ characterId, name, noFaceIcon = false, className = "", style, alt = "", loading = "lazy" }: Props) {
   const assetUrl = useAssetUrl();
   const src = assetUrl(getCharacterFaceIconUrl(characterId));
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
-  const frame = `overflow-hidden bg-surface-container-highest ${className}`.trim();
+  const frame = `overflow-hidden bg-track ${className}`.trim();
   if (noFaceIcon || failed) {
     return (
       <span
-        className={`${frame} grid place-items-center text-title-medium text-on-surface-variant`}
+        className={`${frame} grid place-items-center text-subtitle text-muted`}
         style={style}
         title={name || undefined}
         role={alt ? "img" : undefined}

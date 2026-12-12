@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { withMd3 } from "@/components/md3/Md3Provider";
 import PrimaryTabs from "@/components/shared/PrimaryTabs";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
@@ -26,10 +25,6 @@ const TABS: Array<{ id: GuessTab; icon: "calendar" | "tune" }> = [
   { id: "free", icon: "tune" },
 ];
 
-/**
- * Guess the song: the daily challenge (questions, clips and leaderboards from starmoe-api) and free play (all in the
- * browser). `?tab=free`, or a free-play share link, opens free play; the daily challenge is the default.
- */
 function GuessMusicTool({ locale, songs, servers }: GuessMusicToolProps) {
   const tr = (key: string) => t(locale, `guessMusic.${key}`);
   const { showSpoiler, now } = useSpoilerSetting();
@@ -38,9 +33,7 @@ function GuessMusicTool({ locale, songs, servers }: GuessMusicToolProps) {
     return songs.filter((song) => !isSpoiler(song.startAt, now));
   }, [songs, showSpoiler, now]);
 
-  // The static HTML knows no address: it shows the default tab, and the address picks once mounted.
   const [tab, setTab] = useState<GuessTab>("daily");
-  // A run or a game is on screen: the tabs hide, so nothing keeps playing behind another tab.
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
@@ -71,7 +64,7 @@ function GuessMusicTool({ locale, songs, servers }: GuessMusicToolProps) {
           panelId="gm-tab-panel"
         />
       )}
-      <div id="gm-tab-panel" role="tabpanel" aria-labelledby={`gm-tab-${tab}`} className="gm-stack" style={{ gap: 16 }}>
+      <div id="gm-tab-panel" role={playing ? undefined : "tabpanel"} aria-labelledby={playing ? undefined : `gm-tab-${tab}`} className="gm-stack">
         {tab === "daily" ? (
           <DailyChallenge locale={locale} songs={visibleSongs} onPlayingChange={setPlaying} onPlayFree={() => choose("free")} />
         ) : (
@@ -82,4 +75,4 @@ function GuessMusicTool({ locale, songs, servers }: GuessMusicToolProps) {
   );
 }
 
-export default withMd3(GuessMusicTool);
+export default GuessMusicTool;

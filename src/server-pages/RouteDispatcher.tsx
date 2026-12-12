@@ -1,7 +1,6 @@
 import BreadcrumbSync from "@/components/shell/BreadcrumbSync";
 import type { AppLocale } from "@/config/locales";
 import { notFound } from "next/navigation";
-import { localizePath } from "@/i18n/routing";
 import type { DetailSemanticSeoData } from "@/lib/seo/entity-seo";
 import { isChapterSection } from "@/lib/story/sections";
 import AboutServerPage from "@/server-pages/AboutServerPage";
@@ -47,6 +46,7 @@ import {
   StoryDetailServerPage,
   SupportCardDetailServerPage,
 } from "@/server-pages/DetailServerPages";
+import BlogServerPage from "@/server-pages/BlogServerPage";
 import HomeServerPage from "@/server-pages/HomeServerPage";
 import {
   AssetViewerServerPage,
@@ -89,6 +89,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <HomeServerPage locale={locale} />
+        </>
+      );
+    case "blog":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <BlogServerPage locale={locale} />
         </>
       );
     case "about":
@@ -170,35 +177,35 @@ export default async function RouteDispatcher({
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <StoryServerPage locale={locale} category="main" titleKey={match.item.seo.titleKey} descriptionKey={match.item.seo.descriptionKey} />
+          <StoryServerPage locale={locale} category="main" titleKey={match.item.labelKey} />
         </>
       );
     case "story-event":
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <StoryServerPage locale={locale} category="event" titleKey={match.item.seo.titleKey} descriptionKey={match.item.seo.descriptionKey} />
+          <StoryServerPage locale={locale} category="event" titleKey={match.item.labelKey} />
         </>
       );
     case "story-friendship":
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <StoryServerPage locale={locale} category="friendship" titleKey={match.item.seo.titleKey} descriptionKey={match.item.seo.descriptionKey} />
+          <StoryServerPage locale={locale} category="friendship" titleKey={match.item.labelKey} />
         </>
       );
     case "story-birthday":
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <StoryServerPage locale={locale} category="birthday" titleKey="seo.birthdayStory.title" descriptionKey="seo.birthdayStory.description" />
+          <StoryServerPage locale={locale} category="birthday" titleKey={match.item.labelKey} />
         </>
       );
     case "story-other":
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <StoryServerPage locale={locale} category="other" titleKey={match.item.seo.titleKey} descriptionKey={match.item.seo.descriptionKey} />
+          <StoryServerPage locale={locale} category="other" titleKey={match.item.labelKey} />
         </>
       );
     case "story-chapter":
@@ -390,7 +397,7 @@ export default async function RouteDispatcher({
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <ChartDataServerPage locale={locale} localizedPathname={localizePath(pathname, locale)} />
+          <ChartDataServerPage locale={locale} />
         </>
       );
     case "event-tracker":
@@ -418,7 +425,7 @@ export default async function RouteDispatcher({
       return (
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
-          <SearchServerPage locale={locale} titleKey={match.item.seo.titleKey} descriptionKey={match.item.seo.descriptionKey} />
+          <SearchServerPage locale={locale} titleKey={match.item.labelKey} />
         </>
       );
     case "account":

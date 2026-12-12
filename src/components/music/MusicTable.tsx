@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { difficultyStyles } from "./difficulty-styles";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
@@ -9,7 +10,7 @@ import DataTable, { type DataTableColumn, type DataTableSort } from "@/component
 import { getBandSmallIconUrl, getCardTypeIconUrl, type CardType } from "@/lib/cards/assets";
 import { parseNumericSort, numericSortValue, type ListSort } from "@/lib/filter/list-sort";
 import type { MusicViewModel } from "@/lib/music/data";
-import { DIFFICULTY_CHIP_CLASSES, DIFFICULTY_SHORT_LABELS, MUSIC_DIFFICULTIES, type MusicDifficulty } from "@/lib/music/difficulty";
+import { DIFFICULTY_SHORT_LABELS, MUSIC_DIFFICULTIES, type MusicDifficulty } from "@/lib/music/difficulty";
 import { formatBpm, formatDuration, formatNumber, type ChartMetrics, type ChartMetricsIndex } from "@/lib/music/metrics";
 import { songTrack } from "@/lib/music/tracks";
 import { getRoutePathById } from "@/lib/route/registry";
@@ -24,20 +25,17 @@ interface MusicTableProps {
   locale: AppLocale;
   songs: readonly MusicViewModel[];
   metrics: ChartMetricsIndex;
-  /** The chart the per-chart figures describe (the difficulty filter's, else Expert). */
   focus: MusicDifficulty;
   titleOf: (song: MusicViewModel) => string;
   assetUrl: (url: string) => string;
   categoryName: (id: number) => string;
   timeZone: string | null;
-  /** The list's sort (useListSort), shown and changed by the headers. */
   sort: ListSort;
   onSort: (sort: ListSort) => void;
   onOpen?: () => void;
   empty?: ReactNode;
 }
 
-/** Table header keys whose sort is a list sort; the others order the table only by these. */
 const HEADER_SORTS: Readonly<Record<string, string>> = {
   title: "name",
   release: "date",
@@ -49,7 +47,6 @@ const HEADER_SORTS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(MUSIC_DIFFICULTIES.map((difficulty) => [`level-${difficulty}`, `field:level-${difficulty}`])),
 };
 
-/** The table's header state for a list sort. */
 export function tableSortOf(sort: ListSort): DataTableSort | null {
   if (sort === "nameAsc" || sort === "nameDesc") return { key: "title", direction: sort === "nameAsc" ? "asc" : "desc" };
   if (sort === "dateAsc" || sort === "dateDesc") return { key: "release", direction: sort === "dateAsc" ? "asc" : "desc" };
@@ -59,7 +56,6 @@ export function tableSortOf(sort: ListSort): DataTableSort | null {
   return key ? { key, direction: numeric.direction } : null;
 }
 
-/** The list sort a header click asks for. */
 export function listSortOf(sort: DataTableSort | null): ListSort {
   if (!sort) return "default";
   const target = HEADER_SORTS[sort.key];
@@ -71,7 +67,6 @@ export function listSortOf(sort: DataTableSort | null): ListSort {
 
 const dash = "—";
 
-/** Every song as a row: title, play, attribute, band, each level, length, BPM, notes, NPS, category, credits, release. */
 export default function MusicTable({ locale, songs, metrics, focus, titleOf, assetUrl, categoryName, timeZone, sort, onSort, onOpen, empty }: MusicTableProps) {
   const figures = (song: MusicViewModel): ChartMetrics | null => chartMetricsOf(metrics, song, focus);
   const levelOf = (song: MusicViewModel, difficulty: MusicDifficulty) => song.difficulties.find((entry) => entry.difficulty === difficulty)?.displayLevel ?? null;
@@ -83,9 +78,9 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
       sticky: true,
       sortValue: titleOf,
       render: (song) => (
-        <span className="flex min-w-[12rem] max-w-[18rem] items-center gap-2.5">
-          <img className="h-9 w-9 shrink-0 rounded-shape-sm border border-outline-variant object-cover" src={assetUrl(song.jacketUrl)} alt="" loading="lazy" />
-          <span className="truncate font-bold" title={titleOf(song)}>{titleOf(song)}</span>
+        <span className="flex min-w-36 max-w-60 items-center gap-2">
+          <img className="size-9 shrink-0 object-cover" src={assetUrl(song.jacketUrl)} alt="" loading="lazy" />
+          <span className="truncate font-medium" title={titleOf(song)}>{titleOf(song)}</span>
         </span>
       ),
     },
@@ -96,7 +91,7 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
       width: "3rem",
       render: (song) => {
         const track = songTrack(song, titleOf(song), assetUrl);
-        return track ? <AudioPlayButton locale={locale} track={track} size="sm" /> : <span className="text-on-surface-variant">{dash}</span>;
+        return track ? <AudioPlayButton locale={locale} track={track} size="sm" /> : <span className="text-muted">{dash}</span>;
       },
     },
     {
@@ -111,13 +106,13 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
       render: (song) => song.bandName ? (
         <span className="flex items-center gap-1.5 whitespace-nowrap">
           {song.bandId > 0 && <img className="h-5 w-auto shrink-0 object-contain" src={assetUrl(getBandSmallIconUrl(song.bandId))} alt="" aria-hidden="true" />}
-          <span className="max-w-[9rem] truncate text-body-small">{song.bandName}</span>
+          <span className="max-w-[9rem] truncate text-caption">{song.bandName}</span>
         </span>
       ) : dash,
     },
     ...MUSIC_DIFFICULTIES.map((difficulty): DataTableColumn<MusicViewModel> => ({
       key: `level-${difficulty}`,
-      header: <span className={`inline-block rounded border px-1 ${DIFFICULTY_CHIP_CLASSES[difficulty]}`} title={t(locale, `music.difficultyLevels.${difficulty}`)}>{DIFFICULTY_SHORT_LABELS[difficulty]}</span>,
+      header: <span className={`font-medium ${difficultyStyles[difficulty].labelColor}`} title={t(locale, `music.difficultyLevels.${difficulty}`)}>{DIFFICULTY_SHORT_LABELS[difficulty]}</span>,
       numeric: true,
       sortValue: (song) => levelOf(song, difficulty),
       render: (song) => levelOf(song, difficulty) ?? dash,
@@ -137,7 +132,7 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
       header: t(locale, "music.table.category"),
       sortValue: (song) => song.categoryIds?.[0],
       initialDirection: "asc",
-      render: (song) => <span className="whitespace-nowrap text-body-small">{(song.categoryIds ?? []).map(categoryName).join(" / ") || dash}</span>,
+      render: (song) => <span className="whitespace-nowrap text-caption">{(song.categoryIds ?? []).map(categoryName).join(" / ") || dash}</span>,
     },
     { key: "composer", header: t(locale, "music.composer"), render: (song) => <CreditCell value={song.composer} /> },
     { key: "lyricist", header: t(locale, "music.lyricist"), render: (song) => <CreditCell value={song.lyricist} /> },
@@ -147,7 +142,7 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
       header: t(locale, "music.releaseDate"),
       initialDirection: "desc",
       sortValue: (song) => song.startAt,
-      render: (song) => <span className="whitespace-nowrap text-body-small">{song.startAt ? formatMasterDay(song.startAt, locale, timeZone) : dash}</span>,
+      render: (song) => <span className="whitespace-nowrap text-caption">{song.startAt ? formatMasterDay(song.startAt, locale, timeZone) : dash}</span>,
     },
   ];
   return (
@@ -170,5 +165,5 @@ export default function MusicTable({ locale, songs, metrics, focus, titleOf, ass
 }
 
 function CreditCell({ value }: { value: string }) {
-  return <span className="block max-w-[11rem] truncate text-body-small text-on-surface-variant" title={value}>{value || dash}</span>;
+  return <span className="block max-w-[11rem] truncate text-caption text-muted" title={value}>{value || dash}</span>;
 }

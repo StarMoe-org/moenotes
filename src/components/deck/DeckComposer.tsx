@@ -1,23 +1,19 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import { Icon } from "@/components/shared/icons";
 import "@/styles/deck-composer.css";
 
 export interface DeckComposerGoal {
   id: string;
   title: string;
-  /** What the goal answers. */
   description: string;
   icon?: ReactNode;
   disabled?: boolean | undefined;
-  /** A short tag next to the title, e.g. why the goal is unavailable. */
   badge?: string | undefined;
 }
 export interface DeckComposerGoalGroup {
   id: string;
   title: string;
-  /** Shown instead of goals when the group has none. */
   empty?: string | undefined;
   goals: readonly DeckComposerGoal[];
 }
@@ -29,16 +25,10 @@ export interface DeckComposerProps {
   labels: { setup: string; collection: string; goal: string; conditions: string; results: string };
   collection: ReactNode;
   conditions: ReactNode;
-  /** The run button, its blockers and engine notices; it stays at the foot of the setup. */
   run: ReactNode;
   results: ReactNode;
 }
 
-/**
- * The deck workbench: the setup (card pool, goal, conditions, run) beside the results. Wide containers keep the setup in
- * view while the results scroll; narrow ones stack them with the run action pinned to the bottom of the screen. The
- * caller owns every fact, constraint, modal and action.
- */
 export default function DeckComposer({ goalGroups, selectedGoal, onGoalChange, labels, collection, conditions, run, results }: DeckComposerProps) {
   const id = useId();
   const selected = goalGroups.flatMap(group => group.goals).find(goal => goal.id === selectedGoal);
@@ -46,12 +36,12 @@ export default function DeckComposer({ goalGroups, selectedGoal, onGoalChange, l
     <div className="dc-composer">
       <div className="dc-bench">
         <aside className="dc-setup" aria-label={labels.setup}>
-          <section className="dc-card dc-collection" aria-labelledby={`${id}-collection`}>
-            <h2 id={`${id}-collection`} className="dc-card-title">{labels.collection}</h2>
+          <section aria-labelledby={`${id}-collection`}>
+            <h2 id={`${id}-collection`}>{labels.collection}</h2>
             {collection}
           </section>
-          <section className="dc-card dc-goal-section" aria-labelledby={`${id}-goal`}>
-            <h2 id={`${id}-goal`} className="dc-card-title">{labels.goal}</h2>
+          <section aria-labelledby={`${id}-goal`}>
+            <h2 id={`${id}-goal`}>{labels.goal}</h2>
             {goalGroups.map(group => (
               <div className="dc-goal-group" key={group.id} role="group" aria-labelledby={`${id}-goal-${group.id}`}>
                 <h3 className="dc-goal-group-title" id={`${id}-goal-${group.id}`}>{group.title}</h3>
@@ -59,7 +49,7 @@ export default function DeckComposer({ goalGroups, selectedGoal, onGoalChange, l
                   <div className="dc-goals">
                     {group.goals.map(goal => (
                       <button
-                        className="dc-goal md3-state"
+                        className="dc-goal interactive"
                         type="button"
                         key={goal.id}
                         aria-pressed={selectedGoal === goal.id}
@@ -74,27 +64,20 @@ export default function DeckComposer({ goalGroups, selectedGoal, onGoalChange, l
                     ))}
                   </div>
                 ) : (
-                  group.empty && <p className="dc-goal-empty">{group.empty}</p>
+                  group.empty && <p className="dc-field-hint">{group.empty}</p>
                 )}
               </div>
             ))}
-            {selected && (
-              <div className="dc-goal-description" aria-live="polite">
-                <Icon name="info" className="dc-goal-description-icon" />
-                <p>{selected.description}</p>
-              </div>
-            )}
+            {selected && <p className="dc-field-hint" aria-live="polite">{selected.description}</p>}
           </section>
-          <section className="dc-card dc-settings-card" aria-labelledby={`${id}-conditions`}>
-            <div className="dc-settings">
-              <h2 id={`${id}-conditions`} className="dc-card-title">{labels.conditions}</h2>
-              <div className="dc-conditions">{conditions}</div>
-            </div>
-            <div className="dc-run">{run}</div>
+          <section aria-labelledby={`${id}-conditions`}>
+            <h2 id={`${id}-conditions`}>{labels.conditions}</h2>
+            <div className="dc-conditions">{conditions}</div>
           </section>
+          <div className="dc-run">{run}</div>
         </aside>
-        <section className="dc-results dc-team" aria-labelledby={`${id}-results`}>
-          <h2 id={`${id}-results`} className="dc-results-title">{labels.results}</h2>
+        <section className="dc-results" aria-labelledby={`${id}-results`}>
+          <h2 id={`${id}-results`}>{labels.results}</h2>
           {results}
         </section>
       </div>

@@ -1,222 +1,67 @@
-/* Reward hues are Material 3 roles, so they follow the color scheme and a band seed. */
 .rm-mix, .rm-breakdown, .rm-summary, .rm-ties, .rm-basis {
-  --rm-event-points: var(--md-sys-color-primary);
-  --rm-challenge-points: var(--md-sys-color-category3);
-  --rm-event-items: var(--md-sys-color-category4);
+  --rm-event-points: var(--primary);
+  --rm-challenge-points: var(--category3);
+  --rm-event-items: var(--category4);
 }
 [data-reward="eventPoints"] { --rm-color: var(--rm-event-points); }
 [data-reward="challengePoints"] { --rm-color: var(--rm-challenge-points); }
 [data-reward="eventItems"] { --rm-color: var(--rm-event-items); }
 
-.rm-mix {
+.rm-mix, .rm-section, .rm-row, .rm-detail, .rm-breakdown, .rm-ties, .rm-basis {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-  margin: 0;
-  padding: 12px;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container);
 }
-.rm-mix-head { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
-.rm-section { display: grid; gap: 6px; min-width: 0; }
-.dc-composer .rm-mix p { margin: 0; }
-.dc-composer .rm-mix .rm-part {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-medium-size);
-  line-height: var(--md-sys-typescale-label-medium-line-height);
-  font-weight: 500;
+.rm-mix { container: reward-options / inline-size; }
+.rm-mix-head, .rm-head, .rm-rate, .rm-formula, .rm-summary, .rm-ties ol, .rm-ties li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-
-/* The goal's own reward: three selectable M3 cards */
-.rm-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rm-mix-head, .rm-head { justify-content: space-between; }
+.rm-section { gap: 4px; }
+.rm-part, .rm-name small, .rm-spent, .rm-rate, .rm-tie, .rm-formula-label, .rm-op, .rm-then, .rm-legend dt, .rm-legend dd small, .rm-ties li, .rm-basis-rate span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.rm-part, .rm-formula-label { font-weight: 500; }
+.rm-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rm-main-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
-  min-height: 48px;
-  padding: 8px 10px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  font: inherit;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-bottom: 2px solid var(--divider);
+  background: transparent;
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
-    background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
 }
-.rm-main-option[aria-checked="false"] .rm-mark { opacity: 0.72; }
-.rm-main-option[aria-checked="true"] {
-  border-color: var(--rm-color);
-  background: color-mix(in oklab, var(--rm-color) 12%, var(--md-sys-color-surface));
-  box-shadow: inset 0 0 0 1px var(--rm-color);
-}
-.rm-main-option:disabled {
-  cursor: not-allowed;
-  border-style: dashed;
-  opacity: 0.45;
-}
-.rm-main-option:focus-visible {
-  outline: 3px solid var(--md-sys-color-secondary);
-  outline-offset: 2px;
-}
-@media (max-width: 420px) {
-  .rm-main-option { flex-direction: column; align-items: flex-start; gap: 4px; }
-}
-
-/* One reward per row: what it is, how it counts, and the inputs of that way. */
-.rm-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.rm-row {
-  position: relative;
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding: 10px 12px 10px 14px;
-  overflow: hidden;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface);
-  transition: border-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
-    background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
-}
-.rm-row::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: var(--rm-color);
-  opacity: 0.24;
-  transition: opacity var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
-}
-.rm-row:is([data-role="convert"], [data-role="tieBreak"]) {
-  border-color: color-mix(in oklab, var(--rm-color) 42%, var(--md-sys-color-outline-variant));
-  background: color-mix(in oklab, var(--rm-color) 5%, var(--md-sys-color-surface));
-}
-.rm-row[data-role="convert"]::before { opacity: 1; }
-.rm-row[data-role="tieBreak"]::before { opacity: 0.6; }
-.rm-row[data-offered="false"] { border-style: dashed; background: var(--md-sys-color-surface-container-low); }
-
-.rm-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-width: 0;
-  min-height: 36px;
-}
-.rm-mix .rm-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.rm-mark {
-  display: grid;
-  place-items: center;
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--md-sys-shape-corner-small);
-  color: var(--rm-color);
-  background: color-mix(in oklab, var(--rm-color) 14%, var(--md-sys-color-surface));
-}
+.rm-main-option[aria-checked="true"] { border-color: var(--rm-color); background: var(--subtle); }
+.rm-main-option:disabled { opacity: .5; border-bottom-style: dashed; cursor: not-allowed; }
+.rm-main-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.rm-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.rm-row, .rm-formula, .rm-breakdown, .rm-ties, .rm-basis { border-top: 1px solid var(--divider); padding-top: 8px; }
+.rm-row { padding-bottom: 8px; }
+.rm-row[data-offered="false"] { border-top-style: dashed; }
+.rm-pick, .rm-chip, .rm-then, .rm-legend dt { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rm-mark { flex: none; color: var(--rm-color); }
 .rm-mark svg { width: 16px; height: 16px; }
-.rm-row[data-role="off"] .rm-mark { opacity: 0.68; }
-.rm-name { display: grid; min-width: 0; }
-.rm-name strong {
-  font-size: var(--md-sys-typescale-label-large-size);
-  line-height: 18px;
-  font-weight: 500;
-}
-.rm-name small {
-  overflow: hidden;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: 16px;
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rm-spent {
-  margin-left: auto;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
-}
-.rm-roles-wrap { margin-left: auto; }
-
-.rm-detail {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-}
-.rm-rate {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  font-variant-numeric: tabular-nums;
-}
-.rm-rate-unit {
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-label-large-size);
-  font-weight: 500;
-}
-.rm-tie {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
-}
-
-.dc-composer .rm-formula, .rm-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-}
-.dc-composer .rm-formula {
-  padding: 8px 12px;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-  font-size: var(--md-sys-typescale-body-small-size);
-}
-.rm-formula-label {
-  margin-right: 2px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-weight: 500;
-}
-.rm-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 2px 10px;
-  border-radius: var(--md-sys-shape-corner-full);
-  color: var(--rm-color);
-  background: color-mix(in oklab, var(--rm-color) 14%, var(--md-sys-color-surface));
-  font-size: var(--md-sys-typescale-label-medium-size);
-  line-height: 18px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+.rm-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.rm-name strong, .rm-rate-unit, .rm-ties li strong { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
+.rm-spent, .rm-roles-wrap { margin-left: auto; }
+.rm-rate, .rm-chip, .rm-legend, .rm-ties li strong, .rm-basis-rate strong { font-variant-numeric: tabular-nums; }
+.rm-tie { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.rm-chip { flex-wrap: wrap; gap: 4px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .rm-chip b { font-weight: 500; }
-.dr-objective .rm-summary :is(.rm-chip, .rm-chip span) { color: var(--rm-color); }
-.rm-op { color: var(--md-sys-color-on-surface-variant); font-weight: 500; }
-:is(.rm-formula, .dr-objective) .rm-then {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-small-size);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.rm-then::before {
+.rm-chip::before, .rm-dot { content: ""; flex: 0 0 8px; width: 8px; height: 8px; background: var(--rm-color); }
+.rm-then::before, .rm-ties li + li::before {
   content: "";
   width: 5px;
   height: 5px;
@@ -224,166 +69,24 @@
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
 }
-.dc-composer .rm-mix .rm-issue {
-  color: var(--md-sys-color-error);
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
-}
-
-/* A team's total, split by reward. */
-:is(.rm-breakdown, .rm-ties) {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding: 12px;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface);
-}
-.dc-composer :is(.rm-breakdown, .rm-ties) h4 {
-  margin: 0;
-  font-size: var(--md-sys-typescale-title-small-size);
-  line-height: var(--md-sys-typescale-title-small-line-height);
-  font-weight: 500;
-}
-.rm-bar {
-  display: flex;
-  gap: 2px;
-  height: 10px;
-  overflow: hidden;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-surface-container-highest);
-}
-.rm-bar span {
-  flex: 0 1 0;
-  min-width: 4px;
-  background: var(--rm-color);
-  transition: flex-grow var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-standard);
-}
-.rm-legend {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-}
-.rm-legend dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-medium-size);
-}
-.rm-legend dt span {
-  margin-left: auto;
-  color: var(--rm-color);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.rm-dot {
-  flex: 0 0 8px;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--md-sys-shape-corner-extra-small);
-  background: var(--rm-color);
-}
-.rm-legend dd {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  margin: 0;
-  padding-left: 14px;
-}
-.rm-legend dd strong {
-  font-size: var(--md-sys-typescale-title-medium-size);
-  line-height: var(--md-sys-typescale-title-medium-line-height);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.rm-legend dd small {
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-/* The rewards compared between teams with equal totals, in their order. */
-.rm-ties {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px 14px;
-}
-.rm-ties ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rm-ties li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-body-small-size);
-}
-.rm-ties li strong {
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--md-sys-typescale-body-medium-size);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.rm-ties li + li::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  margin-right: 8px;
-  border: solid var(--md-sys-color-on-surface-variant);
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-}
-
-/* What a challenge point counted as, and the team that says so. */
-.rm-basis {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in oklab, var(--rm-color) 38%, var(--md-sys-color-outline-variant));
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: color-mix(in oklab, var(--rm-color) 6%, var(--md-sys-color-surface-container-low));
-}
-.dc-composer .rm-basis p { margin: 0; }
-.rm-basis-rate {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-size: var(--md-sys-typescale-body-small-size);
-  line-height: var(--md-sys-typescale-body-small-line-height);
-}
-.rm-basis-rate strong {
-  color: var(--rm-color);
-  font-size: var(--md-sys-typescale-title-small-size);
-  line-height: var(--md-sys-typescale-title-small-line-height);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.rm-basis-rate span {
-  color: var(--md-sys-color-on-surface-variant);
-  overflow-wrap: anywhere;
-}
-.rm-basis details { min-width: 0; font-size: var(--md-sys-typescale-body-small-size); }
-.rm-basis summary {
-  width: fit-content;
-  color: var(--md-sys-color-primary);
-  font-weight: 500;
-  cursor: pointer;
-}
+.rm-issue { color: var(--error); font-size: 12px; }
+.rm-breakdown h4, .rm-ties h4 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.rm-bar { display: flex; gap: 2px; height: 8px; overflow: hidden; background: var(--track); }
+.rm-bar span { flex: 0 1 0; min-width: 4px; background: var(--rm-color); }
+.rm-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr)); gap: 8px 16px; margin: 0; }
+.rm-legend dt span { margin-left: auto; font-weight: 500; }
+.rm-legend dd { display: grid; min-width: 0; margin: 0; padding-left: 16px; overflow-wrap: anywhere; }
+.rm-legend dd strong { font-size: 16px; line-height: 24px; font-weight: 500; }
+.rm-ties { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
+.rm-ties ol { margin: 0; padding: 0; list-style: none; }
+.rm-basis-rate { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.rm-basis-rate strong { font-size: 14px; font-weight: 500; }
+.rm-basis details { min-width: 0; font-size: 12px; }
+.rm-basis summary { width: fit-content; color: var(--primary); font-weight: 500; cursor: pointer; }
 .rm-basis details[open] summary { margin-bottom: 8px; }
 
-@media (max-width: 440px) {
+@container reward-options (max-width: 360px) {
+  .rm-main-option { flex-direction: column; align-items: flex-start; }
   .rm-roles-wrap { flex: 1 1 100%; margin-left: 0; }
   .rm-roles-wrap .dc-segmented { width: 100%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rm-main-option, .rm-row, .rm-row::before, .rm-bar span { transition: none; }
 }

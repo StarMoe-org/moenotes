@@ -3,7 +3,7 @@ import "@/styles/global.css";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
-import NextMd3Registry from "@/components/md3/NextMd3Registry";
+import ThemeRegistry from "@/components/ThemeRegistry";
 import AppShell from "@/components/shell/AppShell";
 import { analyticsConfig, googleAnalyticsScriptSrc, isGoogleAnalyticsEnabled } from "@/config/analytics";
 import { DEFAULT_LOCALE, HTML_LANG, isAppLocale, type AppLocale } from "@/config/locales";
@@ -11,13 +11,13 @@ import { siteConfig } from "@/config/site";
 import { getLocaleFromPathname, stripLocaleFromPathname } from "@/i18n/routing";
 import { buildAccountBootstrapScript } from "@/lib/account/bootstrap";
 import { buildMediaQueryCompatScript } from "@/lib/browser/media-query-compat";
-import { buildFilterBootstrapScript } from "@/lib/filter/bootstrap";
 import { resolveRequestMasterDataManifest } from "@/lib/masterdata/request-refresh";
-import { md3ThemeVariablesCss } from "@/lib/md3/theme-vars";
-import { findRouteMatch, getNavigationGroupId } from "@/lib/route/registry";
+import { themeStyles } from "@/lib/theme/theme-vars";
+import { getNavigationGroupId } from "@/lib/route/registry";
 import { buildNavGroupBootstrapScript, buildThemeBootstrapScript } from "@/lib/settings/apply-theme";
 import { SPOILER_REFERENCE_NOW } from "@/lib/settings/spoiler-reference";
 
+const themeVarsCss = themeStyles();
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.baseUrl),
 };
@@ -40,8 +40,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const themeScript = buildThemeBootstrapScript();
   const navGroupScript = buildNavGroupBootstrapScript(getNavigationGroupId(canonicalPath));
   const accountScript = buildAccountBootstrapScript();
-  const filterScript = buildFilterBootstrapScript(Boolean(findRouteMatch(canonicalPath)?.item.filterTitleKey));
-  const themeVarsCss = `@layer mui{${md3ThemeVariablesCss()}}`;
 
   const gaMeasurementId = analyticsConfig.googleAnalytics.measurementId;
   const googleAnalyticsBootstrapScript = isGoogleAnalyticsEnabled
@@ -52,7 +50,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html
       lang={HTML_LANG[locale]}
       data-locale={locale}
-      data-scroll-behavior="smooth"
       data-spoiler-now={SPOILER_REFERENCE_NOW}
       data-masterdata-version={manifest?.dataVersion || undefined}
       data-masterdata-regions={serializedRegions}
@@ -60,14 +57,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       <head>
         <style dangerouslySetInnerHTML={{ __html: "@layer theme, base, mui, components, utilities;" }} />
-        <style data-md3-theme-vars="" dangerouslySetInnerHTML={{ __html: themeVarsCss }} />
+        <style data-theme-vars="" dangerouslySetInnerHTML={{ __html: themeVarsCss }} />
         <meta name="color-scheme" content="light dark" />
         <script data-cfasync="false" dangerouslySetInnerHTML={{ __html: mediaQueryCompatScript }} />
         <script data-cfasync="false" dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script data-cfasync="false" dangerouslySetInnerHTML={{ __html: navGroupScript }} />
         <script data-cfasync="false" dangerouslySetInnerHTML={{ __html: accountScript }} />
-        <script data-cfasync="false" dangerouslySetInnerHTML={{ __html: filterScript }} />
-        <meta name="theme-color" content="#FBF8FD" />
+        <meta name="theme-color" content="#1976d2" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -81,12 +77,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </>
         )}
       </head>
-      <body className="min-h-screen bg-surface text-on-surface antialiased selection:bg-primary/20 selection:text-on-surface">
-        <NextMd3Registry>
+      <body className="min-h-screen bg-page text-ink antialiased selection:bg-primary/20 selection:text-ink">
+        <ThemeRegistry>
           <AppShell locale={locale} pathname={canonicalPath}>
             {children}
           </AppShell>
-        </NextMd3Registry>
+        </ThemeRegistry>
       </body>
     </html>
   );

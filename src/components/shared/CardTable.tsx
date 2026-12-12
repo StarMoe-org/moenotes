@@ -14,11 +14,9 @@ import { formatMasterDate } from "@/lib/schedule";
 import { useDisplayTimeZone } from "@/lib/schedule/use-display-time-zone";
 import { useAssetUrl } from "@/lib/servers/use-content-server";
 
-/** One row of a card list's table view: a member or a support card. */
 export interface CardTableRow {
   id: number;
   title: string;
-  /** The characters on the card (one for a member card). */
   characterNames: string;
   bandName: string;
   rarity: number;
@@ -38,16 +36,13 @@ export interface CardTableRow {
 interface Props {
   locale: AppLocale;
   rows: readonly CardTableRow[];
-  /** `cards` or `support-cards`: the detail route each row opens. */
   routeId: "cards" | "support-cards";
   servers: readonly GameServer[];
-  /** The list's sort: the headers show it and change it, so the table and the other views agree. */
   sort: ListSort;
   onSortChange: (sort: ListSort) => void;
   onOpen?: () => void;
 }
 
-/** The card lists' table view (rows already filtered and sorted by the list). */
 export default function CardTable({ locale, rows, routeId, servers, sort, onSortChange, onOpen }: Props) {
   const assetUrl = useAssetUrl();
   const timeZone = useDisplayTimeZone();
@@ -61,7 +56,7 @@ export default function CardTable({ locale, rows, routeId, servers, sort, onSort
       sortValue: (row) => row.title,
       render: (row) => (
         <span className="flex min-w-[12rem] items-center gap-2.5">
-          <img className="h-10 w-10 shrink-0 rounded-shape-sm border border-outline-variant/60 bg-surface-container-highest object-cover" src={assetUrl(row.thumbnailUrl)} alt="" loading="lazy" />
+          <img className="h-10 w-10 shrink-0 rounded border border-divider/60 bg-track object-cover" src={assetUrl(row.thumbnailUrl)} alt="" loading="lazy" />
           <span className="min-w-0">
             <span className="block max-w-[16rem] truncate font-bold">{row.title}</span>
             <ServerAvailabilityBadge locale={locale} entity={row} servers={servers} />
@@ -70,7 +65,7 @@ export default function CardTable({ locale, rows, routeId, servers, sort, onSort
       ),
     },
     { key: "character", header: t(locale, "cards.table.character"), render: (row) => <span className="whitespace-nowrap">{row.characterNames}</span> },
-    { key: "band", header: t(locale, "cards.band"), render: (row) => <span className="whitespace-nowrap text-on-surface-variant">{row.bandName}</span> },
+    { key: "band", header: t(locale, "cards.band"), render: (row) => <span className="whitespace-nowrap text-muted">{row.bandName}</span> },
     {
       key: "rarity",
       header: t(locale, "cards.rarity"),
@@ -95,7 +90,7 @@ export default function CardTable({ locale, rows, routeId, servers, sort, onSort
       header: t(locale, "cards.detailReleasedAt"),
       initialDirection: "desc",
       sortValue: (row) => row.startAt,
-      render: (row) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-on-surface-variant">{row.startAt ? formatMasterDate(row.startAt, locale, false, timeZone) : "—"}</span>,
+      render: (row) => <span className="whitespace-nowrap font-mono text-xs tabular-nums text-muted">{row.startAt ? formatMasterDate(row.startAt, locale, false, timeZone) : "—"}</span>,
     },
     ];
   }, [locale, assetUrl, servers, timeZone]);

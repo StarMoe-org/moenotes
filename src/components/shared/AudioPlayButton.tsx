@@ -9,12 +9,10 @@ export interface AudioPlayButtonProps {
   locale: AppLocale;
   track: AudioTrack;
   size?: "sm" | "md" | "lg";
-  /** Print the state next to the icon ("Play" / "Pause" …). */
   showLabel?: boolean;
   className?: string;
 }
 
-/** This track's status in the site-wide player (`idle` while another track is current). Re-renders only on its changes. */
 function useTrackStatus(trackId: string): AudioStatus {
   return useSyncExternalStore(
     (onChange) => subscribe(() => onChange()),
@@ -26,9 +24,8 @@ function useTrackStatus(trackId: string): AudioStatus {
   );
 }
 
-const sizeClass = { sm: "md3-icon-button--small", md: "", lg: "h-12 w-12" } as const;
+const sizeClass = { sm: "icon-button-small", md: "", lg: "h-12 w-12" } as const;
 
-/** Play/pause one track through the site-wide player; starting it stops whatever else was playing. */
 export default function AudioPlayButton({ locale, track, size = "md", showLabel = false, className = "" }: AudioPlayButtonProps) {
   const status = useTrackStatus(track.id);
   const active = status === "playing" || status === "loading";
@@ -53,8 +50,8 @@ export default function AudioPlayButton({ locale, track, size = "md", showLabel 
       aria-label={showLabel ? undefined : name}
       aria-pressed={active}
       title={name}
-      className={`${showLabel ? "md3-button md3-button--tonal" : `md3-icon-button md3-icon-button--tonal ${sizeClass[size]}`} ${
-        status === "error" ? "bg-error-container text-on-error-container" : ""
+      className={`${showLabel ? "button button-secondary" : `icon-button button-secondary ${sizeClass[size]}`} ${
+        status === "error" ? "bg-error-light text-error-text" : ""
       } ${className}`}
     >
       {icon}

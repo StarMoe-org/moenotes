@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
+import type { GameServer } from "@/config/servers";
+import { Icon } from "@/components/shared/icons";
 import Modal from "@/components/shared/Modal";
+import ServerScope from "@/components/shared/ServerScope";
 import { t } from "@/i18n";
 import {
   HOME_LAYOUT_CHANGED_EVENT,
   applyHomeLayout,
   defaultHomeLayout,
+  homeModuleRows,
   isDefaultHomeLayout,
   moveHomeModule,
   readHomeLayout,
@@ -16,95 +20,102 @@ import {
   type HomeLayout,
   type HomeModuleId,
 } from "@/lib/home/layout";
+import { useContentServer } from "@/lib/servers/use-content-server";
+
+export const CompactHomeRewards = createContext(false);
 
 interface Props {
   locale: AppLocale;
+  servers: readonly GameServer[];
+  announcement: ReactNode;
+  modules: Record<HomeModuleId, ReactNode>;
 }
 
-/** The "Customize" button of the home page and its dialog: reorder and hide the home modules. */
-export default function HomeLayoutEditor({ locale }: Props) {
+export default function HomeLayoutEditor({ locale, servers, announcement, modules }: Props) {
+  const server = useContentServer(locale, servers);
   const [open, setOpen] = useState(false);
   const [layout, setLayout] = useState<HomeLayout>(defaultHomeLayout);
 
   useEffect(() => {
     const stored = readHomeLayout();
     setLayout(stored);
-    // The head script applied it before the first paint; this keeps the style element in sync after hydration.
     applyHomeLayout(stored);
     const sync = (event: Event) => setLayout((event as CustomEvent<HomeLayout>).detail);
     window.addEventListener(HOME_LAYOUT_CHANGED_EVENT, sync);
     return () => window.removeEventListener(HOME_LAYOUT_CHANGED_EVENT, sync);
   }, []);
 
-  const update = (next: HomeLayout) => {
-    setLayout(next);
-    saveHomeLayout(next);
-  };
-
+  const available = layout.order.filter((id) => modules[id] != null);
+  const rows = homeModuleRows(available.filter((id) => !layout.hidden.includes(id)));
+  const compactRewards = rows.some((row) => row.length === 2 && row.includes("birthdays") && row.includes("rewards"));
+  const canReset = !isDefaultHomeLayout(layout);
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="md3-button md3-button--outlined md3-button--small"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
-        {t(locale, "home.layout.customize")}
-      </button>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <div className="mb-3 flex items-start justify-end gap-2 border-b border-divider pb-2">
+        {announcement}
+        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={t(locale, "home.layout.customize")} className="button button-flat shrink-0 max-sm:min-w-10">
+          <Icon name="tune" />
+          <span className="hidden sm:inline">{t(locale, "home.layout.customize")}</span>
+        </button>
+      </div>
+      <CompactHomeRewards value={compactRewards}>
+        <div className="@container/home">
+          <div className="grid grid-cols-1 items-start gap-4 md:gap-6 @min-[46rem]/home:grid-cols-2" data-density-section="">
+            {rows.flatMap((row) => row.map((id) => {
+              const span = row.length === 1 ? "col-span-full" : row.length === 3 && id === "rewards" ? "@min-[46rem]/home:row-span-2" : "";
+              return (
+                <div key={id} data-home-module={id} className={`min-w-0 empty:hidden ${span}`}>
+                  {modules[id]}
+                </div>
+              );
+            }))}
+          </div>
+        </div>
+      </CompactHomeRewards>
       <Modal isOpen={open} onClose={() => setOpen(false)} title={t(locale, "home.layout.title")} closeLabel={t(locale, "actions.close")} size="sm">
-        <p className="mb-4 text-body-small leading-5 text-on-surface-variant">{t(locale, "home.layout.description")}</p>
-        <ol className="space-y-2">
-          {layout.order.map((id, index) => (
-            <ModuleRow
-              key={id}
-              locale={locale}
-              id={id}
-              hidden={layout.hidden.includes(id)}
-              first={index === 0}
-              last={index === layout.order.length - 1}
-              onMove={(step) => update(moveHomeModule(layout, id, step))}
-              onToggle={() => update(toggleHomeModule(layout, id))}
-            />
-          ))}
+        <ol className="divide-y divide-divider">
+          {available.map((id, index) => {
+            const name = t(locale, `home.layout.modules.${id}`);
+            const hidden = layout.hidden.includes(id);
+            return (
+              <li key={id} className="flex min-h-12 items-center gap-1">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2">
+                  <input type="checkbox" checked={!hidden} onChange={() => saveHomeLayout(toggleHomeModule(layout, id))} className="checkbox" />
+                  <span className={`text-sm ${hidden ? "text-muted line-through" : "text-ink"}`}>{name}</span>
+                </label>
+                <button
+                  type="button"
+                  className="icon-button"
+                  disabled={index === 0}
+                  onClick={() => saveHomeLayout(moveHomeModule(layout, id, -1, available))}
+                  aria-label={t(locale, "home.layout.moveUp", { name })}
+                >
+                  <Icon name="chevronUp" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  disabled={index === available.length - 1}
+                  onClick={() => saveHomeLayout(moveHomeModule(layout, id, 1, available))}
+                  aria-label={t(locale, "home.layout.moveDown", { name })}
+                >
+                  <Icon name="chevronDown" />
+                </button>
+              </li>
+            );
+          })}
         </ol>
-        <div className="mt-5 flex justify-end">
+        <div className="mt-4 flex justify-end">
           <button
             type="button"
-            disabled={isDefaultHomeLayout(layout)}
-            onClick={() => update(defaultHomeLayout())}
-            className="md3-button md3-button--outlined"
+            aria-disabled={!canReset}
+            onClick={() => canReset && saveHomeLayout(defaultHomeLayout())}
+            className="button button-flat"
           >
             {t(locale, "home.layout.reset")}
           </button>
         </div>
       </Modal>
-    </>
-  );
-}
-
-function ModuleRow({ locale, id, hidden, first, last, onMove, onToggle }: {
-  locale: AppLocale;
-  id: HomeModuleId;
-  hidden: boolean;
-  first: boolean;
-  last: boolean;
-  onMove: (step: -1 | 1) => void;
-  onToggle: () => void;
-}) {
-  const name = t(locale, `home.layout.modules.${id}`);
-  const arrow = "md3-icon-button md3-icon-button--outlined md3-icon-button--small";
-  return (
-    <li className={`flex items-center gap-2 rounded-shape-lg border border-outline-variant px-3 py-2 ${hidden ? "bg-surface-container-highest" : "bg-surface-container-high"}`}>
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-        <input type="checkbox" checked={!hidden} onChange={onToggle} className="md3-checkbox" />
-        <span className={`truncate text-label-large ${hidden ? "text-on-surface-variant line-through" : "text-on-surface"}`}>{name}</span>
-      </label>
-      <button type="button" className={arrow} disabled={first} onClick={() => onMove(-1)} aria-label={t(locale, "home.layout.moveUp", { name })} title={t(locale, "home.layout.moveUp", { name })}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
-      </button>
-      <button type="button" className={arrow} disabled={last} onClick={() => onMove(1)} aria-label={t(locale, "home.layout.moveDown", { name })} title={t(locale, "home.layout.moveDown", { name })}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-      </button>
-    </li>
+    </ServerScope>
   );
 }

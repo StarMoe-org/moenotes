@@ -25,7 +25,7 @@ export function AttributeFilter<T extends string | number = CardType>({
   onReset,
   getIconUrl,
   getAttributeLabel,
-  allLabel = "ALL",
+  allLabel,
   className,
 }: AttributeFilterProps<T>) {
   const handleToggle = (attr: T) => {

@@ -24,21 +24,12 @@ const RARITIES: Record<CardFilterKind, readonly number[]> = { member: [20, 4, 3,
 const CARD_TYPES = [1, 2, 3, 4, 5] as const;
 
 interface CardFilterOptions<T> {
-  /** A further filter of the caller's (e.g. a skill kind), counted in the results and the active state. */
   match?: ((item: T) => boolean) | undefined;
   active?: boolean | undefined;
   onReset?: (() => void) | undefined;
-  /**
-   * Extra numeric sort fields (stats, totals) next to date and rarity, with their readers. Both must be stable
-   * (module-level or memoized).
-   */
   numericSort?: { fields: readonly NumericSortField[]; read: Readonly<Record<string, (item: T) => number | null | undefined>> } | undefined;
 }
 
-/**
- * Search, rarity, attribute, band, character and sort state over a card list; render the panel with <CardFilters>.
- * `describe` must be stable (module-level or memoized): it maps each entry to the card fields the filters read.
- */
 export function useCardFilters<T>(
   items: readonly T[],
   locale: AppLocale,
@@ -81,7 +72,6 @@ export function useCardFilters<T>(
   }, [filteredEntries, sort.value, locale, numericReaders]);
   const hasActiveFilters = sort.value !== "default" || hasCardFilters(filters) || extraActive;
 
-  /** Choosing bands keeps only the chosen characters that belong to them. */
   const toggleBand = useCallback((bandId: number) => {
     setFilters((current) => {
       const nextBands = current.bands.includes(bandId) ? current.bands.filter((id) => id !== bandId) : [...current.bands, bandId];
@@ -109,13 +99,10 @@ interface CardFiltersProps<T> {
   variant?: "card" | "plain";
   title?: string;
   searchPlaceholder?: string;
-  /** Replaces the controller's reset, e.g. to also forget remembered state. */
   onReset?: () => void;
-  /** Further sections after the card filters. */
   children?: ReactNode;
 }
 
-/** The member / support card list's filter panel, shared by the list pages and the card pickers. */
 export default function CardFilters<T>({ locale, controller, kind, skillFilters = false, variant = "plain", title, searchPlaceholder, onReset, children }: CardFiltersProps<T>) {
   const { items, filters, setFilters, sort, bands, characters, filtered, hasActiveFilters, toggleBand, reset } = controller;
   const pack = kind === "member" ? "cards" : "supportCards";
@@ -137,7 +124,7 @@ export default function CardFilters<T>({ locale, controller, kind, skillFilters 
       resetLabel={t(locale, "filter.reset")}
       expandLabel={t(locale, "filter.expand")}
     >
-      <RarityFilter<number>
+      <RarityFilter<number> allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.rarity")}
         rarities={RARITIES[kind]}
         selectedRarities={filters.rarities}
@@ -146,7 +133,7 @@ export default function CardFilters<T>({ locale, controller, kind, skillFilters 
         getRarityLabel={(value) => t(locale, `cards.rarities.${value}`)}
       />
 
-      <AttributeFilter<number>
+      <AttributeFilter<number> allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.attribute")}
         attributes={CARD_TYPES}
         selectedAttributes={filters.cardTypes}
@@ -155,7 +142,7 @@ export default function CardFilters<T>({ locale, controller, kind, skillFilters 
         getAttributeLabel={(value) => t(locale, `cards.attributes.${value}`)}
       />
 
-      <BandFilter
+      <BandFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.band")}
         bands={bands}
         selectedBands={filters.bands}
@@ -163,7 +150,7 @@ export default function CardFilters<T>({ locale, controller, kind, skillFilters 
         onReset={() => setFilters((current) => ({ ...current, bands: [], characters: [] }))}
       />
 
-      <CharacterFilter
+      <CharacterFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "nav.items.characters")}
         characters={characters}
         selectedCharacters={filters.characters}

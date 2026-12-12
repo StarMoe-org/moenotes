@@ -13,7 +13,6 @@ export interface CharacterFilterProps extends CommonFilterProps {
   onToggle?: (characterId: number) => void;
   onReset?: () => void;
   hideWhenEmpty?: boolean;
-  /** The leading ALL button (default true); a single-choice picker made of several groups leaves it out. */
   showAll?: boolean;
 }
 
@@ -24,7 +23,7 @@ export function CharacterFilter({
   onChange,
   onToggle,
   onReset,
-  allLabel = "ALL",
+  allLabel,
   hideWhenEmpty = true,
   showAll = true,
   className,
@@ -64,7 +63,7 @@ export function CharacterFilter({
         >
           <span className="flex items-center" title={char.name} aria-label={char.name}>
             <img
-              className="h-6 w-6 rounded-full object-cover bg-surface-container-highest"
+              className="h-6 w-6 rounded-full object-cover bg-track"
               src={char.faceIconUrl ?? getCharacterFaceIconUrl(char.id)}
               alt={char.name}
               loading="lazy"

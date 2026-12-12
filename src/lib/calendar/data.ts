@@ -14,20 +14,19 @@ import type { RewardEntrySummary } from "@/lib/rewards/data";
 import type { EntityLink } from "@/lib/route/entity-link";
 import { parseMasterDate } from "@/lib/schedule";
 
-/** What a calendar entry is; also the type filter and the color of its bar. */
 export const CALENDAR_KINDS = ["event", "gacha", "loginBonus", "seasonPass", "monthlyPass", "mission", "realLive", "birthday"] as const;
 export type CalendarKind = (typeof CALENDAR_KINDS)[number];
 
 /** Semantic colors of the kinds (CSS variables of the design tokens); birthdays use the character's color. */
 export const CALENDAR_KIND_COLORS: Readonly<Record<CalendarKind, string>> = {
-  event: "var(--md-sys-color-primary)",
-  gacha: "var(--md-sys-color-category1)",
-  loginBonus: "var(--md-sys-color-success)",
-  seasonPass: "var(--md-sys-color-category3)",
-  monthlyPass: "var(--md-sys-color-category3)",
-  mission: "var(--md-sys-color-category2)",
-  realLive: "var(--md-sys-color-error)",
-  birthday: "var(--md-sys-color-category3-container)",
+  event: "var(--primary)",
+  gacha: "var(--category1)",
+  loginBonus: "var(--success)",
+  seasonPass: "var(--category3)",
+  monthlyPass: "var(--category3)",
+  mission: "var(--category2)",
+  realLive: "var(--error)",
+  birthday: "var(--category3-light)",
 };
 
 /** Something dated on one server, as the build hands it to the page (MasterData timestamps, server time). */
@@ -141,7 +140,7 @@ export interface CalendarItem extends DaySpan {
   /** MasterData timestamps (empty for birthdays, which are whole days). */
   startAt: string;
   endAt: string;
-  /** The schedule has no real end (open or a placeholder years away): the bar covers its start day only. */
+  /** Open or placeholder schedules appear on their start day only. */
   openEnded: boolean;
 }
 
@@ -188,6 +187,36 @@ export function calendarItems(entries: readonly CalendarEntry[], birthdays: read
     }
   }
   return items.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0) || calendarDaysBetween(b.start, b.end) - calendarDaysBetween(a.start, a.end) || (a.id < b.id ? -1 : 1));
+}
+
+export type CalendarStatus = "starts" | "ends" | "birthday" | "ongoing";
+
+export function calendarAgenda(items: readonly CalendarItem[], day: CalendarDate) {
+  const groups: Record<CalendarStatus, CalendarItem[]> = { starts: [], ends: [], birthday: [], ongoing: [] };
+  let sameDay = 0;
+  for (const item of items) {
+    if (item.start > day || item.end < day) continue;
+    if (item.kind === "birthday") {
+      groups.birthday.push(item);
+    } else if (item.start === day) {
+      groups.starts.push(item);
+      if (!item.openEnded && item.end === day) sameDay++;
+    } else if (item.end === day) {
+      groups.ends.push(item);
+    } else {
+      groups.ongoing.push(item);
+    }
+  }
+  return {
+    groups,
+    counts: {
+      starts: groups.starts.length,
+      ends: groups.ends.length + sameDay,
+      birthday: groups.birthday.length,
+      ongoing: groups.ongoing.length,
+    },
+    total: groups.starts.length + groups.ends.length + groups.birthday.length + groups.ongoing.length,
+  };
 }
 
 export interface CalendarFilter {

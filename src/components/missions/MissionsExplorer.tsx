@@ -6,7 +6,6 @@ import type { GameServer } from "@/config/servers";
 import BannerImage from "@/components/shared/BannerImage";
 import RewardChip from "@/components/shared/RewardChip";
 import ScheduleBadge from "@/components/shared/ScheduleBadge";
-import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import ServerAvailabilityBadge from "@/components/shared/ServerAvailabilityBadge";
 import ServerScope from "@/components/shared/ServerScope";
 import { t } from "@/i18n";
@@ -29,21 +28,10 @@ interface Props {
   servers: GameServer[];
 }
 
-/** A tab: one regular category (its MasterMission category id) or the limited groups. */
 type Tab = number | "limited";
 
-const tabClass = (active: boolean) => ` md3-state shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition sm:text-sm ${
-  active
-    ? "border-primary bg-primary text-on-primary shadow-elevation-1"
-    : "border-outline-variant bg-surface-container-low text-on-surface hover:border-primary/50"
-}`;
-
-/**
- * Regular missions by category, and the limited mission groups (each linking to its rewards page). `?mode=regular|limited&id=`
- * opens the tab holding that mission (or limited group), scrolls to it and highlights it.
- */
 export default function MissionsExplorer({ locale, servers, categories: initialCategories, limitedGroups: initialGroups }: Props) {
-  const { server, pickServer, items: categories } = useServerList(locale, servers, initialCategories);
+  const { server, items: categories } = useServerList(locale, servers, initialCategories);
   const groups = useMemo(() => initialGroups.filter((group) => group.servers.includes(server)), [initialGroups, server]);
   const { showSpoiler, now } = useSpoilerSetting();
 
@@ -64,7 +52,6 @@ export default function MissionsExplorer({ locale, servers, categories: initialC
   const [highlight, setHighlight] = useState<string | null>(null);
   const pendingScroll = useRef<string | null>(null);
 
-  // The deep link is read once in the browser; the static HTML shows the first tab.
   useEffect(() => {
     const { mode, id } = parseMissionsDeepLink(window.location.search);
     if (mode === "limited") {
@@ -78,7 +65,6 @@ export default function MissionsExplorer({ locale, servers, categories: initialC
         setHighlight(`mission-${id}`);
       }
     }
-    // Only on load: later tab changes are the reader's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -95,7 +81,7 @@ export default function MissionsExplorer({ locale, servers, categories: initialC
     const handle = window.requestAnimationFrame(() => {
       const element = document.getElementById(target);
       if (!element) return;
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ block: "center" });
       pendingScroll.current = null;
     });
     return () => window.cancelAnimationFrame(handle);
@@ -109,27 +95,27 @@ export default function MissionsExplorer({ locale, servers, categories: initialC
   };
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <nav aria-label={t(locale, "missions.tabs")} className="mn-scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <nav aria-label={t(locale, "missions.tabs")} className="tabs">
         {visibleCategories.map((category) => (
-          <button key={category.id} type="button" onClick={() => pick(category.id)} aria-pressed={activeTab === category.id} className={tabClass(activeTab === category.id)}>
+          <button key={category.id} type="button" onClick={() => pick(category.id)} aria-pressed={activeTab === category.id} className="tab">
             {t(locale, `missions.categories.${missionCategoryKey(category.id)}`)}
-            <span className="ml-1.5 font-mono text-label-small opacity-70">{category.missions.length}</span>
+            <span className="ml-2 font-mono text-caption opacity-70">{category.missions.length}</span>
           </button>
         ))}
-        <button type="button" onClick={() => pick("limited")} aria-pressed={activeTab === "limited"} className={tabClass(activeTab === "limited")}>
+        <button type="button" onClick={() => pick("limited")} aria-pressed={activeTab === "limited"} className="tab">
           {t(locale, "missions.limited")}
-          <span className="ml-1.5 font-mono text-label-small opacity-70">{visibleGroups.length}</span>
+          <span className="ml-2 font-mono text-caption opacity-70">{visibleGroups.length}</span>
         </button>
       </nav>
 
-      <div className="mt-5" aria-live="polite">
+      <div className="mt-4" aria-live="polite">
         {activeTab === "limited" ? (
           <LimitedGroups locale={locale} groups={visibleGroups} servers={servers} highlight={highlight} />
         ) : active ? (
           <MissionList locale={locale} category={active} highlight={highlight} />
         ) : (
-          <p className="md3-surface p-8 text-center text-body-medium text-on-surface-variant">{t(locale, "missions.empty")}</p>
+          <p className="paper p-4 text-center text-sm text-muted">{t(locale, "missions.empty")}</p>
         )}
       </div>
     </ServerScope>
@@ -137,15 +123,15 @@ export default function MissionsExplorer({ locale, servers, categories: initialC
 }
 
 function MissionList({ locale, category, highlight }: { locale: AppLocale; category: MissionCategoryViewModel; highlight: string | null }) {
-  if (!category.missions.length) return <p className="md3-surface p-8 text-center text-body-medium text-on-surface-variant">{t(locale, "missions.empty")}</p>;
+  if (!category.missions.length) return <p className="paper p-4 text-center text-sm text-muted">{t(locale, "missions.empty")}</p>;
   return (
-    <div className="md3-surface overflow-hidden">
-      <div className="hidden grid-cols-[minmax(0,1fr)_6rem_minmax(0,16rem)] gap-6 border-b border-outline-variant px-6 py-3 text-label-medium text-on-surface-variant md:grid">
+    <div className="paper overflow-hidden">
+      <div className="hidden grid-cols-[minmax(0,1fr)_6rem_minmax(0,16rem)] gap-4 border-b border-divider px-4 py-2 text-caption text-muted md:grid">
         <span>{t(locale, "missions.columns.mission")}</span>
         <span className="text-right">{t(locale, "missions.columns.goal")}</span>
         <span>{t(locale, "missions.columns.rewards")}</span>
       </div>
-      <ol className="divide-y divide-dashed divide-outline-variant/60">
+      <ol className="divide-y divide-divider">
         {category.missions.map((mission) => <MissionRow key={mission.id} locale={locale} mission={mission} highlighted={highlight === `mission-${mission.id}`} />)}
       </ol>
     </div>
@@ -156,19 +142,19 @@ function MissionRow({ locale, mission, highlighted }: { locale: AppLocale; missi
   return (
     <li
       id={`mission-${mission.id}`}
-      className={`grid scroll-mt-28 gap-3 px-4 py-3.5 transition-colors sm:px-6 md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,16rem)] md:items-center md:gap-6 ${highlighted ? "bg-secondary-container ring-2 ring-inset ring-primary" : ""}`}
+      className={`grid scroll-mt-28 gap-2 p-2 sm:px-4 md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,16rem)] md:items-center md:gap-4 ${highlighted ? "bg-primary-light ring-2 ring-inset ring-primary" : ""}`}
       aria-current={highlighted ? "true" : undefined}
     >
       <div className="min-w-0">
-        <p className="whitespace-pre-line text-body-medium leading-6 text-on-surface">{mission.description}</p>
-        <span className="mt-0.5 block font-mono text-label-small text-on-surface-variant">#{mission.id}</span>
+        <p className="whitespace-pre-line text-sm leading-6 text-ink">{mission.description}</p>
+        <span className="mt-0.5 block font-mono text-caption text-muted">#{mission.id}</span>
       </div>
-      <span className="font-mono text-label-large tabular-nums text-primary md:text-right">
-        <span className="mr-2 font-sans text-label-small text-on-surface-variant md:hidden">{t(locale, "missions.columns.goal")}</span>
+      <span className="font-mono text-label tabular-nums text-primary md:text-right">
+        <span className="mr-2 font-sans text-caption text-muted md:hidden">{t(locale, "missions.columns.goal")}</span>
         {mission.goal.toLocaleString(locale)}
       </span>
       <div className="flex min-w-0 flex-col gap-2">
-        {mission.rewards.length ? mission.rewards.map((reward, index) => <RewardChip key={`${reward.kind}:${reward.id}:${index}`} reward={reward} locale={locale} />) : <span className="text-body-small text-on-surface-variant">—</span>}
+        {mission.rewards.length ? mission.rewards.map((reward, index) => <RewardChip key={`${reward.kind}:${reward.id}:${index}`} reward={reward} locale={locale} />) : <span className="text-caption text-muted">—</span>}
       </div>
     </li>
   );
@@ -177,30 +163,29 @@ function MissionRow({ locale, mission, highlighted }: { locale: AppLocale; missi
 function LimitedGroups({ locale, groups, servers, highlight }: { locale: AppLocale; groups: ServerFaceted<LimitedMissionGroupSummary>[]; servers: GameServer[]; highlight: string | null }) {
   const now = useNow();
   const timeZone = useDisplayTimeZone();
-  if (!groups.length) return <p className="md3-surface p-8 text-center text-body-medium text-on-surface-variant">{t(locale, "missions.noLimited")}</p>;
+  if (!groups.length) return <p className="paper p-4 text-center text-sm text-muted">{t(locale, "missions.noLimited")}</p>;
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
       {groups.map((group) => {
         const highlighted = highlight === `limited-${group.id}`;
         return (
           <li key={group.id} id={`limited-${group.id}`} className="min-w-0 scroll-mt-28">
             <a
               href={localizePath(entityLinkPath({ routeId: "rewards", detailId: group.slug }), locale)}
-              className={`mn-list-card group flex h-full min-w-0 flex-col overflow-hidden border bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1 ${highlighted ? "border-primary ring-2 ring-primary" : "border-outline-variant"}`}
+              className={`list-card group flex h-full min-w-0 flex-col overflow-hidden hover:bg-subtle ${highlighted ? "ring-2 ring-primary" : ""}`}
               aria-current={highlighted ? "true" : undefined}
             >
-              <div className="relative border-b border-outline-variant">
+              <div className="relative border-b border-divider">
                 <BannerImage src={group.bannerUrl} alt="" fallback={group.title} />
                 <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
                   <ScheduleBadge locale={locale} startAt={group.startAt} endAt={group.endAt} now={now} />
                 </div>
               </div>
-              <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
-                <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface group-hover:text-primary">{group.title}</h3>
-                <p className="truncate text-body-small tabular-nums text-on-surface-variant">{formatScheduleRange(group.startAt, group.endAt, locale, timeZone) || t(locale, "rewards.alwaysOpen")}</p>
-                <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-body-small text-on-surface-variant">
+              <div className="flex flex-1 flex-col gap-1 p-2">
+                <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{group.title}</h3>
+                <p className="text-caption tabular-nums text-muted">{formatScheduleRange(group.startAt, group.endAt, locale, timeZone) || t(locale, "rewards.alwaysOpen")}</p>
+                <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-caption text-muted">
                   <span>{t(locale, "rewards.missionCount", { count: group.missionCount })}</span>
-                  <ScheduleCountdown locale={locale} startAt={group.startAt} endAt={group.endAt} now={now} />
                   <ServerAvailabilityBadge locale={locale} entity={group} servers={servers} />
                 </div>
               </div>

@@ -32,12 +32,9 @@ import {
   VolumeCategoryIcon,
 } from "@/components/tools/story-icons";
 
-/** How long the bar stays after the pointer last moved over the stage while the story plays. */
 const IDLE_MS = 2500;
 
-/** What the controls show of the player, read on its events and a few times a second (videos, session swaps). */
 interface PlayerState {
-  /** A session that has not ended (none while a seek or a language switch replaces it). */
   live: boolean;
   started: boolean;
   paused: boolean;
@@ -54,25 +51,14 @@ type Panel = "none" | "settings" | "skip";
 export interface StoryControlsProps {
   locale: AppLocale;
   player: StoryPlayer;
-  /** The stage frame: its pointer shows the bar, its keys are the shortcuts. */
   surface: HTMLElement;
-  /** An Overlay episode (the game's simple player: home spot and post-live talks) has no auto and no fast-forward. */
   simple: boolean;
   fullscreen: boolean;
-  /** null: the browser has no element fullscreen. */
   onFullscreen: (() => void) | null;
-  /** The next episode's title, offered when the story ends. */
   nextEpisode: string | null;
   onNextEpisode: () => void;
 }
 
-/**
- * Moenotes' controls of a StoryPlayer created without its own bar: the story menu's items with the game's semantics
- * (next line, auto, fast-forward ×1 -> ×1.5 -> ×1.7 -> ×2, skip with its confirmation), play / pause and the line bar
- * (a seek restarts at that line) with a video bar while a movie or clip plays; the volumes and the speed in a settings
- * panel. The bar hides while the story plays and the pointer rests; a tap on the story screen is the next line.
- * Keys (focus on the stage): Space / Enter next line, A auto, F fast-forward, K play / pause, Esc closes a panel.
- */
 export default function StoryControls({ locale, player, surface, simple, fullscreen, onFullscreen, nextEpisode, onNextEpisode }: StoryControlsProps) {
   const [state, refresh] = usePlayerState(player);
   const [awake, setAwake] = useState(true);
@@ -80,7 +66,6 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
   const [focused, setFocused] = useState(false);
   const [panel, setPanel] = useState<Panel>("none");
   const [volumes, setVolumes] = useState<StoryVolumes>(loadStoryVolumes);
-  // A bar held by the pointer (or moved by keys) shows its value until it is released; a seek shows its line until done.
   const [drag, setDrag] = useState<{ bar: "line" | "video"; value: number } | null>(null);
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
   const idleRef = useRef(0);
@@ -96,7 +81,6 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
     return () => window.clearTimeout(idleRef.current);
   }, [wake]);
 
-  // The skip confirmation holds the playback and a playing video (the game's dialog pause).
   const holdForDialog = useCallback((open: boolean, resume = true) => {
     const session = player.session;
     if (session && typeof session.setDialogOpen === "function") session.setDialogOpen(open, resume);
@@ -182,7 +166,6 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
     saveStoryVolumes(next);
   };
 
-  // Keys and the story screen's taps read the latest state through these.
   const keyRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
@@ -214,7 +197,6 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
   const tapRef = useRef<(event: PointerEvent) => void>(() => undefined);
   tapRef.current = (event) => {
     if (event.button !== 0) return;
-    // A tap beside an open panel closes it rather than moving the story on.
     if (panel !== "none") {
       if (panel === "settings") changePanel("none");
       return;
@@ -273,31 +255,31 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
             togglePlay();
             refocus(event);
           }}
-          className="group absolute inset-0 z-10 grid place-items-center bg-black/30"
+          className="absolute inset-0 z-10 grid place-items-center bg-black/35 pb-12"
         >
-          <span className="flex flex-col items-center gap-3">
-            <span className="grid h-14 w-14 place-items-center rounded-full bg-primary text-white shadow-[0_6px_24px_rgba(0,0,0,0.45)] transition group-hover:scale-105 @2xl:h-16 @2xl:w-16">
-              <PlayIcon className="h-7 w-7 translate-x-0.5" />
+          <span className="flex items-center gap-2 rounded-[2px] bg-black/75 px-4 py-2 text-white">
+            <span className="grid size-6 place-items-center">
+              <PlayIcon className="size-6" />
             </span>
-            <span className="rounded-full bg-black/55 px-3 py-1 text-label-medium text-white">{label("start")}</span>
+            <span className="text-label">{label("start")}</span>
           </span>
         </button>
       )}
 
       {state.ended && (
-        <div className="absolute inset-0 z-10 grid place-items-center bg-black/60 px-6 text-center">
+        <div className="absolute inset-0 z-10 grid place-items-center overflow-y-auto bg-black/75 px-2 pb-14 text-center">
           <div className="min-w-0">
-            <p className="font-[var(--md-ref-typeface-brand)] text-body-large text-white @2xl:text-headline-small">{label("ended")}</p>
-            <div className="mt-3 flex flex-wrap justify-center gap-2 @2xl:mt-4">
-              <button type="button" onClick={() => seekLine(0)} className="md3-button md3-button--tonal">
-                <ReplayIcon className="" />
+            <p className="text-subtitle text-white">{label("ended")}</p>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <button type="button" onClick={() => seekLine(0)} className="button button-secondary">
+                <ReplayIcon />
                 {label("replay")}
               </button>
               {nextEpisode && (
-                <button type="button" onClick={onNextEpisode} className="md3-button md3-button--filled max-w-full">
-                  <NextLineIcon className="" />
+                <button type="button" onClick={onNextEpisode} className="button button-primary max-w-full">
+                  <NextLineIcon />
                   <span className="shrink-0">{label("nextEpisode")}</span>
-                  <span className="min-w-0 truncate font-semibold opacity-80">{nextEpisode}</span>
+                  <span className="min-w-0 truncate font-medium opacity-80">{nextEpisode}</span>
                 </button>
               )}
             </div>
@@ -306,15 +288,15 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
       )}
 
       {panel === "skip" && (
-        <div className="absolute inset-0 z-30 grid place-items-center bg-black/45 px-4" role="alertdialog" aria-label={label("skipConfirm")}>
-          <div className="rounded-shape-lg border border-white/15 bg-black/80 p-4 text-center text-white shadow-xl backdrop-blur-md">
-            <p className="text-label-large">{label("skipConfirm")}</p>
-            <div className="mt-3 flex justify-center gap-2">
-              <button type="button" onClick={confirmSkip} autoFocus className="md3-button md3-button--filled">
-                <SkipIcon className="" />
+        <div className="absolute inset-0 z-30 grid place-items-center overflow-y-auto bg-black/65 p-2" role="alertdialog" aria-label={label("skipConfirm")}>
+          <div className="paper min-w-0 p-2 text-center @2xl:p-4">
+            <p className="text-label">{label("skipConfirm")}</p>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <button type="button" onClick={confirmSkip} autoFocus className="button button-primary">
+                <SkipIcon />
                 {label("skip")}
               </button>
-              <button type="button" onClick={() => changePanel("none")} className="md3-button md3-button--tonal">{label("cancel")}</button>
+              <button type="button" onClick={() => changePanel("none")} className="button button-secondary">{label("cancel")}</button>
             </div>
           </div>
         </div>
@@ -335,21 +317,20 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
         />
       )}
 
-      {/* Touch screens have no hover: this brings the bar back. */}
       {!visible && (
         <button
           type="button"
           onClick={wake}
           aria-label={label("show")}
           title={label("show")}
-          className="md3-icon-button md3-icon-button--tonal md3-icon-button--small absolute right-2 top-2 z-20 [@media(hover:hover)]:hidden"
+          className="icon-button bg-black/75 text-white icon-button-small absolute right-2 top-2 z-20 [@media(hover:hover)]:hidden"
         >
-          <ControlsIcon className="" />
+          <ControlsIcon />
         </button>
       )}
 
       <div
-        className={`absolute inset-x-0 bottom-0 z-20 transition duration-300 ${visible ? "opacity-100" : "pointer-events-none translate-y-2 opacity-0"}`}
+        className={`absolute inset-x-0 bottom-0 z-20 ${visible ? "" : "pointer-events-none opacity-0"}`}
         onPointerEnter={(event) => {
           if (event.pointerType !== "touch") setHovered(true);
         }}
@@ -362,8 +343,8 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
         }}
       >
-        <div className="bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2 pb-1 pt-5 @2xl:px-3 @2xl:pb-2 @2xl:pt-10">
-          <div className="flex items-center gap-3 px-1.5">
+        <div className="bg-black/75 px-1 pb-1 @2xl:px-2">
+          <div className="flex items-center gap-2 px-2">
             <input
               type="range"
               min={0}
@@ -383,7 +364,7 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
             {video && (
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <VolumeCategoryIcon category="Movie" className="h-4 w-4 shrink-0 text-white/70" />
-                <span className="shrink-0 font-mono text-label-small tabular-nums text-white/70">{formatTime(videoValue)} / {formatTime(video.duration)}</span>
+                <span className="shrink-0 font-mono text-caption tabular-nums text-white/70">{formatTime(videoValue)} / {formatTime(video.duration)}</span>
                 <input
                   type="range"
                   min={0}
@@ -404,37 +385,37 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
             )}
           </div>
 
-          <div className="mt-0.5 flex items-center gap-0.5 @2xl:mt-1 @2xl:gap-1">
+          <div className="flex items-center overflow-x-auto @2xl:gap-1">
             <BarButton label={label(!state.started || state.paused ? "play" : "pause")} disabled={!state.live} onClick={(event) => { togglePlay(); refocus(event); }}>
-              {!state.started || state.paused ? <PlayIcon className="" /> : <PauseIcon className="" />}
+              {!state.started || state.paused ? <PlayIcon /> : <PauseIcon />}
             </BarButton>
             <BarButton label={label("next")} disabled={!state.live} onClick={(event) => { nextLine(); refocus(event); }}>
-              <NextLineIcon className="" />
+              <NextLineIcon />
             </BarButton>
             {!simple && (
               <>
                 <BarButton label={label("auto")} pressed={state.auto} disabled={!state.live} onClick={(event) => { toggleAuto(); refocus(event); }}>
-                  <AutoIcon className="" />
+                  <AutoIcon />
                 </BarButton>
                 <BarButton label={`${label("fastForward")} ${storySpeedLabel(state.speed)}`} pressed={state.speed !== 10} wide={state.speed !== 10} disabled={!state.live} onClick={(event) => { fastForward(); refocus(event); }}>
-                  <FastForwardIcon className="" />
-                  {state.speed !== 10 && <span className="font-mono text-label-small tabular-nums">{storySpeedLabel(state.speed)}</span>}
+                  <FastForwardIcon />
+                  {state.speed !== 10 && <span className="font-mono text-caption tabular-nums">{storySpeedLabel(state.speed)}</span>}
                 </BarButton>
               </>
             )}
             <BarButton label={label("skip")} disabled={!state.live} onClick={() => changePanel("skip")}>
-              <SkipIcon className="" />
+              <SkipIcon />
             </BarButton>
             {state.lineCount > 0 && (
-              <span className="ml-1.5 hidden font-mono text-label-small tabular-nums text-white/70 @md:inline">{lineValue + 1} / {state.lineCount}</span>
+              <span className="ml-1.5 hidden font-mono text-caption tabular-nums text-white/70 @md:inline">{lineValue + 1} / {state.lineCount}</span>
             )}
             <span className="flex-1" />
             <BarButton label={label("settings")} pressed={panel === "settings"} onClick={() => changePanel(panel === "settings" ? "none" : "settings")}>
-              <SettingsIcon className="" />
+              <SettingsIcon />
             </BarButton>
             {onFullscreen && (
               <BarButton label={t(locale, fullscreen ? "storyPlayer.exitFullscreen" : "storyPlayer.fullscreen")} onClick={onFullscreen}>
-                <FullscreenIcon className="" exit={fullscreen} />
+                <FullscreenIcon exit={fullscreen} />
               </BarButton>
             )}
           </div>
@@ -444,7 +425,6 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
   );
 }
 
-/** Volumes (with their mute switches) and the fast-forward speed. A sheet over small stages, a card over large ones. */
 function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onClose }: {
   locale: AppLocale;
   simple: boolean;
@@ -459,16 +439,16 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
     <div
       role="dialog"
       aria-label={title}
-      className="absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/85 p-3 text-white backdrop-blur-md @2xl:inset-auto @2xl:bottom-[4.75rem] @2xl:right-3 @2xl:max-h-[calc(100%-6rem)] @2xl:w-80 @2xl:rounded-shape-lg @2xl:border @2xl:border-white/15 @2xl:shadow-xl"
+      className="absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/90 p-2 text-white @2xl:inset-auto @2xl:bottom-16 @2xl:right-2 @2xl:max-h-[calc(100%-4.5rem)] @2xl:w-80 @2xl:rounded-[2px]"
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-label-large">{title}</p>
-        <button type="button" onClick={onClose} aria-label={t(locale, "actions.close")} title={t(locale, "actions.close")} className="md3-icon-button md3-icon-button--small text-white/75">
-          <CloseIcon className="" />
+        <p className="text-label">{title}</p>
+        <button type="button" onClick={onClose} aria-label={t(locale, "actions.close")} title={t(locale, "actions.close")} className="icon-button icon-button-small text-white/75">
+          <CloseIcon />
         </button>
       </div>
 
-      <p className="mt-2 text-label-medium text-white/55">{t(locale, "storyPlayer.volume.title")}</p>
+      <p className="mt-2 text-caption text-white/80">{t(locale, "storyPlayer.volume.title")}</p>
       <div className="mt-1.5 space-y-1.5">
         {STORY_VOLUME_CATEGORIES.map((category) => {
           const volume = volumes[category];
@@ -482,12 +462,12 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
                 aria-pressed={volume.muted}
                 aria-label={toggle}
                 title={toggle}
-                className={`md3-icon-button md3-icon-button--small ${volume.muted ? "bg-white/10 text-white/45" : "text-white/85"}`}
+                className={`icon-button icon-button-small ${volume.muted ? "bg-white/10 text-white/70" : "text-white/85"}`}
               >
-                {volume.muted ? <SpeakerIcon muted className="" /> : <VolumeCategoryIcon category={category} className="" />}
+                {volume.muted ? <SpeakerIcon muted /> : <VolumeCategoryIcon category={category} />}
               </button>
               <label className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="w-12 shrink-0 truncate text-label-medium">{name}</span>
+                <span className="w-12 shrink-0 truncate text-caption">{name}</span>
                 <input
                   type="range"
                   min={0}
@@ -499,7 +479,7 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
                   style={rangeProgress(volume.level, 1)}
                 />
               </label>
-              <span className="w-9 shrink-0 text-right font-mono text-label-small tabular-nums text-white/60">{storyVolumeLevel(volume) === 0 ? 0 : Math.round(volume.level * 100)}%</span>
+              <span className="w-9 shrink-0 text-right font-mono text-caption tabular-nums text-white/80">{storyVolumeLevel(volume) === 0 ? 0 : Math.round(volume.level * 100)}%</span>
             </div>
           );
         })}
@@ -507,7 +487,7 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
 
       {!simple && (
         <>
-          <p className="mt-3 text-label-medium text-white/55">{t(locale, "storyPlayer.controls.speed")}</p>
+          <p className="mt-3 text-caption text-white/80">{t(locale, "storyPlayer.controls.speed")}</p>
           <div role="radiogroup" aria-label={t(locale, "storyPlayer.controls.speed")} className="mt-1.5 grid grid-cols-4 gap-1.5">
             {STORY_SPEEDS.map((value) => (
               <button
@@ -516,13 +496,13 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
                 role="radio"
                 aria-checked={speed === value}
                 onClick={() => onSpeed(value)}
-                className={`rounded-full py-1.5 font-mono text-label-medium transition ${speed === value ? "bg-primary text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+                className={`min-h-9 rounded-[2px] font-mono text-caption ${speed === value ? "bg-primary text-on-primary" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
               >
                 {storySpeedLabel(value)}
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-label-small leading-4 text-white/50">{t(locale, "storyPlayer.controls.speedHint")}</p>
+          <p className="mt-1.5 text-caption leading-4 text-white/80">{t(locale, "storyPlayer.controls.speedHint")}</p>
         </>
       )}
     </div>
@@ -531,9 +511,7 @@ function SettingsPanel({ locale, simple, volumes, speed, onVolume, onSpeed, onCl
 
 function BarButton({ label, pressed, wide = false, disabled = false, onClick, children }: {
   label: string;
-  /** Set for the toggles (auto, fast-forward, the settings panel). */
   pressed?: boolean;
-  /** Holds a short label beside the icon (the fast-forward speed). */
   wide?: boolean;
   disabled?: boolean;
   onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
@@ -547,18 +525,16 @@ function BarButton({ label, pressed, wide = false, disabled = false, onClick, ch
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className={`md3-icon-button md3-icon-button--small ${pressed ? "md3-icon-button--filled" : "text-white/85 disabled:text-white/35"} ${wide ? "w-auto gap-1 px-1.5" : ""}`}
+      className={`icon-button icon-button-small ${pressed ? "button-primary" : "text-white/85 disabled:text-white/35"} ${wide ? "w-auto gap-1 px-1.5" : ""}`}
     >
       {children}
     </button>
   );
 }
 
-const RANGE = "md3-range min-w-0 flex-1 disabled:cursor-default";
-/** The active track of a `md3-range` (src/styles/md3/primitives.css) at `value` of `max`. */
-const rangeProgress = (value: number, max: number) => ({ "--md3-range-progress": `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%` }) as CSSProperties;
+const RANGE = "range min-w-0 flex-1 disabled:cursor-default";
+const rangeProgress = (value: number, max: number) => ({ "--range-progress": `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%` }) as CSSProperties;
 
-/** The player's state for the controls; `refresh` after a call that emits no event (auto, speed). */
 function usePlayerState(player: StoryPlayer): [PlayerState, () => void] {
   const [state, setState] = useState<PlayerState>(() => readState(player, null));
   const currentRef = useRef(state);
@@ -607,7 +583,6 @@ function sameState(a: PlayerState, b: PlayerState): boolean {
       && a.video.duration === b.video.duration && a.video.seekable === b.video.seekable));
 }
 
-/** seconds -> m:ss */
 function formatTime(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds + 1e-6));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;

@@ -1,15 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import ServerScope from "@/components/shared/ServerScope";
 import type { HomeData } from "@/lib/home/data";
 import { valueForServer, type ServerFacetedValue } from "@/lib/servers/facets";
-import { useContentServer } from "@/lib/servers/use-content-server";
+import { useContentServerScope } from "@/lib/servers/use-content-server";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import MemberCardItem from "@/components/cards/MemberCardItem";
+import { CompactHomeRewards } from "@/components/home/HomeLayoutEditor";
 import SongCard from "@/components/music/SongCard";
 import BannerImage from "@/components/shared/BannerImage";
 import RewardChip from "@/components/shared/RewardChip";
@@ -18,22 +18,16 @@ import ScheduleBadge from "@/components/shared/ScheduleBadge";
 import ServerAvailabilityBadge from "@/components/shared/ServerAvailabilityBadge";
 import SectionHeading, { SectionLink } from "@/components/shared/SectionHeading";
 import SupportCardItem from "@/components/support-cards/SupportCardItem";
-import type { CardViewModel } from "@/lib/cards/data";
 import type { RewardEntrySummary } from "@/lib/rewards/data";
-import type { MusicViewModel } from "@/lib/music/data";
 import { getRoutePathById } from "@/lib/route/registry";
 import { parseMasterDate } from "@/lib/schedule";
 import { useNow } from "@/lib/schedule/use-now";
 import { isSpoiler, useSpoiler } from "@/lib/settings/spoiler";
-import type { SupportCardViewModel } from "@/lib/support-cards/data";
 
 interface Props {
   locale: AppLocale;
   home: ServerFacetedValue<Pick<HomeData, "rewards" | "latestMusic" | "latestCards" | "latestSupportCards">>;
-  servers: GameServer[];
-  /** Which module this island renders; the page places each in its own layout slot. */
-  module: HomeUpdatesModule;
-  /** The servers that have each listed song / card / support card (from the merged catalog), for the availability badges. */
+  module: "rewards" | "music" | "cards";
   availability?: HomeAvailability;
 }
 
@@ -43,39 +37,18 @@ export interface HomeAvailability {
   supportCards: Record<number, GameServer[]>;
 }
 
-export type HomeUpdatesModule = "rewards" | "music" | "cards";
-
-interface UpdatesProps {
-  locale: AppLocale;
-  module: HomeUpdatesModule;
-  servers: readonly GameServer[];
-  availability: HomeAvailability;
-  rewards: RewardEntrySummary[];
-  songs: MusicViewModel[];
-  cards: CardViewModel[];
-  supportCards: SupportCardViewModel[];
-}
-
 type CardKind = "member" | "support";
 
-const latestGrid = "grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6";
+const latestGrid = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6";
 
-/** The latest releases of the page's server; the carousel holds the server switch. */
-export default function HomeUpdates({ locale, home, servers, module, availability = { music: {}, cards: {}, supportCards: {} } }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
-  const { rewards, latestMusic, latestCards, latestSupportCards } = valueForServer(home, server);
-  return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} hideSwitch>
-      <Updates locale={locale} module={module} servers={servers} availability={availability} rewards={rewards} songs={latestMusic} cards={latestCards} supportCards={latestSupportCards} />
-    </ServerScope>
-  );
-}
-
-function Updates({ locale, module, servers, availability, rewards, songs, cards, supportCards }: UpdatesProps) {
+export default function HomeUpdates({ locale, home, module, availability = { music: {}, cards: {}, supportCards: {} } }: Props) {
+  const { server, servers } = useContentServerScope();
+  const { rewards, latestMusic: songs, latestCards: cards, latestSupportCards: supportCards } = valueForServer(home, server);
   const now = useNow();
   const { showSpoiler } = useSpoiler();
-  const [cardKind, setCardKind] = useState<CardKind>("member");
+  const [preferredCardKind, setCardKind] = useState<CardKind>("member");
   const upcoming = t(locale, "schedule.upcoming");
+  const compactRewards = useContext(CompactHomeRewards);
 
   const visibleRewards = useMemo(() => {
     if (showSpoiler) return rewards;
@@ -103,7 +76,6 @@ function Updates({ locale, module, servers, availability, rewards, songs, cards,
     return now !== null && start !== null && start > now ? { badge: upcoming } : {};
   };
 
-  // Flags of the servers that have an entry, when some of the build's servers lack it.
   const flags = (ids: Record<number, GameServer[]>, id: number) => <ServerAvailabilityBadge locale={locale} entity={{ servers: ids[id] ?? [] }} servers={servers} />;
 
   if (module === "rewards") {
@@ -113,14 +85,13 @@ function Updates({ locale, module, servers, availability, rewards, songs, cards,
           <SectionLink href={localizePath(getRoutePathById("rewards"), locale)} label={t(locale, "home.viewAll")} />
         </SectionHeading>
         {visibleRewards.length > 0 ? (
-          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {visibleRewards.map((entry) => <RewardRow key={entry.slug} entry={entry} locale={locale} now={now} />)}
+          <ul className="paper divide-y divide-divider">
+            {visibleRewards.slice(0, compactRewards ? 2 : 3).map((entry) => (
+              <RewardRow key={entry.slug} entry={entry} locale={locale} now={now} compact={compactRewards} />
+            ))}
           </ul>
         ) : (
-          <div className="md3-surface px-6 py-8 text-center">
-            <h3 className="font-[var(--md-ref-typeface-brand)] text-title-large text-on-surface">{t(locale, "home.noActivitiesTitle")}</h3>
-            <p className="mx-auto mt-2 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "home.noActivitiesDescription")}</p>
-          </div>
+          <p className="paper px-4 py-3 text-sm text-muted">{t(locale, "home.noActivitiesTitle")}</p>
         )}
       </section>
     );
@@ -145,24 +116,28 @@ function Updates({ locale, module, servers, availability, rewards, songs, cards,
     );
   }
 
+  if (!visibleCards.length && !visibleSupportCards.length) return null;
+  const cardKind = !visibleCards.length ? "support" : !visibleSupportCards.length ? "member" : preferredCardKind;
   return (
     <section aria-labelledby="home-cards">
       <SectionHeading id="home-cards" title={t(locale, "home.latestCards")}>
-        <div className="md3-segmented" role="group" aria-label={t(locale, "home.cardKind")}>
+        <SectionLink href={localizePath(getRoutePathById(cardKind === "member" ? "cards" : "support-cards"), locale)} label={t(locale, "home.viewAll")} />
+      </SectionHeading>
+      {visibleCards.length > 0 && visibleSupportCards.length > 0 && (
+        <div className="toggle-group mb-3 max-w-full" role="group" aria-label={t(locale, "home.cardKind")}>
           {(["member", "support"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
               onClick={() => setCardKind(kind)}
               aria-pressed={cardKind === kind}
-              className="md3-segment md3-state"
+              className="toggle-button"
             >
               {t(locale, kind === "member" ? "nav.items.cards" : "nav.items.supportCards")}
             </button>
           ))}
         </div>
-        <SectionLink href={localizePath(getRoutePathById(cardKind === "member" ? "cards" : "support-cards"), locale)} label={t(locale, "home.viewAll")} />
-      </SectionHeading>
+      )}
       <div className={latestGrid}>
         {cardKind === "member"
           ? visibleCards.map((card) => (
@@ -182,23 +157,23 @@ function Updates({ locale, module, servers, availability, rewards, songs, cards,
   );
 }
 
-function RewardRow({ entry, locale, now }: { entry: RewardEntrySummary; locale: AppLocale; now: number | null }) {
+function RewardRow({ entry, locale, now, compact }: { entry: RewardEntrySummary; locale: AppLocale; now: number | null; compact: boolean }) {
   return (
     <li className="min-w-0">
       <a
         href={localizePath(`${getRoutePathById("rewards")}/${entry.slug}`, locale)}
-        className="mn-list-card mn-list-card-row group flex min-w-0 items-center gap-3 border border-outline-variant bg-surface-container-low p-3"
+        className={`interactive group flex min-w-0 items-center gap-3 px-3 ${compact ? "py-2" : "py-3"}`}
       >
-        <div className="w-28 shrink-0 sm:w-36">
-          <BannerImage className="mn-list-caption" src={entry.bannerUrl} alt="" fallback={t(locale, `rewards.kinds.${entry.kind}`)} imageClassName={rewardBannerCrop(entry.kind)} />
+        <div className={`w-1/3 shrink-0 ${compact ? "max-w-28" : "max-w-36"}`}>
+          <BannerImage className="list-caption" src={entry.bannerUrl} alt="" fallback={t(locale, `rewards.kinds.${entry.kind}`)} imageClassName={rewardBannerCrop(entry.kind)} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-label-small text-primary">{t(locale, `rewards.kinds.${entry.kind}`)}</span>
+            <span className="text-caption text-primary">{t(locale, `rewards.kinds.${entry.kind}`)}</span>
             <ScheduleBadge locale={locale} startAt={entry.startAt} endAt={entry.endAt} now={now} />
           </div>
-          <p className="mt-1.5 line-clamp-2 text-label-large leading-5 text-on-surface group-hover:text-primary">{entry.title}</p>
-          {entry.highlights.length > 0 && (
+          <p className="mt-1.5 line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{entry.title}</p>
+          {!compact && entry.highlights.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {entry.highlights.slice(0, 4).map((reward) => <RewardChip key={`${reward.kind}:${reward.id}`} reward={reward} locale={locale} variant="icon" linked={false} />)}
             </div>

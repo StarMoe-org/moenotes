@@ -13,10 +13,6 @@ import { storyPath } from "@/lib/story/paths";
 import BannerImage from "@/components/shared/BannerImage";
 import SpoilerNotice from "@/components/shared/SpoilerNotice";
 
-/**
- * One chapter as its own page: the banner, the chapter's copy and its main/another/extra episode runs. This is the
- * view the story list used to show inline, before its cards opened a chapter page.
- */
 export default function ChapterDetail({ chapter, locale }: { chapter: StoryChapterSummary; locale: AppLocale }) {
   const assetUrl = useAssetUrl();
   const now = useNow();
@@ -29,41 +25,40 @@ export default function ChapterDetail({ chapter, locale }: { chapter: StoryChapt
   if (isUnreleased) return <SpoilerNotice locale={locale} />;
 
   return (
-    <article className="mn-list-group overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low shadow-elevation-1">
-      <div className="flex flex-col">
-        {chapterArt && <BannerImage src={chapterArt} alt="" fallback={chapter.name} eager />}
-        <div className="flex flex-col justify-center p-6 sm:p-8">
-          <p className="text-label-medium text-primary">{chapter.bandName}</p>
-          <h1 className="mt-2 text-balance text-headline-small text-on-surface">{chapter.name}</h1>
-          {chapter.description && <p className="mt-4 whitespace-pre-line leading-7 text-on-surface-variant">{chapter.description}</p>}
-          {chapter.characterNames.length > 0 && <p className="mt-4 text-body-small text-on-surface-variant">{chapter.characterNames.join(" · ")}</p>}
-          <p className="mt-3 text-label-small tabular-nums text-on-surface-variant">{t(locale, "story.ui.episodeCount", { count: chapter.episodeCount })}</p>
+    <article className="paper overflow-hidden">
+      <div className="flex flex-col items-center sm:flex-row">
+        {chapterArt && <BannerImage className="w-full shrink-0 sm:w-2/5" src={chapterArt} alt="" fallback={chapter.name} eager />}
+        <div className="flex w-full min-w-0 flex-col justify-center p-2 sm:p-4">
+          <p className="text-caption text-primary">{chapter.bandName}</p>
+          <h1 className="mt-2 text-balance text-heading text-ink">{chapter.name}</h1>
+          {chapter.description && <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted">{chapter.description}</p>}
+          {chapter.characterNames.length > 0 && <p className="mt-2 text-caption text-muted">{chapter.characterNames.join(" · ")}</p>}
+          <p className="mt-2 text-caption tabular-nums text-muted">{t(locale, "story.ui.episodeCount", { count: chapter.episodeCount })}</p>
         </div>
       </div>
-      <div className="space-y-5 border-t-[1.5px] border-outline-variant bg-surface-container p-4 sm:p-6">
+      <div className="space-y-2 border-t border-divider p-2 sm:px-4">
         {chapter.runs.map((run) => (
           <div key={run.kind}>
-            {run.kind !== "main" && <h2 className="mb-3 text-label-medium text-on-surface-variant">{t(locale, run.kind === "another" ? "story.ui.anotherStories" : "story.ui.extraStories")}</h2>}
-            {/* Columns as wide as a banner and a title need, however narrow the content column is. */}
-            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
+            {run.kind !== "main" && <h2 className="mb-2 text-caption text-muted">{t(locale, run.kind === "another" ? "story.ui.anotherStories" : "story.ui.extraStories")}</h2>}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-4">
               {run.episodes.map((episode) => {
                 const banner = episode.assets.banner
                   ? getAssetUrl({ path: `Story/Banner/Episode/${episode.assets.banner}.png`, type: "raw", locale })
                   : "";
                 return (
-                  <a key={episode.id} href={localizePath(storyPath(episode.advId), locale)} className="md3-list-card group flex min-w-0 items-center gap-4 p-3">
+                  <a key={episode.id} href={localizePath(storyPath(episode.advId), locale)} className="interactive group flex min-w-0 items-center gap-2 border-b border-divider py-2">
                     {banner ? (
-                      <img src={assetUrl(banner)} alt="" className="h-16 w-28 shrink-0 rounded-shape-md object-cover" loading="lazy" />
+                      <img src={assetUrl(banner)} alt="" className="h-12 w-20 shrink-0 rounded-[2px] object-cover" loading="lazy" />
                     ) : (
-                      <span className="md3-placeholder h-16 w-28 shrink-0 rounded-shape-md" aria-hidden="true" />
+                      <span className="placeholder-art h-12 w-20 shrink-0 rounded-[2px]" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <p className="text-label-small text-primary">
+                      <p className="text-caption text-primary">
                         {storyEpisodeLabel(locale, episode)}
-                        {episode.episodeKind === "another" && episode.characterNames[0] && <span className="ml-1.5 font-bold text-on-surface-variant">{episode.characterNames[0]}</span>}
+                        {episode.episodeKind === "another" && episode.characterNames[0] && <span className="ml-1.5 font-medium text-muted">{episode.characterNames[0]}</span>}
                       </p>
-                      <h3 className="mt-1 line-clamp-2 text-label-large text-on-surface">{episode.title}</h3>
-                      {episode.playTime ? <p className="mt-1 text-label-small tabular-nums text-on-surface-variant">{formatPlayTime(episode.playTime)}</p> : null}
+                      <h3 className="mt-1 line-clamp-2 text-label text-ink">{episode.title}</h3>
+                      {episode.playTime ? <p className="mt-1 text-caption tabular-nums text-muted">{formatPlayTime(episode.playTime)}</p> : null}
                     </div>
                   </a>
                 );

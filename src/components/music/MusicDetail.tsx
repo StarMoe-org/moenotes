@@ -1,10 +1,10 @@
 "use client";
 
 import { SiriusIcon } from "@/components/shared/SiriusLoader";
-import { useEffect, useMemo, useState, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import ServerScope, { HeadingServerSwitch } from "@/components/shared/ServerScope";
+import ServerScope from "@/components/shared/ServerScope";
 import AssetGallery, { type GalleryAsset } from "@/components/shared/AssetGallery";
 import DetailHero from "@/components/shared/DetailHero";
 import { DetailList, DetailRow } from "@/components/shared/DetailRows";
@@ -44,33 +44,27 @@ interface Props {
   locale: AppLocale;
   songId: number;
   initialSong: ServerFaceted<MusicViewModel> | null;
-  /** Live-system extras joined from MasterLiveMusic*; per the first server in the merged list. */
   liveDetail?: MusicDetailData | null;
-  /** Combo tier and exp rewards (build-music.ts), per server. */
   liveExtras?: ServerFacetedValue<MusicLiveExtras> | null;
   servers: GameServer[];
 }
 
-/** The song as the page's server has it (docs/servers.md). */
 export default function MusicDetail({ locale, initialSong, liveDetail, liveExtras, servers }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const song = useMemo(() => initialSong && moveReleaseUrls(forServer(initialSong, server), entityServer(initialSong, server)), [initialSong, server]);
   const extras = useMemo(() => (liveExtras ? valueForServer(liveExtras, server) : null), [liveExtras, server]);
-  // The hero carries the server switch beside the name, so the scope leaves its own out.
-  const serverSwitch = <HeadingServerSwitch locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={initialSong?.servers ?? []} />;
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={initialSong?.servers ?? []} hideSwitch>
-      <MusicDetailView locale={locale} song={song} liveDetail={liveDetail ?? null} extras={extras} serverSwitch={serverSwitch} />
+    <ServerScope locale={locale} servers={servers} server={server} entityServers={initialSong?.servers ?? []}>
+      <MusicDetailView locale={locale} song={song} liveDetail={liveDetail ?? null} extras={extras} />
     </ServerScope>
   );
 }
 
-function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { locale: AppLocale; song: MusicViewModel | null; liveDetail: MusicDetailData | null; extras: MusicLiveExtras | null; serverSwitch: ReactNode }) {
+function MusicDetailView({ locale, song, liveDetail, extras }: { locale: AppLocale; song: MusicViewModel | null; liveDetail: MusicDetailData | null; extras: MusicLiveExtras | null }) {
   const assetUrl = useAssetUrl();
   const titleOf = useSongTitle();
   const { index: metrics, status: metricsStatus } = useChartMetrics();
   const timeZone = useDisplayTimeZone();
-  // The difficulty whose 2D chart sheet is open (null: none).
   const [sheetDifficulty, setSheetDifficulty] = useState<SongDifficultyModel["difficulty"] | null>(null);
 
   const now = useNow();
@@ -79,9 +73,9 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
 
   if (!song) {
     return (
-      <div className="md3-surface p-8 text-center sm:p-12">
-        <h1 className="text-headline-small text-on-surface">{t(locale, "music.detailNotFound")}</h1>
-        <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "music.detailNotFoundDescription")}</p>
+      <div className="py-6 text-center">
+        <h1 className="text-subtitle text-ink">{t(locale, "music.detailNotFound")}</h1>
+        <p className="mx-auto mt-1 max-w-xl text-sm text-muted">{t(locale, "music.detailNotFoundDescription")}</p>
       </div>
     );
   }
@@ -95,23 +89,22 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
   const jacket: GalleryAsset[] = [{ id: "jacket", label: t(locale, "music.assets.jacket"), url: song.jacketUrl, downloadName: `${song.jacketAssetName}.webp` }];
 
   return (
-    <div className="w-full space-y-8">
+    <div className="min-w-0 space-y-3">
       <DetailHero
         title={title}
         subtitle={title !== song.title ? song.title : undefined}
-        aside={serverSwitch}
         eyebrow={<>
           <BandLogoMark locale={locale} bandId={song.bandId} />
           <span>{song.bandName}</span>
-          <span className="inline-flex items-center gap-1.5 text-on-surface"><img className="h-5 w-5" src={assetUrl(getCardTypeIconUrl(song.musicType as CardType))} alt="" aria-hidden="true" />{attributeName}</span>
+          <span className="inline-flex items-center gap-1.5 text-ink"><img className="h-5 w-5" src={assetUrl(getCardTypeIconUrl(song.musicType as CardType))} alt="" aria-hidden="true" />{attributeName}</span>
         </>}
       >
         {song.vocalists.length > 0 && (
           <ul className="mt-1 flex flex-wrap gap-2" aria-label={t(locale, "music.vocals")}>
             {song.vocalists.map((vocalist) => (
               <li key={vocalist.id}>
-                <a href={localizePath(`/characters/${vocalist.id}`, locale)} className="md3-state inline-flex items-center gap-2 rounded-full border border-outline-variant py-1 pl-1 pr-3 text-label-large text-on-surface">
-                  <img className="h-7 w-7 rounded-full bg-surface-container-highest object-cover" src={assetUrl(getCharacterFaceIconUrl(vocalist.id))} alt="" aria-hidden="true" />
+                <a href={localizePath(`/characters/${vocalist.id}`, locale)} className="interactive inline-flex items-center gap-1.5 px-1 py-1 text-sm text-primary hover:underline">
+                  <img className="h-7 w-7 rounded-full bg-track object-cover" src={assetUrl(getCharacterFaceIconUrl(vocalist.id))} alt="" aria-hidden="true" />
                   {vocalist.name}
                 </a>
               </li>
@@ -120,14 +113,14 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
         )}
       </DetailHero>
 
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(20rem,2fr)_3fr] lg:items-start">
-        <aside className="lg:sticky lg:top-24">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)] lg:items-start">
+        <aside className="min-w-0 lg:sticky lg:top-24">
           <AssetGallery locale={locale} assets={jacket} shape="square">
             <SongAudioPanel locale={locale} song={song} title={title} />
           </AssetGallery>
         </aside>
 
-        <section className="min-w-0 flex-1 space-y-6">
+        <section className="min-w-0 space-y-3">
           <DetailList>
             <DetailRow label={t(locale, "music.composer")} value={song.composer} />
             <DetailRow label={t(locale, "music.lyricist")} value={song.lyricist} />
@@ -143,32 +136,24 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
             <DetailRow label={t(locale, "music.jacketAsset")} value={song.jacketAssetName} />
           </DetailList>
 
-          {/* Difficulties Card */}
-          <div className="md3-surface overflow-hidden">
-            <div className="border-b border-outline-variant px-6 py-4 sm:px-8">
-              <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">
+          <div className="paper overflow-hidden">
+            <div className="border-b border-divider px-3 py-2">
+              <h2 className="text-subtitle">
                 {t(locale, "music.difficultiesTitle")}
-              </h3>
+              </h2>
             </div>
-            <div className="p-6 sm:p-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="divide-y divide-divider">
               {song.difficulties.map((diff) => {
                 const config = difficultyStyles[diff.difficulty];
                 const level = t(locale, `music.difficultyLevels.${diff.difficulty}`);
-                const previewButton = "md3-button md3-button--outlined md3-button--small";
+                const previewButton = "button button-flat button-small";
 
                 return (
-                  <div key={diff.difficulty} className={`p-3 border rounded-shape-lg flex flex-col items-center justify-between text-center gap-2 ${config.cardBg}`}>
-                    <div className="flex items-center gap-1">
-                      <span className={`h-2 w-2 rounded-full shrink-0 ${config.dot}`} />
-                      <span className={`text-label-medium ${config.labelColor}`}>{config.shortLabel}</span>
-                    </div>
-                    <div className="font-mono text-headline-small text-primary my-0.5">
-                      {diff.displayLevel}
-                    </div>
-                    <div className="text-label-small text-on-surface-variant">
-                      {t(locale, "music.notesCount", { count: diff.notesCount })}
-                    </div>
-                    <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+                  <div key={diff.difficulty} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 tabular-nums">
+                    <span className={`w-7 text-label ${config.labelColor}`} title={level}>{config.shortLabel}</span>
+                    <span className="w-10 text-right text-label">{diff.displayLevel}</span>
+                    <span className="text-caption text-muted">{t(locale, "music.notesCount", { count: diff.notesCount })}</span>
+                    <div className="ml-auto flex flex-wrap gap-1">
                       <button
                         type="button"
                         onClick={() => setSheetDifficulty(diff.difficulty)}
@@ -209,9 +194,8 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
 
           {extras && <MusicExpRewards locale={locale} rewards={extras.expRewards} />}
 
-          {/* Back Action */}
           <div className="flex justify-start">
-            <a href={localizePath(getRoutePathById("music"), locale)} className="md3-button md3-button--tonal">
+            <a href={localizePath(getRoutePathById("music"), locale)} className="button button-flat">
               {t(locale, "music.backToList")}
             </a>
           </div>
@@ -225,7 +209,6 @@ function MusicDetailView({ locale, song, liveDetail, extras, serverSwitch }: { l
   );
 }
 
-/** Renders the MasterLiveMusic* extras of the song: categories, score-rank ladder, alternate vocals and live rewards. */
 function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: MusicDetailData }) {
   const { live, comboRewards, scoreRewards } = detail;
   if (!live) return null;
@@ -235,17 +218,17 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
   if (!hasScoreRanks && !hasCombo && !hasScore && live.categories.length === 0 && live.anotherVocals.length === 0) return null;
 
   return (
-    <div className="md3-surface overflow-hidden">
-      <div className="border-b border-outline-variant px-6 py-4 sm:px-8">
-        <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{t(locale, "music.live.title")}</h3>
+    <div className="paper overflow-hidden">
+      <div className="border-b border-divider px-3 py-2">
+        <h2 className="text-subtitle">{t(locale, "music.live.title")}</h2>
       </div>
-      <div className="p-6 sm:p-8 space-y-6">
+      <div className="space-y-3 p-3">
         {live.categories.length > 0 && (
           <section>
-            <h4 className="text-label-medium text-on-surface-variant">{t(locale, "music.live.categories")}</h4>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <h3 className="text-caption text-muted">{t(locale, "music.live.categories")}</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
               {live.categories.map((category) => (
-                <span key={category.id} className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-highest px-2.5 py-1 text-label-medium text-on-surface">
+                <span key={category.id} className="text-sm text-ink">
                   {category.name}
                 </span>
               ))}
@@ -255,13 +238,13 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
 
         {live.anotherVocals.length > 0 && (
           <section>
-            <h4 className="text-label-medium text-on-surface-variant">{t(locale, "music.live.anotherVocals")}</h4>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <h3 className="text-caption text-muted">{t(locale, "music.live.anotherVocals")}</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
               {live.anotherVocals.map((vocal) => (
                 <a
                   key={vocal.characterId}
                   href={localizePath(`/characters/${vocal.characterId}`, locale)}
-                  className="md3-state inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-highest px-2 py-0.5 text-label-medium text-on-surface shadow-sm transition-all hover:bg-primary hover:text-white"
+                  className="interactive inline-flex min-h-8 items-center px-1 text-sm text-primary hover:underline"
                 >
                   {vocal.name}
                 </a>
@@ -272,22 +255,22 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
 
         {hasScoreRanks && (
           <section>
-            <h4 className="text-label-medium text-on-surface-variant">{t(locale, "music.live.scoreRanks")}</h4>
-            <div className="mt-2 overflow-x-auto rounded-shape-md border border-outline-variant">
-              <table className="min-w-full divide-y divide-outline-variant text-body-medium">
-                <thead className="bg-surface-container text-left text-label-medium text-on-surface-variant">
+            <h3 className="text-caption text-muted">{t(locale, "music.live.scoreRanks")}</h3>
+            <div className="mt-2 overflow-x-auto">
+              <table className="min-w-full divide-y divide-divider text-sm">
+                <thead className="bg-subtle text-left text-caption text-muted">
                   <tr>
-                    <th className="px-3 py-2">{t(locale, "music.live.rank")}</th>
-                    <th className="px-3 py-2 text-right">{t(locale, "music.live.requiredScore")}</th>
-                    <th className="px-3 py-2 text-right">{t(locale, "music.live.battleScore")}</th>
+                    <th scope="col" className="px-3 py-2">{t(locale, "music.live.rank")}</th>
+                    <th scope="col" className="px-3 py-2 text-right">{t(locale, "music.live.requiredScore")}</th>
+                    <th scope="col" className="px-3 py-2 text-right">{t(locale, "music.live.battleScore")}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-dashed divide-outline-variant/50 bg-surface-container-low">
+                <tbody className="divide-y divide-divider tabular-nums">
                   {live.scoreRanks.filter((row) => row.requiredScore > 0).map((row) => (
                     <tr key={row.liveScoreRank}>
-                      <td className="px-3 py-2 font-black text-primary">{row.rank}</td>
-                      <td className="px-3 py-2 text-right font-mono font-semibold text-on-surface">{row.requiredScore.toLocaleString(locale)}</td>
-                      <td className="px-3 py-2 text-right font-mono text-on-surface-variant">{row.battleLiveRequiredScore > 0 ? row.battleLiveRequiredScore.toLocaleString(locale) : "—"}</td>
+                      <th scope="row" className="px-3 py-2 text-left font-medium text-primary">{row.rank}</th>
+                      <td className="px-3 py-2 text-right font-mono font-medium text-ink">{row.requiredScore.toLocaleString(locale)}</td>
+                      <td className="px-3 py-2 text-right font-mono text-muted">{row.battleLiveRequiredScore > 0 ? row.battleLiveRequiredScore.toLocaleString(locale) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -297,15 +280,15 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
         )}
 
         {(hasCombo || hasScore) && (
-          <section className="grid gap-6 lg:grid-cols-2">
+          <section className="grid gap-3 xl:grid-cols-2">
             {hasScore && (
               <div>
-                <h4 className="text-label-medium text-on-surface-variant">{t(locale, "music.live.scoreRewards")}</h4>
-                <ul className="mt-2 space-y-2">
+                <h3 className="text-caption text-muted">{t(locale, "music.live.scoreRewards")}</h3>
+                <ul className="mt-1 divide-y divide-divider">
                   {scoreRewards.map((entry, index) => (
-                    <li key={`${entry.liveScoreRank}-${index}`} className="flex items-center justify-between gap-3 rounded-shape-md border border-outline-variant bg-surface-container-low px-3 py-2">
-                      <span className="font-black text-primary">{entry.rank}</span>
-                      <span className="min-w-0 flex-1 truncate text-right text-label-large text-on-surface">{rewardName(entry.reward, locale)}<span className="ml-1.5 font-mono text-body-small text-on-surface-variant">×{entry.reward.count.toLocaleString(locale)}</span></span>
+                    <li key={`${entry.liveScoreRank}-${index}`} className="flex items-center justify-between gap-2 py-2">
+                      <span className="font-medium text-primary">{entry.rank}</span>
+                      <span className="min-w-0 flex-1 text-right text-caption [overflow-wrap:anywhere]">{rewardName(entry.reward, locale)}<span className="ml-1.5 font-mono text-caption text-muted">×{entry.reward.count.toLocaleString(locale)}</span></span>
                     </li>
                   ))}
                 </ul>
@@ -313,12 +296,12 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
             )}
             {hasCombo && (
               <div>
-                <h4 className="text-label-medium text-on-surface-variant">{t(locale, "music.live.comboRewards")}</h4>
-                <ul className="mt-2 space-y-2">
+                <h3 className="text-caption text-muted">{t(locale, "music.live.comboRewards")}</h3>
+                <ul className="mt-1 divide-y divide-divider">
                   {comboRewards.map((entry, index) => (
-                    <li key={`${entry.difficulty}-${index}`} className="flex items-center justify-between gap-3 rounded-shape-md border border-outline-variant bg-surface-container-low px-3 py-2">
-                      <span className="text-label-medium text-primary">{t(locale, `music.difficultyLevels.${entry.difficulty}`)}</span>
-                      <span className="min-w-0 flex-1 truncate text-right text-label-large text-on-surface">{rewardName(entry.reward, locale)}<span className="ml-1.5 font-mono text-body-small text-on-surface-variant">×{entry.reward.count.toLocaleString(locale)}</span></span>
+                    <li key={`${entry.difficulty}-${index}`} className="flex items-center justify-between gap-2 py-2">
+                      <span className="text-caption text-primary">{t(locale, `music.difficultyLevels.${entry.difficulty}`)}</span>
+                      <span className="min-w-0 flex-1 text-right text-caption [overflow-wrap:anywhere]">{rewardName(entry.reward, locale)}<span className="ml-1.5 font-mono text-caption text-muted">×{entry.reward.count.toLocaleString(locale)}</span></span>
                     </li>
                   ))}
                 </ul>
@@ -331,14 +314,11 @@ function LiveSystemSections({ locale, detail }: { locale: AppLocale; detail: Mus
   );
 }
 
-
-/** Saves a remote file under a readable name; opens it in a new tab when the browser blocks the blob download. */
 async function saveRemoteFile(url: string, filename: string): Promise<void> {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
-    // bytes as an ArrayBuffer arrive whole.
+    // Some browsers fail to read large responses as blobs.
     const objectUrl = window.URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: response.headers.get("content-type") ?? "" }));
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
@@ -366,9 +346,9 @@ function SongAudioPanel({ locale, song, title }: { locale: AppLocale; song: Musi
 
   if (tracks.length === 0) {
     return (
-      <div className="md3-surface p-4 text-body-medium">
-        <p className="font-bold text-on-surface">{t(locale, "music.audio.unavailableTitle")}</p>
-        <p className="mt-1.5 text-body-small leading-6 text-on-surface-variant">{t(locale, "music.audio.unavailableDescription")}</p>
+      <div className="text-sm">
+        <p className="font-medium text-ink">{t(locale, "music.audio.unavailableTitle")}</p>
+        <p className="mt-1.5 text-caption leading-6 text-muted">{t(locale, "music.audio.unavailableDescription")}</p>
       </div>
     );
   }
@@ -377,7 +357,6 @@ function SongAudioPanel({ locale, song, title }: { locale: AppLocale; song: Musi
   const download = async (item: (typeof tracks)[number]) => {
     setDownloading(item.kind);
     const suffix = item.kind === "preview" ? "_short" : "";
-    // Release audio is published as AAC in M4A.
     await saveRemoteFile(item.url, `${safeFilename(title)}${suffix}.m4a`);
     setDownloading(null);
   };
@@ -385,14 +364,14 @@ function SongAudioPanel({ locale, song, title }: { locale: AppLocale; song: Musi
   return (
     <div className="space-y-3">
       {tracks.length > 1 && (
-        <div className="md3-segmented w-fit" role="group" aria-label={t(locale, "music.audio.title")}>
+        <div className="toggle-group w-fit max-w-full" role="group" aria-label={t(locale, "music.audio.title")}>
           {tracks.map((item, index) => (
             <button
               key={item.kind}
               type="button"
               onClick={() => setActive(index)}
               aria-pressed={index === active}
-              className="md3-segment md3-state"
+              className="toggle-button"
             >
               {t(locale, `music.audio.${item.kind}`)}
             </button>
@@ -407,7 +386,7 @@ function SongAudioPanel({ locale, song, title }: { locale: AppLocale; song: Musi
             type="button"
             onClick={() => download(item)}
             disabled={downloading !== null}
-            className="md3-button md3-button--tonal md3-button--small"
+            className="button button-flat button-small"
           >
             {downloading === item.kind
               ? <SiriusIcon className="" />
@@ -477,7 +456,7 @@ function AudioPlayer({ locale, src, title, label }: { locale: AppLocale; src: st
   };
 
   return (
-    <div className="md3-surface overflow-hidden p-4 flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-2">
       <audio
         ref={audioRef}
         src={src}
@@ -490,10 +469,10 @@ function AudioPlayer({ locale, src, title, label }: { locale: AppLocale; src: st
 
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="text-label-medium text-primary block opacity-75">
+          <span className="text-caption text-primary block">
             {label}
           </span>
-          <span className="text-label-medium text-on-surface truncate block mt-0.5" title={title}>
+          <span className="text-caption text-ink truncate block mt-0.5" title={title}>
             {title}
           </span>
         </div>
@@ -501,7 +480,7 @@ function AudioPlayer({ locale, src, title, label }: { locale: AppLocale; src: st
         <button
           type="button"
           onClick={togglePlay}
-          className="md3-icon-button md3-icon-button--filled shrink-0"
+          className="icon-button button-primary shrink-0"
           aria-label={t(locale, isPlaying ? "music.audio.pause" : "music.audio.play")}
         >
           {isPlaying ? (
@@ -517,7 +496,7 @@ function AudioPlayer({ locale, src, title, label }: { locale: AppLocale; src: st
       </div>
 
       <div className="flex items-center gap-2">
-        <span className="font-mono text-label-small text-on-surface-variant shrink-0 w-8">
+        <span className="font-mono text-caption text-muted shrink-0 w-8">
           {formatTime(currentTime)}
         </span>
         <input
@@ -527,10 +506,10 @@ function AudioPlayer({ locale, src, title, label }: { locale: AppLocale; src: st
           max={duration || 100}
           value={currentTime}
           onChange={handleSeek}
-          className="md3-range min-w-0 flex-1"
-          style={{ "--md3-range-progress": `${duration ? (currentTime / duration) * 100 : 0}%` } as React.CSSProperties}
+          className="range min-w-0 flex-1"
+          style={{ "--range-progress": `${duration ? (currentTime / duration) * 100 : 0}%` } as React.CSSProperties}
         />
-        <span className="font-mono text-label-small text-on-surface-variant shrink-0 w-8 text-right">
+        <span className="font-mono text-caption text-muted shrink-0 w-8 text-right">
           {formatTime(duration)}
         </span>
       </div>

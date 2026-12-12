@@ -5,12 +5,6 @@ import type { ChartPlayer, LiveOptionItem, LiveSettingValue } from "ournotes-pla
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 
-/**
- * The Live options most readers look for, as page controls next to the stage: mirror, note speed and the lane / slide /
- * guide opacities. They are the game's options of ournotes-player, applied with `setSettings` (the player's own panel
- * shows the same values) and remembered by ChartStage's `settingschange` handler (chart-live-settings.ts). Only the
- * options this chart offers are shown.
- */
 const QUICK_OPTIONS = ["MirrorChart", "NoteSpeed", "LaneOpacity", "SlideOpacity", "GuideOpacity"] as const;
 type QuickOption = typeof QUICK_OPTIONS[number];
 const APPLY_DELAY_MS = 350;
@@ -60,16 +54,16 @@ export default function ChartQuickSettings({ locale, player }: { locale: AppLoca
 
   if (!items.length) return null;
   return (
-    <div className="md3-surface flex flex-wrap items-end gap-x-6 gap-y-4 p-4" aria-busy={busy}>
-      <p className="w-full text-label-medium text-on-surface-variant">{t(locale, "chartPreview3d.quick.title")}</p>
+    <div className="paper flex flex-wrap items-end gap-x-4 gap-y-2 p-2 sm:px-4" aria-busy={busy}>
+      <p className="w-full text-caption text-muted">{t(locale, "chartPreview3d.quick.title")}</p>
       {items.map((item) => {
         const name = item.name as QuickOption;
         const value = draft[name] ?? item.value;
         const label = t(locale, `chartPreview3d.quick.options.${name}`);
         if (item.type === "bool") {
           return (
-            <label key={name} className="inline-flex cursor-pointer items-center gap-2 text-label-large text-on-surface">
-              <input type="checkbox" className="md3-checkbox" checked={value === true} onChange={(event) => apply(name, event.target.checked)} />
+            <label key={name} className="inline-flex cursor-pointer items-center gap-2 text-label text-ink">
+              <input type="checkbox" className="checkbox" checked={value === true} onChange={(event) => apply(name, event.target.checked)} />
               {label}
             </label>
           );
@@ -79,8 +73,8 @@ export default function ChartQuickSettings({ locale, player }: { locale: AppLoca
         const number = typeof value === "number" ? value : Number(value) || min;
         const shown = item.type === "float" ? number.toFixed(2) : `${Math.round(number)}%`;
         return (
-          <label key={name} className="flex min-w-[12rem] flex-1 flex-col gap-1.5 text-label-medium text-on-surface-variant">
-            <span className="flex justify-between gap-3"><span>{label}</span><span className="font-mono text-on-surface">{shown}</span></span>
+          <label key={name} className="flex min-w-0 flex-1 basis-40 flex-col gap-1 text-caption text-muted">
+            <span className="flex justify-between gap-3"><span>{label}</span><span className="font-mono text-ink">{shown}</span></span>
             <input
               type="range"
               min={min}
@@ -91,8 +85,8 @@ export default function ChartQuickSettings({ locale, player }: { locale: AppLoca
                 const next = Number(event.target.value);
                 apply(name, item.type === "float" ? Math.round(next * 100) / 100 : Math.round(next), APPLY_DELAY_MS);
               }}
-              className="md3-range w-full"
-              style={{ "--md3-range-progress": `${max > min ? ((number - min) / (max - min)) * 100 : 0}%` } as React.CSSProperties}
+              className="range w-full"
+              style={{ "--range-progress": `${max > min ? ((number - min) / (max - min)) * 100 : 0}%` } as React.CSSProperties}
             />
           </label>
         );
@@ -104,7 +98,7 @@ export default function ChartQuickSettings({ locale, player }: { locale: AppLoca
           setBusy(true);
           void player.setSettings(defaults).catch(() => undefined).finally(() => setBusy(false));
         }}
-        className="md3-button md3-button--outlined md3-button--small"
+        className="button button-outline button-small"
       >
         {t(locale, "chartPreview3d.quick.reset")}
       </button>

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
@@ -85,6 +85,16 @@ const routeKeys = [
 ].map((match) => match[1]);
 for (const key of routeKeys) {
   if (!base.has(key)) errors.push(`route registry references missing i18n key: ${key}`);
+}
+
+for (const dir of ["src/app", "src/components", "src/server-pages"]) {
+  for (const file of readdirSync(resolve(root, dir), { recursive: true })) {
+    if (!file.endsWith(".tsx")) continue;
+    const source = readFileSync(resolve(root, dir, file), "utf8");
+    for (const [, key] of source.matchAll(/\bt\(\s*locale,\s*["']([\w.-]+)["']/g)) {
+      if (!base.has(key)) errors.push(`${dir}/${file}: missing message ${key}`);
+    }
+  }
 }
 
 if (warnings.length > 0) {

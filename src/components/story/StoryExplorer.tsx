@@ -12,6 +12,7 @@ import type { ServerFaceted } from "@/lib/servers/facets";
 import { useAssetUrl, useContentServerScope, useServerList } from "@/lib/servers/use-content-server";
 import BaseFilters, { BandFilter, CharacterFilter, FilterButton, FilterSection } from "@/components/shared/BaseFilters";
 import CharacterAvatarStack from "@/components/shared/CharacterAvatarStack";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import CollectionViewSwitch, { useCollectionView } from "@/components/shared/CollectionViewSwitch";
 import DataTable, { type DataTableColumn } from "@/components/shared/DataTable";
 import { compareByStartDesc, formatMasterDate } from "@/lib/schedule";
@@ -38,17 +39,14 @@ import { inStorySection, OTHER_CATEGORIES, storyCategoryKey, type StoryChapterSe
 export { inStorySection, storyCategoryKey, type StorySection };
 
 const LIST_VIEWS = ["grid", "table"] as const;
-type ListView = typeof LIST_VIEWS[number];
 const PLAY_TIME_SORT = [{ key: "playTime", labelKey: "story.ui.playTime", initialDirection: "desc" as const }];
 
 export default function StoryExplorer({ locale, servers, bands, initialCategory, initialStories, initialCharacters, initialTexts }: { locale: AppLocale; servers: GameServer[]; bands: Array<[number, string]>; initialCategory: StorySection; initialStories: ServerFaceted<StoryViewModel>[]; initialCharacters: RawStoryCharacter[]; initialTexts: RawText[] }) {
   const sort = useListSort(`story-${initialCategory}`, locale, "date", { numeric: PLAY_TIME_SORT });
-  const { server, pickServer, items: stories } = useServerList(locale, servers, initialStories);
+  const { server, items: stories } = useServerList(locale, servers, initialStories);
   const [query, setQuery] = useState("");
   const [otherCategories, setOtherCategories] = useState<StoryCategory[]>([]);
-  // Event stories filter by their band; a chapter without one (a mixed event) takes the "mixed" option, id 0.
   const [eventBandsFilter, setEventBandsFilter] = useState<number[]>([]);
-  // Bond stories: the pair's lead and partner (either order) and the bond level that unlocks the episode.
   const [lead, setLead] = useState<number | null>(null);
   const [partner, setPartner] = useState<number | null>(null);
   const [levels, setLevels] = useState<number[]>([]);
@@ -97,9 +95,7 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
     () => (sort.value === "default" && initialCategory !== "main" ? [...filtered].sort(compareByStartDesc) : sortEntries(filtered, sort.value, locale)),
     [filtered, sort.value, locale, initialCategory],
   );
-  // Main and event stories are browsed by chapter: the list shows one card per chapter, the chapter's own page its episodes.
   const chapters = useMemo(() => groupStoryChapters(sectionStories), [sectionStories]);
-  // The event filter lists every band of the build; a chapter without one belongs to a mixed event.
   const hasMixedEvents = useMemo(() => chapters.some((chapter) => chapter.bandId === 0), [chapters]);
   const filteredChapters = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -138,7 +134,7 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
         <FilterSection title={t(locale, "story.ui.storyType")}>
           <div className="flex flex-wrap gap-2">
             <FilterButton active={otherCategories.length === 0} onClick={() => setOtherCategories([])}>
-              ALL
+              {t(locale, "search.kinds.all")}
             </FilterButton>
             {OTHER_CATEGORIES.map((category) => (
               <FilterButton
@@ -159,14 +155,14 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
         </FilterSection>
       ) : isFriendship ? (
         <>
-          <CharacterFilter
+          <CharacterFilter allLabel={t(locale, "search.kinds.all")}
             title={t(locale, "story.ui.lead")}
             characters={pairCharacters}
             selectedCharacters={lead === null ? [] : [lead]}
             onToggle={(id) => { setLead(lead === id ? null : id); setPartner(null); }}
             onReset={() => { setLead(null); setPartner(null); }}
           />
-          <CharacterFilter
+          <CharacterFilter allLabel={t(locale, "search.kinds.all")}
             title={t(locale, "story.ui.partner")}
             characters={partners}
             selectedCharacters={partner === null ? [] : [partner]}
@@ -176,7 +172,7 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
           {friendshipLevels.length > 0 && (
             <FilterSection title={t(locale, "story.ui.friendshipLevel")}>
               <div className="flex flex-wrap gap-2">
-                <FilterButton active={levels.length === 0} onClick={() => setLevels([])}>ALL</FilterButton>
+                <FilterButton active={levels.length === 0} onClick={() => setLevels([])}>{t(locale, "search.kinds.all")}</FilterButton>
                 {friendshipLevels.map((level) => (
                   <FilterButton key={level} active={levels.includes(level)} onClick={() => setLevels(levels.includes(level) ? levels.filter((item) => item !== level) : [...levels, level])}>
                     {t(locale, "story.ui.levelValue", { level })}
@@ -188,7 +184,7 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
         </>
       ) : initialCategory === "event" ? (
         bands.length > 0 && (
-          <BandFilter
+          <BandFilter allLabel={t(locale, "search.kinds.all")}
             title={t(locale, "story.ui.band")}
             bands={bands}
             selectedBands={eventBandsFilter}
@@ -210,44 +206,45 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
 
   if (initialCategory === "main") {
     if (loading) return <SiriusLoader locale={locale} label={t(locale, "story.ui.loadingMain")} />;
-    if (error) return <State text={t(locale, "story.ui.loadMainError")} action={() => setReload((v) => v + 1)} />;
+    if (error) return <StoryStatus text={t(locale, "story.ui.loadMainError")} label={t(locale, "storyPlayer.retry")} action={() => setReload((v) => v + 1)} />;
     return (
-      <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+      <ServerScope locale={locale} servers={servers} server={server}>
         <ChapterGrid chapters={sortedChapters} locale={locale} section="main" />
       </ServerScope>
     );
   }
 
-  // Event stories are chapters too: one card per event, the filters and sort applying to the chapters.
   if (initialCategory === "event") {
     return (
-      <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+      <ServerScope locale={locale} servers={servers} server={server}>
+        <CollectionToolbar locale={locale} />
         <section className="min-w-0" aria-live="polite">
           {filteredChapters.length === 0
-            ? <State text={t(locale, "story.ui.empty")} action={reset} />
+            ? <StoryStatus text={t(locale, "story.ui.empty")} action={reset} label={t(locale, "story.ui.reset")} />
             : <ChapterGrid chapters={sortedChapters} locale={locale} section="event" />}
         </section>
       </ServerScope>
     );
   }
 
-  const viewSwitch = <CollectionViewSwitch locale={locale} views={LIST_VIEWS} value={view} onChange={(next: ListView) => setView(next)} compact />;
-
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} actions={viewSwitch}>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <CollectionToolbar locale={locale}>
+        <CollectionViewSwitch locale={locale} views={LIST_VIEWS} value={view} onChange={setView} />
+      </CollectionToolbar>
       <section className="min-w-0" aria-live="polite">
         {initialCategory === "birthday" && categoryTotal === 0 ? (
-          <State text={t(locale, "story.ui.birthdayEmpty")} />
+          <StoryStatus text={t(locale, "story.ui.birthdayEmpty")} />
         ) : loading ? (
           <SiriusLoader locale={locale} label={t(locale, "story.ui.loading")} />
         ) : error ? (
-          <State text={t(locale, "story.ui.loadError")} action={() => setReload((v) => v + 1)} />
+          <StoryStatus text={t(locale, "story.ui.loadError")} label={t(locale, "storyPlayer.retry")} action={() => setReload((v) => v + 1)} />
         ) : filtered.length === 0 ? (
-          <State text={t(locale, "story.ui.empty")} action={reset} />
+          <StoryStatus text={t(locale, "story.ui.empty")} action={reset} label={t(locale, "story.ui.reset")} />
         ) : view === "table" ? (
           <StoryTable stories={sortedStories} locale={locale} onOpen={setActive} />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
             {sortedStories.map((story) => (
               <StoryCard key={story.id} story={story} locale={locale} onOpen={() => setActive(story)} />
             ))}
@@ -259,13 +256,9 @@ export default function StoryExplorer({ locale, servers, bands, initialCategory,
   );
 }
 
-/** The chapter cards of the main or event story list; the event list shows three per row. */
 function ChapterGrid({ chapters, locale, section }: { chapters: StoryChapterSummary[]; locale: AppLocale; section: StoryChapterSection }) {
-  const layout = section === "event"
-    ? "grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
-    : "gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4";
   return (
-    <div className={`grid ${layout}`}>
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
       {chapters.map((chapter) => <ChapterCard key={chapter.chapterId} chapter={chapter} locale={locale} section={section} />)}
     </div>
   );
@@ -277,34 +270,34 @@ function StoryCard({ story, locale, onOpen }: { story: StoryViewModel; locale: A
   const image = hasCover ? (story.assets.banner || story.assets.image) : "";
   const imageUrl = image ? assetUrl(getAssetUrl({ path: `Story/Banner/${story.assets.banner ? "Episode" : "Chapter"}/${image}.png`, type: "raw", locale })) : "";
 
-  const className = "mn-list-card group block w-full overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low text-left shadow-elevation-1 transition hover:shadow-elevation-1";
+  const className = "list-card group block min-w-0 w-full overflow-hidden text-left hover:bg-subtle";
   const content = <>
     {hasCover && (
-      <div className="aspect-[2/1] bg-surface-container-highest border-b-[1.5px] border-outline-variant overflow-hidden">
+      <div className="aspect-[2/1] bg-track border-b border-divider overflow-hidden">
         {imageUrl ? (
-          <img src={imageUrl} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]" loading="lazy" />
+          <img src={imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
         ) : (
-          <div className="grid h-full place-items-center text-headline-medium text-on-surface-variant">◇</div>
+          <div className="placeholder-art h-full" aria-hidden="true" />
         )}
       </div>
     )}
-    <div className="p-5">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="rounded-full bg-primary/12 px-2.5 py-1 text-label-small text-primary">
+    <div className="p-2">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-caption text-primary">
           {t(locale, storyCategoryKey(story.category))}
         </span>
-        <span className="text-label-small tabular-nums text-on-surface-variant">{[formatPlayTime(story.playTime), `ADV ${story.advId}`].filter(Boolean).join(" · ")}</span>
+        <span className="text-caption tabular-nums text-muted">{[formatPlayTime(story.playTime), `ADV ${story.advId}`].filter(Boolean).join(" · ")}</span>
       </div>
-      <h3 className="line-clamp-2 text-on-surface text-title-medium">
+      <h3 className="line-clamp-2 text-label text-ink group-hover:text-primary">
         {story.title}
       </h3>
       {story.birthday ? (
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           <CharacterAvatarStack locale={locale} characters={[{ id: story.birthday.characterId, name: story.birthday.characterName }]} size="md" showNames />
-          {story.birthday.month > 0 && <span className="text-label-small text-primary">{t(locale, "story.ui.birthdayDate", { month: story.birthday.month, day: story.birthday.day })}</span>}
+          {story.birthday.month > 0 && <span className="text-caption text-primary">{t(locale, "story.ui.birthdayDate", { month: story.birthday.month, day: story.birthday.day })}</span>}
         </div>
       ) : (
-        <p className="mt-2 truncate text-body-small text-on-surface-variant">
+        <p className="mt-2 truncate text-caption text-muted">
           {story.characterNames.join(" · ") || story.groupTitle}
         </p>
       )}
@@ -315,7 +308,6 @@ function StoryCard({ story, locale, onOpen }: { story: StoryViewModel; locale: A
     : <button type="button" onClick={onOpen} className={className} data-list-item-id={story.id}>{content}</button>;
 }
 
-/** The table view: title, chapter (or group), characters, length and release time. */
 function StoryTable({ stories, locale, onOpen }: { stories: StoryViewModel[]; locale: AppLocale; onOpen: (story: StoryViewModel) => void }) {
   const timeZone = useDisplayTimeZone();
   const columns: DataTableColumn<StoryViewModel>[] = [
@@ -326,8 +318,8 @@ function StoryTable({ stories, locale, onOpen }: { stories: StoryViewModel[]; lo
       sortValue: (story) => story.title,
       render: (story) => (
         <span className="block min-w-[10rem] max-w-[22rem]">
-          <span className="block truncate font-bold text-on-surface">{story.title}</span>
-          <span className="block text-label-small text-on-surface-variant">{[storyEpisodeLabel(locale, story), `ADV ${story.advId}`].filter(Boolean).join(" · ")}</span>
+          <span className="block truncate font-medium text-ink">{story.title}</span>
+          <span className="block text-caption text-muted">{[storyEpisodeLabel(locale, story), `ADV ${story.advId}`].filter(Boolean).join(" · ")}</span>
         </span>
       ),
     },
@@ -365,7 +357,6 @@ function StoryReader({ story, locale, characters, texts, onClose }: { story: Sto
     setScript(null);
     setFailed(false);
 
-    // The script's tables come from the page server's catalog.
     void fetchAndParseStory(story.assets.advEpisodeAsset, { locale, fetcher: serverReleaseFetcher(server) })
       .then((value) => alive && setScript(value))
       .catch(() => alive && setFailed(true));
@@ -381,11 +372,17 @@ function StoryReader({ story, locale, characters, texts, onClose }: { story: Sto
     size="xl"
     headerActions={story ? <StoryPlayerLink key={story.advId} locale={locale} advId={story.advId} variant="compact" /> : undefined}
   >
-    {failed ? <State text={t(locale, "story.ui.scriptUnavailable")} /> : !script || !story ? <State text={t(locale, "story.ui.parsing")} /> : (
-      // Keyed by story, so playback state resets and audio stops when another story opens or the modal closes.
+    {failed ? <StoryStatus text={t(locale, "story.ui.scriptUnavailable")} /> : !script || !story ? <StoryStatus text={t(locale, "story.ui.parsing")} /> : (
       <StoryScriptReader key={story.id} locale={locale} script={script} characters={characters} texts={texts} layer="modal" />
     )}
   </Modal>;
 }
 
-function State({ text, action }: { text: string; action?: () => void }) { return <div className="grid min-h-64 place-items-center rounded-shape-lg border border-dashed border-outline-variant bg-surface-container-low p-8 text-center"><div><p className="font-bold text-on-surface-variant">{text}</p>{action && <button type="button" onClick={action} className="md3-button md3-button--filled mt-4">Retry</button>}</div></div>; }
+function StoryStatus({ text, action, label }: { text: string; action?: () => void; label?: string }) {
+  return (
+    <div className="p-4 text-center text-muted" role="status">
+      <p>{text}</p>
+      {action && <button type="button" onClick={action} className="button button-primary mt-2">{label}</button>}
+    </div>
+  );
+}

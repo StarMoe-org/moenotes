@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import Modal from "@/components/shared/Modal";
+import SongLevels from "./SongLevels";
 import MusicFilters, { useMusicFilters } from "@/components/music/MusicFilters";
 import { useSongTitle } from "@/lib/music/title-preference";
 import { getBandSmallIconUrl } from "@/lib/cards/assets";
@@ -27,16 +28,12 @@ interface MusicSelectDialogProps {
   open: boolean;
   onClose: () => void;
   onSelect: (selection: MusicSelection) => void;
-  /** Highlighted in the list; its difficulty is kept when another song is picked by its cover. */
   current?: { musicId: number; difficulty: MusicDifficulty } | null;
   title?: string;
-  /** Session key of the remembered sort order. */
   sortPage?: string;
-  /** Pick songs only, for views that have no difficulty (the song ranking): levels are shown, not picked. */
   songOnly?: boolean;
 }
 
-/** Song picker dialog: the music list's full filters and every song, picked together with a difficulty. */
 export default function MusicSelectDialog({
   locale,
   songs,
@@ -61,7 +58,6 @@ export default function MusicSelectDialog({
 
   useEffect(() => {
     if (!open || currentId === null) return;
-    // After the panel has mounted: bring the current song into view.
     const frame = requestAnimationFrame(() => {
       gridRef.current?.querySelector(`[data-song-id="${currentId}"]`)?.scrollIntoView({ block: "center" });
     });
@@ -75,26 +71,26 @@ export default function MusicSelectDialog({
 
   return (
     <Modal isOpen={open} onClose={onClose} title={title ?? t(locale, "music.picker.title")} closeLabel={t(locale, "actions.close")} size="xl">
-      <div className="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-3 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 lg:sticky lg:top-0">
           <MusicFilters locale={locale} controller={music} variant="card" />
         </div>
 
-        <div className="min-w-0 space-y-3">
-          <p className="px-1 text-body-small text-on-surface-variant">{t(locale, songOnly ? "music.picker.songHint" : "music.picker.hint")}</p>
+        <div className="min-w-0">
+          <p className="sr-only">{t(locale, songOnly ? "music.picker.songHint" : "music.picker.hint")}</p>
           {music.sorted.length === 0 ? (
-            <div className="md3-surface p-8 text-center">
-              <p className="font-[var(--md-ref-typeface-brand)] text-title-large text-on-surface">{t(locale, "music.emptyTitle")}</p>
+            <div className="py-5 text-center">
+              <p className="text-subtitle">{t(locale, "music.emptyTitle")}</p>
               <button
                 type="button"
                 onClick={music.reset}
-                className="md3-button md3-button--tonal md3-button--small mt-4"
+                className="button button-flat button-small mt-2"
               >
                 {t(locale, "music.reset")}
               </button>
             </div>
           ) : (
-            <ul ref={gridRef} aria-label={t(locale, "music.picker.listLabel")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <ul ref={gridRef} aria-label={t(locale, "music.picker.listLabel")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
               {music.sorted.map((song) => (
                 <SongOption
                   key={song.id}
@@ -117,7 +113,6 @@ export default function MusicSelectDialog({
 function SongOption({ locale, song, current, preferred, songOnly, onPick }: {
   locale: AppLocale;
   song: MusicViewModel;
-  /** The chosen difficulty when this is the chosen song. */
   current: MusicDifficulty | null;
   preferred: MusicDifficulty;
   songOnly: boolean;
@@ -132,48 +127,39 @@ function SongOption({ locale, song, current, preferred, songOnly, onPick }: {
   return (
     <li
       data-song-id={song.id}
-      className={`group min-w-0 overflow-hidden rounded-shape-lg border bg-surface-container-low shadow-elevation-1 transition ${ selected ? "border-primary ring-2 ring-primary" : "border-outline-variant hover:shadow-elevation-1" }`}
+      className={`list-card @container min-w-0 overflow-hidden ${selected ? "ring-2 ring-primary" : ""}`}
     >
       <button
         type="button"
         disabled={!coverDifficulty}
         onClick={() => coverDifficulty && onPick(coverDifficulty)}
         aria-label={t(locale, "music.picker.pickSong", { title })}
-        className="block w-full text-left"
+        className="block w-full text-left focus-visible:outline-offset-[-2px]"
       >
-        <span className="relative block aspect-square w-full overflow-hidden border-b-[1.5px] border-outline-variant bg-surface-container-highest">
-          <img className="h-full w-full object-cover transition duration-300 group-hover:scale-105" src={song.jacketUrl} alt="" loading="lazy" />
+        <span className="relative block aspect-square w-full overflow-hidden bg-subtle">
+          <img className="h-full w-full object-cover" src={song.jacketUrl} alt="" loading="lazy" />
           <img
-            className="absolute left-2 top-2 h-5 w-auto object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+            className="absolute left-2 top-2 h-5 w-auto object-contain"
             src={getBandSmallIconUrl(song.bandId)}
             alt=""
             aria-hidden="true"
             onError={(event) => { (event.target as HTMLElement).style.display = "none"; }}
           />
         </span>
-        <span className="block px-2.5 pb-1.5 pt-2">
-          <span className={`block truncate font-[var(--md-ref-typeface-brand)] text-label-large ${selected ? "text-primary" : "text-on-surface"}`}>
+        <span className="block px-2 py-1.5">
+          <span className={`block truncate text-label ${selected ? "text-primary" : "text-ink"}`}>
             {title}
           </span>
-          <span className="block truncate text-label-small text-on-surface-variant">{song.bandName}</span>
+          <span className="block truncate text-caption text-muted">{song.bandName}</span>
         </span>
-        {/* Song-only: the levels are shown but not picked, so they stay part of the song's button. */}
         {songOnly && (
-          <span className="grid grid-cols-4 gap-1 px-2.5 pb-2.5" aria-hidden="true">
-            {MUSIC_DIFFICULTIES.map((key) => {
-              const entry = song.difficulties.find((item) => item.difficulty === key);
-              if (!entry) return <span key={key} />;
-              return (
-                <span key={key} className={`rounded border py-0.5 text-center font-black ${DIFFICULTY_CHIP_CLASSES[key]}`}>
-                  <DifficultyChipFace difficulty={key} level={entry.displayLevel} />
-                </span>
-              );
-            })}
+          <span className="block border-t border-divider py-1.5" aria-hidden="true">
+            <SongLevels song={song} locale={locale} />
           </span>
         )}
       </button>
 
-      {!songOnly && <div className="grid grid-cols-4 gap-1 px-2.5 pb-2.5">
+      {!songOnly && <div className="grid grid-cols-2 gap-1 p-1 @min-[160px]:grid-cols-4">
         {MUSIC_DIFFICULTIES.map((key) => {
           const entry = song.difficulties.find((item) => item.difficulty === key);
           if (!entry) return <span key={key} aria-hidden="true" />;
@@ -186,7 +172,7 @@ function SongOption({ locale, song, current, preferred, songOnly, onPick }: {
               aria-label={t(locale, "music.picker.pickDifficulty", { title, difficulty: label })}
               aria-pressed={current === key}
               title={label}
-              className={`rounded border py-0.5 text-center font-black transition hover:brightness-95 ${DIFFICULTY_CHIP_CLASSES[key]} ${ current === key ? "ring-2 ring-primary ring-offset-1 ring-offset-surface-container-low" : "" }`}
+              className={`min-h-10 rounded border py-0.5 text-center hover:underline ${DIFFICULTY_CHIP_CLASSES[key]} ${ current === key ? "ring-2 ring-primary ring-offset-1 ring-offset-paper" : "" }`}
             >
               <DifficultyChipFace difficulty={key} level={entry.displayLevel} />
             </button>
@@ -200,8 +186,8 @@ function SongOption({ locale, song, current, preferred, songOnly, onPick }: {
 function DifficultyChipFace({ difficulty, level }: { difficulty: MusicDifficulty; level: number }) {
   return (
     <>
-      <span className="block text-[7px] leading-none opacity-60">{DIFFICULTY_SHORT_LABELS[difficulty]}</span>
-      <span className="font-mono text-label-small">{level}</span>
+      <span className="block text-caption">{DIFFICULTY_SHORT_LABELS[difficulty]}</span>
+      <span className="block text-caption tabular-nums">{level}</span>
     </>
   );
 }

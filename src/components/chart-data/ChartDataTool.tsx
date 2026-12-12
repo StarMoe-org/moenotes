@@ -1,7 +1,11 @@
 "use client";
 
+import Collapse from "@mui/material/Collapse";
+import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { AttributeFilter, FilterButton, FilterSection } from "@/components/shared/BaseFilters";
+import { Icon as ViewIcon } from "@/components/shared/icons";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import SiriusLoader from "@/components/shared/SiriusLoader";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import { assetConfig } from "@/config/assets";
 import { t } from "@/i18n";
@@ -21,7 +25,6 @@ import { chartSnapProfile, snapDisplayedMeasurement, snapMeasurementPlan } from 
 import { createSnapLegalityContext } from "@/lib/chart-data/snap-legality";
 import { emptySnapRanking, isCurrentSnapCatalogue, type SnapRankingCatalogue, type SnapRankingSource, type SnapRankingState } from "@/lib/chart-data/snap-client";
 import { getChartPreviewHref } from "@/lib/music/chart-preview";
-import { getCardTypeIconUrl, type CardType } from "@/lib/cards/assets";
 import { getMusicJacketUrl } from "@/lib/music/data";
 import { isMusicDifficulty } from "@/lib/music/difficulty";
 import { MUSIC_TYPES } from "@/lib/music/filter";
@@ -32,29 +35,27 @@ import GuideView from "./GuideView";
 import RankView from "./RankView";
 import SnapRankingController from "./SnapRankingController";
 import SnapRankingPanel from "./SnapRankingPanel";
-import { Icon, diffShort, type ChartDataContext } from "./shared";
+import { Icon, clearChartFilters, diffShort, type ChartDataContext } from "./shared";
 
 interface Props {
   locale: AppLocale;
   guide: ChartDataGuide;
 }
 
-type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: MusicData };
+type Load = { status: "loading" | "error" } | { status: "ready"; data: MusicData };
 // The covered view refreshes when the modal closes; detail edits need only repaint the detail.
 const detailOpen = (ctx: ChartDataContext) => ctx.state.chart !== null && ctx.byScore.has(ctx.state.chart);
 const BackgroundRankView = memo(RankView, (_, next) => detailOpen(next.ctx));
 const BackgroundChartsView = memo(ChartsView, (_, next) => detailOpen(next.ctx));
 
-/**
- * Chart data: rankings, charts and a guide over nnnotes' music-data.json, ported from ournotes-player's chart data
- * page. Song pages (credits, vocals, audio, chart previews) are this site's own: every song links to them.
- */
 export default function ChartDataTool({ locale, guide }: Props) {
   const tr = useCallback((key: string, values?: Record<string, string | number>) => t(locale, `chartData.${key}`, values), [locale]);
   const forceJapaneseTitles = useForceJapaneseTitles();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<View>("rank");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterId = useId();
   const [restored, setRestored] = useState(false);
   const [state, setState] = useState<ChartDataState | null>(null);
   const [snapRequested, setSnapRequested] = useState(false);
@@ -73,8 +74,8 @@ export default function ChartDataTool({ locale, guide }: Props) {
     const controller = new AbortController();
     setLoad({ status: "loading" });
     fetchMusicData(controller.signal)
-      .then((data) => setLoad({ status: "ready", data }))
-      .catch((error: unknown) => { if (!controller.signal.aborted) setLoad({ status: "error", message: error instanceof Error ? error.message : String(error) }); });
+      .then((data) => setLoad(data.songs?.some((song) => song.charts?.length) ? { status: "ready", data } : { status: "error" }))
+      .catch(() => { if (!controller.signal.aborted) setLoad({ status: "error" }); });
     return () => controller.abort();
   }, [attempt]);
 
@@ -86,8 +87,7 @@ export default function ChartDataTool({ locale, guide }: Props) {
   const hasStats = support.battle || support.free;
   const queryContext = useMemo<QueryContext>(() => ({ hasStats, support }), [hasStats, support]);
 
-  // the choices come from the query once the file says which defaults apply; the view is kept apart so the guide
-  // shows before the data
+  // The guide is available before the data determines the query defaults.
   useEffect(() => {
     if (!data) return;
     setState(parseChartDataQuery(window.location.search, queryContext));
@@ -104,11 +104,11 @@ export default function ChartDataTool({ locale, guide }: Props) {
       if (view === "rank") params.delete("v");
       else params.set("v", view);
       const query = params.toString();
-      replaceUrl(`${window.location.pathname}${query ? `?${query}` : ""}`);
+      replaceUrl(`${window.location.pathname}${query ? `?${query}` : ""}${view === "guide" ? window.location.hash : ""}`);
       return;
     }
     const query = serializeChartDataQuery(current, queryContext);
-    const href = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    const href = `${window.location.pathname}${query ? `?${query}` : ""}${view === "guide" ? window.location.hash : ""}`;
     // the open chart detail is a modal with its own history entry: its address carries `c`
     if (current.chart !== null && window.history.state?.modal) window.history.replaceState(window.history.state, "", href);
     else replaceUrl(href);
@@ -119,10 +119,14 @@ export default function ChartDataTool({ locale, guide }: Props) {
     setState((s) => (s ? { ...s, ...patch } : s));
   }, []);
 
-  // the rows carry the figures of the scenario chosen, the accuracy folded in (the score ranks take factor 1)
   const mode = state?.mode, ranks = state?.ranks, great = state?.great, just = state?.just;
   const scenario = useMemo(() => (mode && ranks && great !== undefined && just !== undefined ? playScenario({ mode, ranks, great, just }) : null), [mode, ranks, great, just]);
   const rows = useMemo(() => (data && scenario ? chartRows(data, scenario) : []), [data, scenario]);
+  const band = state?.band, types = state?.types, diffs = state?.diffs;
+  const pool = useMemo(() => band === undefined || !types || !diffs ? [] : rows.filter((row) => inPool(row, { band, types, diffs })), [rows, band, types, diffs]);
+  const skills = useMemo(() => state?.skills.map((value) => value / 100) ?? [], [state?.skills]);
+  const byScore = useMemo(() => new Map(rows.map((row) => [row.scoreId, row])), [rows]);
+  const bands = useMemo(() => new Map((data?.bands ?? []).map((band) => [String(band.id), band])), [data]);
   const snapActive = current?.snapSkills.some(Boolean) ?? false;
   const snapLegality = useMemo(() => currentSnapCatalogue ? createSnapLegalityContext(currentSnapCatalogue.data, currentSnapCatalogue.choices) : undefined, [currentSnapCatalogue]);
   const snapEvaluation = useMemo(() => current ? chartSnapProfile(current, currentSnapCatalogue?.data, snapLegality) : null, [current, currentSnapCatalogue, snapLegality]);
@@ -131,14 +135,12 @@ export default function ChartDataTool({ locale, guide }: Props) {
     return data?.replay && region && masterVersion && modelCommit && (snapRequested || snapActive)
       ? { site: assetConfig.musicDataSite, reference: data.replay, expected: { region, masterVersion, modelCommit } } : null;
   }, [data, snapRequested, snapActive]);
-  const { scoreIds: snapScoreIds, analysis: snapAnalysis } = useMemo(() => snapMeasurementPlan(rows, current), [rows, current]);
+  const { scoreIds: snapScoreIds, analysis: snapAnalysis } = useMemo(() => snapMeasurementPlan(rows, snapActive ? current : null), [rows, snapActive, current]);
+  const lengthSource = state?.len;
+  const lengthOf = useCallback<ChartDataContext["lengthOf"]>((row) => lengthSource === "chart" ? row.chartMs ?? row.bgmMs : row.bgmMs ?? row.chartMs, [lengthSource]);
   const ctx = useMemo<ChartDataContext | null>(() => {
     if (!data || !current) return null;
-    const bands = new Map((data.bands ?? []).map((b) => [String(b.id), b]));
-    const byScore = new Map(rows.map((r) => [r.scoreId, r]));
-    const skills = current.skills.map((x) => x / 100);
     const bandOf = (r: { bandIds: readonly number[] }) => bands.get(String(r.bandIds[0]));
-    const lengthOf = (r: { bgmMs: number | null; chartMs: number | null }) => (current.len === "chart" ? r.chartMs ?? r.bgmMs : r.bgmMs ?? r.chartMs);
     return {
       locale,
       tr,
@@ -153,7 +155,7 @@ export default function ChartDataTool({ locale, guide }: Props) {
       skills,
       title: (r) => localizeDataSongTitle(r.title, locale, forceJapaneseTitles) || String(r.musicId),
       bandName: (r) => localizeDataText(r.bandName, locale) || localizeDataText(bandOf(r)?.name, locale),
-      bandColor: (r) => bandOf(r)?.mainColor ?? "var(--md-sys-color-on-surface-variant)",
+      bandColor: (r) => bandOf(r)?.mainColor ?? "var(--muted)",
       jacketUrl: (r) => (r.song.jacket ? getMusicJacketUrl(r.song.jacket) : null),
       songHref: (r) => localizePath(`${getRoutePathById("music")}/${r.musicId}`, locale),
       previewHref: (r) => (isMusicDifficulty(r.difficulty) ? getChartPreviewHref(locale, { musicId: r.musicId, difficulty: r.difficulty }) : getChartPreviewHref(locale)),
@@ -162,47 +164,77 @@ export default function ChartDataTool({ locale, guide }: Props) {
         ? { rate: scoreRate(r, skills), perMinute: perMinute(r, skills, current.len, current.overhead * 1000) }
         : { rate: null, perMinute: null }),
       openChart: (scoreId) => update({ chart: scoreId }),
-      pool: rows.filter((r) => inPool(r, current)),
+      pool,
       snap: snapEvaluation ? { active: snapActive, profile: snapEvaluation.profile, measurement: snapDisplayedMeasurement(snapEvaluation, snapSource, snapMeasurement, snapAnalysis), source: snapSource, analysis: snapAnalysis } : undefined,
     };
-  }, [data, current, rows, locale, forceJapaneseTitles, tr, hasStats, support, update, snapEvaluation, snapActive, snapMeasurement, snapSource, snapAnalysis]);
+  }, [data, current, rows, byScore, bands, skills, lengthOf, pool, locale, forceJapaneseTitles, tr, hasStats, support, update, snapEvaluation, snapActive, snapMeasurement, snapSource, snapAnalysis]);
 
   const detail = ctx && current?.chart ? ctx.byScore.get(current.chart) ?? null : null;
 
   return (
     <div className="mn-cd">
-      <nav className="mn-cd-views mn-cd-glass" aria-label={t(locale, "seo.chartData.title")}>
-        {VIEWS.map((v) => (
-          <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => { update({ view: v }); window.scrollTo({ top: 0 }); }}>
-            {tr(`views.${v}`)}
-          </button>
-        ))}
-      </nav>
-
-      {view === "guide" ? (
-        <main className="mn-cd-main"><GuideView guide={guide} /></main>
-      ) : (
-        <>
-          {ctx ? <Filters ctx={ctx} /> : null}
-          <main className="mn-cd-main">
-            {load.status === "loading" || (load.status === "ready" && !ctx) ? (
-              <div className="mn-cd-boot"><SiriusLoader locale={locale} label={tr("loading")} /></div>
-            ) : load.status === "error" ? (
-              <div className="mn-cd-boot error">
-                <span>{tr("loadError")}</span>
-                <small>{load.message}</small>
-                <button type="button" className="mn-cd-ghost" onClick={() => setAttempt((n) => n + 1)}>{tr("retry")}</button>
-              </div>
-            ) : ctx && view === "rank" ? <>
-              <SnapRankingPanel ctx={ctx} catalogue={currentSnapCatalogue} measurement={snapMeasurement}
-                loading={!!snapSource && !currentSnapCatalogue} invalidMembers={snapEvaluation?.invalidMembers ?? []}
-                legality={snapLegality} issues={snapEvaluation?.issues ?? []}
-                available={!!data?.replay} catalogueError={snapCatalogueError} onOpen={() => { setSnapRequested(true); if (snapCatalogueError) { setSnapCatalogueError(false); setSnapAttempt((value) => value + 1); } }} />
-              <BackgroundRankView ctx={ctx} />
-            </> : ctx ? <BackgroundChartsView ctx={ctx} /> : null}
-          </main>
-        </>
+      <CollectionToolbar
+        locale={locale}
+        leading={ctx && view !== "guide" && (
+          <label className="mn-cd-search">
+            <Icon name="search" />
+            <input type="search" className="text-field" placeholder={tr("search")} value={ctx.state.search} aria-label={tr("search")} onChange={(event) => update({ search: event.target.value })} />
+          </label>
+        )}
+        filter={ctx && view !== "guide" ? { expanded: filtersOpen, controls: filterId, onToggle: () => setFiltersOpen((open) => !open) } : false}
+      >
+        <div className="toggle-group collection-views mn-cd-views" role="group" aria-label={t(locale, "nav.items.chartData")}>
+          {VIEWS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              className="toggle-button"
+              aria-pressed={view === v}
+              aria-label={tr(`views.${v}`)}
+              title={tr(`views.${v}`)}
+              onClick={() => { update({ view: v }); setFiltersOpen(false); }}
+            >
+              <ViewIcon name={v === "rank" ? "ranking" : v === "charts" ? "chart" : "info"} className="size-5" />
+            </button>
+          ))}
+        </div>
+      </CollectionToolbar>
+      {ctx && view !== "guide" && (
+        <Collapse id={filterId} in={filtersOpen} inert={!filtersOpen} mountOnEnter unmountOnExit>
+          <Filters ctx={ctx} />
+        </Collapse>
       )}
+      <div className="mn-cd-main">
+        {view === "guide" ? <GuideView guide={guide} /> : load.status === "error" ? (
+          <div className="mn-cd-boot error" role="alert">
+            <span>{tr("loadError")}</span>
+            <button type="button" className="button button-flat" onClick={() => setAttempt((n) => n + 1)}>{tr("retry")}</button>
+          </div>
+        ) : !ctx ? (
+          <div className="mn-cd-boot" role="status"><SiriusLoader locale={locale} label={tr("loading")} /></div>
+        ) : view === "rank" ? (
+          <BackgroundRankView ctx={ctx} formation={(
+            <SnapRankingPanel
+              ctx={ctx}
+              catalogue={currentSnapCatalogue}
+              measurement={snapMeasurement}
+              loading={!!snapSource && !currentSnapCatalogue}
+              invalidMembers={snapEvaluation?.invalidMembers ?? []}
+              legality={snapLegality}
+              issues={snapEvaluation?.issues ?? []}
+              available={!!data?.replay}
+              catalogueError={snapCatalogueError}
+              onOpen={() => {
+                setSnapRequested(true);
+                if (snapCatalogueError) {
+                  setSnapCatalogueError(false);
+                  setSnapAttempt((value) => value + 1);
+                }
+              }}
+            />
+          )} />
+        ) : <BackgroundChartsView ctx={ctx} />}
+      </div>
 
       {data ? <Footer locale={locale} data={data} /> : null}
       {snapEvaluation ? <SnapRankingController key={snapAttempt} source={snapSource} profile={snapEvaluation.profile} scoreIds={snapScoreIds} analysis={snapAnalysis}
@@ -226,57 +258,58 @@ export default function ChartDataTool({ locale, guide }: Props) {
 
 function Filters({ ctx }: { ctx: ChartDataContext }) {
   const { tr, state, update, locale } = ctx;
-  const toggleDiff = (d: typeof DIFFICULTIES[number]) => {
-    const on = state.diffs.includes(d) ? state.diffs.filter((x) => x !== d) : [...state.diffs, d];
-    update({ diffs: DIFFICULTIES.filter((x) => on.includes(x)) });
-  };
   const types = MUSIC_TYPES.filter((type) => ctx.data.songs?.some((song) => song.musicType === type));
-  const toggleType = (type: number) => update({ types: MUSIC_TYPES.filter((x) => state.types.includes(x) !== (x === type)) });
+  const allDiffs = DIFFICULTIES.every((d) => state.diffs.includes(d));
+  const toggleDifficulty = (difficulty: typeof DIFFICULTIES[number]) => {
+    const diffs = allDiffs ? [difficulty] : DIFFICULTIES.filter((d) => state.diffs.includes(d) !== (d === difficulty));
+    update({ diffs: diffs.length ? diffs : [...DIFFICULTIES] });
+  };
   return (
-    <div className="mn-cd-filters mn-cd-glass">
-      <div className="mn-cd-filter-row">
-        <div className="mn-cd-group scroll" role="group" aria-label={tr("band")}>
-          <span className="mn-cd-group-label">{tr("band")}</span>
-          <button type="button" className="mn-cd-chip" aria-pressed={state.band === ""} onClick={() => update({ band: "" })}>{tr("all")}</button>
-          {[...ctx.bands].map(([id, b]) => (
-            <button key={id} type="button" className="mn-cd-chip" aria-pressed={state.band === id} onClick={() => update({ band: state.band === id ? "" : id })}>
-              <i style={{ background: b.mainColor }} />{localizeDataText(b.name, locale)}
-            </button>
+    <div className="mn-cd-filters">
+      <FilterSection title={tr("difficulty")}>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={tr("difficulty")}>
+          <FilterButton active={allDiffs} onClick={() => update({ diffs: [...DIFFICULTIES] })}>{tr("all")}</FilterButton>
+          {DIFFICULTIES.map((d) => (
+            <FilterButton key={d} active={!allDiffs && state.diffs.includes(d)} onClick={() => toggleDifficulty(d)}>
+              <span title={tr(`difficulties.${d}`)} aria-hidden="true">{diffShort(d)}</span>
+              <span className="sr-only">{tr(`difficulties.${d}`)}</span>
+            </FilterButton>
           ))}
         </div>
-      </div>
-      {types.length ? (
-        <div className="mn-cd-filter-row">
-          <div className="mn-cd-group scroll" role="group" aria-label={t(locale, "cards.attribute")}>
-            <span className="mn-cd-group-label">{t(locale, "cards.attribute")}</span>
-            <button type="button" className="mn-cd-chip" aria-pressed={state.types.length === 0} onClick={() => update({ types: [] })}>{tr("all")}</button>
-            {types.map((type) => (
-              <button key={type} type="button" className="mn-cd-chip" aria-pressed={state.types.includes(type)} onClick={() => toggleType(type)}>
-                <img src={getCardTypeIconUrl(type as CardType)} alt="" aria-hidden="true" />{t(locale, `cards.attributes.${type}`)}
-              </button>
+      </FilterSection>
+      {types.length > 0 && (
+        <AttributeFilter
+          title={t(locale, "cards.attribute")}
+          allLabel={tr("all")}
+          attributes={types}
+          selectedAttributes={state.types}
+          onChange={(selected) => update({ types: MUSIC_TYPES.filter((type) => selected.includes(type)) })}
+          getAttributeLabel={(type) => t(locale, `cards.attributes.${type}`)}
+        />
+      )}
+      {ctx.bands.size > 0 && (
+        <FilterSection title={tr("band")}>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={tr("band")}>
+            <FilterButton active={!state.band} onClick={() => update({ band: "" })}>{tr("all")}</FilterButton>
+            {[...ctx.bands].map(([id, band]) => (
+              <FilterButton key={id} active={state.band === id} onClick={() => update({ band: state.band === id ? "" : id })}>
+                <i className="mn-cd-dot" style={{ background: band.mainColor }} />{localizeDataText(band.name, locale)}
+              </FilterButton>
             ))}
           </div>
-        </div>
-      ) : null}
-      <div className="mn-cd-filter-row">
-        <div className="mn-cd-group" role="group" aria-label={tr("difficulty")}>
-          <span className="mn-cd-group-label">{tr("difficulty")}</span>
-          {DIFFICULTIES.map((d) => (
-            <button key={d} type="button" className={`mn-cd-chip d d-${d}`} aria-pressed={state.diffs.includes(d)} title={tr(`difficulties.${d}`)} onClick={() => toggleDiff(d)}>
-              {diffShort(d)}
-            </button>
-          ))}
-        </div>
-        <label className="mn-cd-search">
-          <Icon name="search" />
-          <input type="search" placeholder={tr("search")} value={state.search} aria-label={tr("search")} onChange={(e) => update({ search: e.target.value })} />
+        </FilterSection>
+      )}
+      {state.view === "rank" && !ctx.snap?.active && (state.rankBy === "efficiency" || state.rankBy === "event") && (
+        <label className="mn-cd-check">
+          <input type="checkbox" className="checkbox" checked={state.frontier} onChange={(event) => update({ frontier: event.target.checked })} />
+          {tr("frontier")}
         </label>
-      </div>
+      )}
+      <button type="button" className="button button-flat" onClick={() => clearChartFilters(ctx)}>{tr("clear")}</button>
     </div>
   );
 }
 
-/** Where the figures come from: the data version (region, full versions in the hint), the score model's commit and the caveat. */
 function Footer({ locale, data }: { locale: AppLocale; data: MusicData }) {
   const p = data.provenance ?? {};
   const m = p.master ?? {};

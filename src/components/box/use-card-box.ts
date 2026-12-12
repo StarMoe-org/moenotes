@@ -13,10 +13,6 @@ export function useCardBox(server: GameServer) {
     remove: session.remove.bind(session), reload: () => session.refresh(true) };
 }
 
-/**
- * The stored Box (`storage.box`, where every write starts) with the Box pages read (`box`): while a save is linked,
- * the Box the save describes, read with `tables` and `catalogue`.
- */
 export function useCardBoxView(server: GameServer, tables: GameSaveTables | null, catalogue: PlayerFieldCatalogue | null) {
   const storage = useCardBox(server);
   const linkedSave = useLinkedGameSave(storage.box?.save ?? null);

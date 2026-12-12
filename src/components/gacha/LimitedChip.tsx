@@ -3,7 +3,7 @@ import { t } from "@/i18n";
 
 export default function LimitedChip({ locale }: { locale: AppLocale }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-category3/80 bg-surface-container-low px-2.5 py-1 text-label-small text-on-surface-variant">
+    <span className="inline-flex items-center rounded-[2px] bg-tertiary-light px-2 py-1 text-caption text-tertiary-text">
       {t(locale, "gacha.limited")}
     </span>
   );

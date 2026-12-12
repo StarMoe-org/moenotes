@@ -21,11 +21,6 @@ export function StepMeter({ value }: { value: number | null }) {
   </span>;
 }
 
-/**
- * A card's recorded values: the level, then each step as a short label beside its meter. Labels, meters and numbers
- * line up in columns, steps at their maximum are marked and unknown values show a dash, so a row of cards reads at a
- * glance which ones are finished. Wide enough, the steps sit two to a row beside the level.
- */
 export default function CardStats({ locale, card, className = "" }: { locale: AppLocale; card: BoxCard; className?: string }) {
   const tr = (key: string) => t(locale, `deckWorkspace.${key}`);
   return <div className={`cs ${className}`.trim()}><dl className="cs-stats" data-kind={card.kind}>

@@ -22,18 +22,18 @@ export function SpoilerNotice({ locale, onBack }: SpoilerNoticeProps) {
   };
 
   return (
-    <div className="md3-surface mx-auto my-12 max-w-xl rounded-shape-xl p-8 text-center">
-      <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-surface-container-highest text-on-surface-variant">
+    <div className="paper mx-auto my-12 max-w-xl rounded p-8 text-center">
+      <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-track text-muted">
         <Icon name="lock" className="h-8 w-8" />
       </div>
-      <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">
+      <h2 className="font-[var(--mn-font-display)] text-heading text-ink">
         {t(locale, "settings.spoiler.restrictedTitle")}
       </h2>
-      <p className="mt-3 text-body-medium leading-relaxed text-on-surface-variant">
+      <p className="mt-3 text-sm leading-relaxed text-muted">
         {t(locale, "settings.spoiler.eulaNotice")}
       </p>
       <div className="mt-6 flex justify-center">
-        <Button variant="tonal" onClick={handleBack}>
+        <Button variant="text" onClick={handleBack}>
           {t(locale, "actions.back")}
         </Button>
       </div>

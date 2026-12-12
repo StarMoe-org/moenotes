@@ -19,23 +19,19 @@ import type { GameSaveList, LinkedGameSaveState } from "./use-game-save";
 const dateTime = (locale: AppLocale, at: number) => new Date(at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 const errorCode = (error: unknown): GameSaveErrorCode => error instanceof GameSaveError ? error.code : "invalid";
 
-/**
- * MD3 tonal info banner explaining the 1.3.1 save move to app-private storage, the root requirement and
- * StarMoe Box v0.1.5+, with links to the download, the Android VM tutorial and the release notes.
- */
 export function StarMoeBoxSaveNotice({ locale }: { locale: AppLocale }) {
   const gs = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.gameSave.${key}`, values);
   return (
-    <section className="dw-md3-notice" aria-label={gs("saveNoticeTitle")} data-testid="starmoe-box-save-notice">
-      <span className="dw-md3-notice-icon" aria-hidden="true">
+    <section className="dw-notice" aria-label={gs("saveNoticeTitle")} data-testid="starmoe-box-save-notice">
+      <span className="dw-notice-icon" aria-hidden="true">
         <Icon name="info" className="h-5 w-5" />
       </span>
-      <div className="dw-md3-notice-copy">
-        <strong>{gs("saveNoticeTitle")}</strong>
+      <details className="dw-notice-copy">
+        <summary>{gs("saveNoticeTitle")}</summary>
         <p>{gs("saveNoticeBody", { version: STARMOE_BOX_APP.minRecommendedVersion })}</p>
-      </div>
-      <div className="dw-md3-notice-actions">
-        <Button variant="tonal" size="small" href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">
+      </details>
+      <div className="dw-notice-actions">
+        <Button variant="text" size="small" href={STARMOE_BOX_APP.download} target="_blank" rel="noopener noreferrer">
           {gs("appDownloadLatest", { version: STARMOE_BOX_APP.minRecommendedVersion })}
         </Button>
         <Button variant="text" size="small" href={localizePath(STARMOE_BOX_APP.guide, locale)} target="_blank" rel="noopener noreferrer">
@@ -49,7 +45,6 @@ export function StarMoeBoxSaveNotice({ locale }: { locale: AppLocale }) {
   );
 }
 
-/** Permanent contextual troubleshooting hint inside save import/status surfaces. */
 function StarMoeBoxTokenHelp({ locale }: { locale: AppLocale }) {
   const gs = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.gameSave.${key}`, values);
   return (
@@ -65,10 +60,6 @@ function StarMoeBoxTokenHelp({ locale }: { locale: AppLocale }) {
   );
 }
 
-/**
- * The App is also discoverable before the user has uploaded a first save. `onPick` is set when uploads exist but none
- * is read without the user's choice.
- */
 export function GameSaveHint({ locale, server, list, returnTo, onPick }: { locale: AppLocale; server: GameServer; list: GameSaveList; returnTo: string; onPick?: (() => void) | undefined }) {
   const gs = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.gameSave.${key}`, values);
   if (list.access === "signed-out") return <p className="cb-save-hint"><CollectionIcon name="game" /><span>{gs("signInPrompt")}</span><a href={accountLoginUrl(locale, returnTo)}>{gs("signIn")}</a></p>;

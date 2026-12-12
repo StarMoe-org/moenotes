@@ -26,15 +26,12 @@ import { useAssetUrl, useContentServerScope } from "@/lib/servers/use-content-se
 interface Props {
   locale: AppLocale;
   characterId: number;
-  /** Every character's name, for pair dialogues and birthday lines. */
   characterNames: ReadonlyMap<number, string>;
-  /** The character's member cards on the page's server, for gacha voice lines. */
   cards: readonly CardViewModel[];
 }
 
 type LoadState = { status: "loading" } | { status: "error" } | { status: "ready"; payload: CharacterVoicesPayload };
 
-/** Every voice line of the character by source, fetched from `/character-voices.json` when the section opens. */
 export default function CharacterVoicesSection({ locale, characterId, characterNames, cards }: Props) {
   const { server } = useContentServerScope();
   const [state, setState] = useState<LoadState>({ status: "loading" });
@@ -52,12 +49,12 @@ export default function CharacterVoicesSection({ locale, characterId, characterN
   const payload = state.status === "ready" ? state.payload : null;
   const groups = useMemo(() => (payload ? groupVoiceLines(characterVoiceLines(payload, server, characterId)) : []), [payload, server, characterId]);
 
-  if (state.status === "loading") return <SiriusLoader locale={locale} label={t(locale, "characters.voices.loading")} className="md3-surface min-h-48" />;
+  if (state.status === "loading") return <SiriusLoader locale={locale} label={t(locale, "characters.voices.loading")} className="min-h-32" />;
   if (state.status === "error" || !payload) {
     return (
-      <div className="md3-surface p-8 text-center" role="alert">
-        <p className="text-body-medium text-on-surface-variant">{t(locale, "characters.voices.loadError")}</p>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)} className="md3-button md3-button--outlined mt-4">
+      <div className="py-5 text-center" role="alert">
+        <p className="text-sm text-muted">{t(locale, "characters.voices.loadError")}</p>
+        <button type="button" onClick={() => setAttempt((value) => value + 1)} className="button button-flat mt-4">
           {t(locale, "cards.retry")}
         </button>
       </div>
@@ -66,7 +63,7 @@ export default function CharacterVoicesSection({ locale, characterId, characterN
   if (groups.length === 0) return <Panel title={t(locale, "characters.sections.voices")}><Empty text={t(locale, "characters.voices.empty")} /></Panel>;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {groups.map((group) => (
         <VoiceGroupPanel key={group.source} locale={locale} group={group} payload={payload} characterId={characterId} characterNames={characterNames} cards={cards} />
       ))}
@@ -111,7 +108,7 @@ function VoiceGroupPanel({ locale, group, payload, characterId, characterNames, 
     <button
       type="button"
       onClick={() => setQueue(queue)}
-      className="md3-button md3-button--outlined md3-button--small"
+      className="button button-flat button-small"
     >
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>
       {t(locale, "characters.voices.playAll", { count: queue.length })}
@@ -120,15 +117,15 @@ function VoiceGroupPanel({ locale, group, payload, characterId, characterNames, 
 
   return (
     <Panel title={title} actions={playAll}>
-      <div className="space-y-5">
+      <div className="space-y-3">
         {group.sections.map((section) => (
           <section key={section.kind ?? "all"}>
             {section.kind && group.source === "talk" && (
-              <h4 className="mb-1 text-label-medium text-on-surface-variant">
+              <h3 className="mb-1 text-caption text-muted">
                 {t(locale, `characters.voices.talk.${section.kind}`)} <span className="tabular-nums">({section.lines.length})</span>
-              </h4>
+              </h3>
             )}
-            <ul className="divide-y divide-dashed divide-outline-variant/60">
+            <ul className="divide-y divide-divider">
               {section.lines.map((line) => (
                 <VoiceLineRow key={`${line.source}:${line.id}:${line.characterId}`} locale={locale} line={line} payload={payload} characterId={characterId} nameOf={nameOf} cards={cards} trackOf={trackOf} />
               ))}
@@ -140,7 +137,7 @@ function VoiceGroupPanel({ locale, group, payload, characterId, characterNames, 
   );
 }
 
-const linkClass = " font-bold text-primary underline decoration-dotted underline-offset-4 hover:text-primary";
+const linkClass = "text-primary hover:underline";
 
 interface LineProps {
   locale: AppLocale;
@@ -187,28 +184,28 @@ function VoiceLineRow({ locale, line, payload, characterId, nameOf, cards, track
   const partner = line.source === "liveDialogueFixedPair" && line.partnerId ? line.partnerId : 0;
   const partnerTrack = partner ? trackOf(line, false) : null;
   const ownBlock = (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-2">
       {own ? <AudioPlayButton locale={locale} size="sm" track={own} /> : <span className="h-8 w-8 shrink-0" />}
       <div className="min-w-0">
-        {partner ? <p className="text-label-small text-on-surface-variant">{nameOf(line.characterId)}</p> : null}
-        <p className="whitespace-pre-line text-body-medium text-on-surface">{text || "—"}</p>
+        {partner ? <p className="text-caption text-muted">{nameOf(line.characterId)}</p> : null}
+        <p className="whitespace-pre-line text-sm text-ink">{text || "—"}</p>
       </div>
     </div>
   );
   const partnerBlock = partner ? (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-2">
       {partnerTrack ? <AudioPlayButton locale={locale} size="sm" track={partnerTrack} /> : <span className="h-8 w-8 shrink-0" />}
       <div className="min-w-0">
-        <p className="text-label-small text-on-surface-variant">{nameOf(partner)}</p>
-        <p className="whitespace-pre-line text-body-medium text-on-surface-variant">{voiceText(payload, line.partnerText, locale) || "—"}</p>
+        <p className="text-caption text-muted">{nameOf(partner)}</p>
+        <p className="whitespace-pre-line text-sm text-muted">{voiceText(payload, line.partnerText, locale) || "—"}</p>
       </div>
     </div>
   ) : null;
 
   return (
-    <li className="space-y-2 py-3">
+    <li className="space-y-1 py-2">
       {(label || partner || meta.length > 0) && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label-medium text-primary">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-primary">
           {label && <span>{label}</span>}
           {partner ? (
             <a className={`${linkClass} normal-case tracking-normal`} href={localizePath(entityLinkPath({ routeId: "characters", detailId: partner }), locale)}>
@@ -216,7 +213,7 @@ function VoiceLineRow({ locale, line, payload, characterId, nameOf, cards, track
             </a>
           ) : null}
           {meta.map((entry, index) => (
-            <span key={index} className="rounded-full border border-outline-variant/60 px-2 py-0.5 normal-case tracking-normal text-on-surface-variant">{entry}</span>
+            <span key={index} className="text-muted">{entry}</span>
           ))}
         </p>
       )}

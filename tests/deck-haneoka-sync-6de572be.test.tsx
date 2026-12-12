@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "@/components/md3/Md3Provider";
+import { AppTheme } from "@/components/AppTheme";
 import DeckArenaControls from "@/components/deck/DeckArenaControls";
 import DeckParkingPanel from "@/components/deck/DeckParkingPanel";
 import DeckResult from "@/components/deck/DeckResult";
@@ -641,7 +641,7 @@ describe("Haneoka 6de572be sync — optimal timing, partial JUST windows, Arena 
 
     for (const locale of CORE_LOCALES) {
       const html = renderToStaticMarkup(
-        <Md3Provider>
+        <AppTheme>
           <DeckResult
             locale={locale}
             job={{ status: "done", answer: parsed, stale: false }}
@@ -686,7 +686,7 @@ describe("Haneoka 6de572be sync — optimal timing, partial JUST windows, Arena 
             onEntriesChange={() => {}}
             onOpenSongPicker={() => {}}
           />
-        </Md3Provider>,
+        </AppTheme>,
       );
       expect(html).toContain("deck-section-performance");
       expect(html).toContain("deck-just-window");

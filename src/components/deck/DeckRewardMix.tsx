@@ -102,11 +102,6 @@ export interface RewardChallengeSong {
   difficulties: readonly MusicDifficulty[];
 }
 
-/**
- * What an event reward goal ranks teams by. One reward of the live is the goal; each other reward is left out, added
- * to the goal's reward at a rate, or compared only between teams that are otherwise equal. The worth of a challenge
- * point comes from the best challenge-live team unless the player states it.
- */
 export default function DeckRewardMix({
   locale,
   input,
@@ -193,7 +188,7 @@ export default function DeckRewardMix({
                 disabled={disabled}
                 data-reward={kind}
                 title={spent ? tr("spent") : undefined}
-                className="rm-main-option md3-state"
+                className="rm-main-option interactive"
                 onClick={() => onChange({ goal: kind, rewards: withMainReward(plan, kind) })}
               >
                 <RewardMark kind={kind} />
@@ -270,7 +265,7 @@ export default function DeckRewardMix({
                               <button
                                 type="button"
                                 key={song.id}
-                                className="dc-song-button md3-state"
+                                className="dc-song-button interactive"
                                 aria-pressed={input.challengeMusicId === song.id}
                                 onClick={() =>
                                   onChange({

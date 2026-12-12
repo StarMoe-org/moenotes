@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import ServerScope, { HeadingServerSwitch } from "@/components/shared/ServerScope";
+import ServerScope from "@/components/shared/ServerScope";
 import DetailHero from "@/components/shared/DetailHero";
 import { DetailRow } from "@/components/shared/DetailRows";
 import ServerSchedules from "@/components/shared/ServerSchedules";
@@ -31,20 +31,17 @@ interface Props {
   servers: GameServer[];
 }
 
-const panelHeader = "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-6 py-4 sm:px-8";
-const panelTitle = "font-[var(--md-ref-typeface-brand)] text-xl text-on-surface sm:text-2xl";
+const panelHeader = "flex flex-wrap items-center justify-between gap-2 border-b border-divider px-2 py-2 sm:px-4";
+const panelTitle = "text-subtitle text-ink";
 
-/** The entry as the page's server has it (docs/servers.md). */
 export default function RewardDetail({ locale, entry: faceted, servers }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const entry = useMemo(() => faceted && moveReleaseUrls(valueForServer(faceted, server), entityServer(faceted, server)), [faceted, server]);
   // The hero carries the server switch beside the name, so the scope leaves its own out.
-  const serverSwitch = <HeadingServerSwitch locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} />;
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} hideSwitch>
+    <ServerScope locale={locale} servers={servers} server={server} entityServers={faceted?.servers ?? []}>
       <RewardDetailView
         locale={locale}
-        serverSwitch={serverSwitch}
         entry={entry}
         schedules={faceted && <ServerSchedules locale={locale} faceted={faceted} servers={servers} alwaysLabel={t(locale, "rewards.alwaysOpen")} />}
       />
@@ -52,7 +49,7 @@ export default function RewardDetail({ locale, entry: faceted, servers }: Props)
   );
 }
 
-function RewardDetailView({ locale, entry, serverSwitch, schedules }: { locale: AppLocale; serverSwitch: ReactNode; entry: RewardEntryDetail | null; schedules: ReactNode }) {
+function RewardDetailView({ locale, entry, schedules }: { locale: AppLocale; entry: RewardEntryDetail | null; schedules: ReactNode }) {
   const now = useNow();
   const timeZone = useDisplayTimeZone();
   const { showSpoiler } = useSpoiler();
@@ -69,32 +66,30 @@ function RewardDetailView({ locale, entry, serverSwitch, schedules }: { locale: 
   ];
 
   return (
-    <div className="w-full space-y-8">
-      <DetailHero title={entry.title} aside={serverSwitch} eyebrow={<ScheduleBadge locale={locale} startAt={entry.startAt} endAt={entry.endAt} now={now} />}>
-        {(entry.kind === "seasonPass" || entry.kind === "monthlyPass") && entry.description && <p className="mt-1 max-w-[60ch] whitespace-pre-line text-body-large text-on-surface-variant">{entry.description}</p>}
+    <div className="w-full space-y-4">
+      <DetailHero title={entry.title} eyebrow={<ScheduleBadge locale={locale} startAt={entry.startAt} endAt={entry.endAt} now={now} />}>
+        {(entry.kind === "seasonPass" || entry.kind === "monthlyPass") && entry.description && <p className="mt-1 max-w-[60ch] whitespace-pre-line text-sm text-muted">{entry.description}</p>}
       </DetailHero>
 
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(22rem,2fr)_3fr] lg:items-start">
-        <aside className="flex w-full flex-col gap-6 lg:sticky lg:top-24">
-          <div className="md3-surface p-4">
-            <BannerImage eager className="rounded-shape-md border border-outline-variant" src={entry.bannerUrl} alt={entry.title} fallback={entry.title} imageClassName={rewardBannerCrop(entry.kind)} />
-          </div>
-          <div className="md3-surface overflow-hidden">
-            <dl className="divide-y divide-outline-variant px-6">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)] lg:items-start">
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24">
+          <div className="paper overflow-hidden">
+            <BannerImage eager src={entry.bannerUrl} alt={entry.title} fallback={entry.title} imageClassName={rewardBannerCrop(entry.kind)} />
+            <dl className="divide-y divide-divider px-2 sm:px-4">
               {facts.map(([label, value]) => <DetailRow key={label} label={label} value={value} />)}
             </dl>
-            <TimesNote locale={locale} value={entry.startAt || entry.endAt} timeZone={timeZone} className="px-6 pb-5 text-body-small text-on-surface-variant" />
-            <div className="px-6 pb-5 empty:hidden">{schedules}</div>
+            <TimesNote locale={locale} value={entry.startAt || entry.endAt} timeZone={timeZone} className="px-2 pb-2 sm:px-4 text-caption text-muted" />
+            <div className="px-2 pb-2 sm:px-4 empty:hidden">{schedules}</div>
           </div>
         </aside>
 
-        <section className="min-w-0 flex-1 space-y-6">
+        <section className="min-w-0 flex-1 space-y-4">
           {entry.kind === "seasonPass" && <SeasonPassView entry={entry} locale={locale} />}
           {entry.kind === "loginBonus" && <LoginBonusView entry={entry} locale={locale} />}
           {entry.kind === "mission" && <MissionGroupView entry={entry} locale={locale} />}
           {entry.kind === "monthlyPass" && <MonthlyPassView entry={entry} locale={locale} />}
           <div className="flex justify-start">
-            <a href={localizePath(getRoutePathById("rewards"), locale)} className="md3-button md3-button--tonal">
+            <a href={localizePath(getRoutePathById("rewards"), locale)} className="button button-secondary">
               {t(locale, "rewards.backToList")}
             </a>
           </div>
@@ -132,23 +127,23 @@ function entryFacts(entry: RewardEntryDetail, locale: AppLocale): Array<[string,
 
 function Panel({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="md3-surface overflow-hidden">
+    <div className="paper overflow-hidden">
       <div className={panelHeader}><h3 className={panelTitle}>{title}</h3>{actions}</div>
-      <div className="p-4 sm:p-6">{children}</div>
+      <div className="p-2 sm:p-4">{children}</div>
     </div>
   );
 }
 
 function Segmented<T extends string | number>({ label, options, value, onChange, format }: { label: string; options: T[]; value: T; onChange: (value: T) => void; format: (value: T) => string }) {
   return (
-    <div className="md3-segmented" role="group" aria-label={label}>
+    <div className="toggle-group" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option}
           type="button"
           onClick={() => onChange(option)}
           aria-pressed={value === option}
-          className="md3-segment md3-state"
+          className="toggle-button"
         >
           {format(option)}
         </button>
@@ -158,7 +153,7 @@ function Segmented<T extends string | number>({ label, options, value, onChange,
 }
 
 function RewardList({ rewards, locale }: { rewards: MissionViewModel["rewards"]; locale: AppLocale }) {
-  if (rewards.length === 0) return <span className="text-body-small text-on-surface-variant">—</span>;
+  if (rewards.length === 0) return <span className="text-caption text-muted">—</span>;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {rewards.map((reward, index) => <RewardChip key={`${reward.kind}:${reward.id}:${index}`} reward={reward} locale={locale} />)}
@@ -174,25 +169,25 @@ function SeasonPassView({ entry, locale }: { entry: SeasonPassDetail; locale: Ap
   return (
     <>
       <Panel title={t(locale, "rewards.levelRewards")}>
-        <div className="hidden grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-4 border-b border-outline-variant px-3 pb-2 text-label-medium text-on-surface-variant md:grid">
+        <div className="hidden grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-4 border-b border-divider pb-2 text-caption text-muted md:grid">
           <span>{t(locale, "rewards.level")}</span>
           <span>{t(locale, "rewards.free")}</span>
           <span className="text-primary">{t(locale, "rewards.premium")}</span>
         </div>
-        <ol className="divide-y divide-dashed divide-outline-variant/60">
+        <ol className="divide-y divide-divider">
           {entry.levels.map((level) => (
-            <li key={level.level} className={`grid gap-3 px-3 py-3 md:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] md:gap-4 ${level.featured ? "rounded-shape-md bg-secondary-container" : ""}`}>
+            <li key={level.level} className={`grid gap-2 py-2 md:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] md:gap-4 ${level.featured ? "bg-primary-light" : ""}`}>
               <div className="flex items-baseline gap-2 md:flex-col md:gap-0.5">
-                <span className="font-mono text-title-medium tabular-nums text-on-surface">{t(locale, "rewards.levelValue", { level: level.level })}</span>
-                <span className="font-mono text-label-small tabular-nums text-on-surface-variant">{t(locale, "rewards.points", { count: level.point.toLocaleString(locale) })}</span>
-                {level.featured && <span className="text-label-small text-primary">{t(locale, "rewards.featured")}</span>}
+                <span className="font-mono text-subtitle tabular-nums text-ink">{t(locale, "rewards.levelValue", { level: level.level })}</span>
+                <span className="font-mono text-caption tabular-nums text-muted">{t(locale, "rewards.points", { count: level.point.toLocaleString(locale) })}</span>
+                {level.featured && <span className="text-caption text-primary">{t(locale, "rewards.featured")}</span>}
               </div>
               <div className="min-w-0">
-                <span className="mb-1 block text-label-small text-on-surface-variant md:hidden">{t(locale, "rewards.free")}</span>
+                <span className="mb-1 block text-caption text-muted md:hidden">{t(locale, "rewards.free")}</span>
                 <RewardList rewards={level.free} locale={locale} />
               </div>
               <div className="min-w-0">
-                <span className="mb-1 block text-label-small text-primary md:hidden">{t(locale, "rewards.premium")}</span>
+                <span className="mb-1 block text-caption text-primary md:hidden">{t(locale, "rewards.premium")}</span>
                 <RewardList rewards={level.premium} locale={locale} />
               </div>
             </li>
@@ -216,13 +211,13 @@ function SeasonPassView({ entry, locale }: { entry: SeasonPassDetail; locale: Ap
 
 function MissionList({ missions, locale }: { missions: MissionViewModel[]; locale: AppLocale }) {
   return (
-    <ol className="divide-y divide-dashed divide-outline-variant/60">
+    <ol className="divide-y divide-divider">
       {missions.map((mission) => (
-        <li key={mission.id} className="grid gap-3 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:items-center sm:gap-6">
-          <p className="min-w-0 whitespace-pre-line text-body-medium leading-6 text-on-surface">{mission.description}</p>
+        <li key={mission.id} className="grid gap-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] sm:items-center sm:gap-4">
+          <p className="min-w-0 whitespace-pre-line text-sm leading-6 text-ink">{mission.description}</p>
           <div className="min-w-0 sm:justify-self-end">
             {mission.points > 0
-              ? <span className="inline-flex rounded-full border border-primary/45 bg-secondary-container px-2.5 py-1 font-mono text-label-medium tabular-nums text-primary">{t(locale, "rewards.missionPoints", { count: mission.points })}</span>
+              ? <span className="font-mono text-caption tabular-nums text-primary">{t(locale, "rewards.missionPoints", { count: mission.points })}</span>
               : <RewardList rewards={mission.rewards} locale={locale} />}
           </div>
         </li>
@@ -236,10 +231,10 @@ function LoginBonusView({ entry, locale }: { entry: LoginBonusDetail; locale: Ap
     <>
       {entry.sheets.map((sheet) => (
         <Panel key={sheet.sheet} title={entry.sheets.length > 1 ? t(locale, "rewards.sheet", { sheet: sheet.sheet }) : t(locale, "rewards.dailyRewards")}>
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <ol className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4">
             {sheet.days.map((day) => (
-              <li key={day.day} className={`mn-list-card-row flex min-w-0 flex-col gap-2.5 border p-3 ${day.decorated ? "border-primary bg-secondary-container" : "border-outline-variant bg-surface-container"}`}>
-                <span className={`text-label-medium ${day.decorated ? "text-primary" : "text-on-surface-variant"}`}>{t(locale, "rewards.day", { day: day.day })}</span>
+              <li key={day.day} className={`flex min-w-0 flex-col gap-1 border-b py-2 ${day.decorated ? "border-primary bg-primary-light" : "border-divider"}`}>
+                <span className={`text-caption ${day.decorated ? "text-primary" : "text-muted"}`}>{t(locale, "rewards.day", { day: day.day })}</span>
                 <RewardList rewards={day.rewards} locale={locale} />
               </li>
             ))}
@@ -272,7 +267,6 @@ function MissionGroupView({ entry, locale }: { entry: MissionGroupDetail; locale
   );
 }
 
-/** Days that hand out the same rewards as the day before fold into one range ("Day 1–30"). */
 function foldDays(days: MonthlyPassDetail["dailyRewards"]): Array<{ from: number; to: number; rewards: MonthlyPassDetail["dailyRewards"][number]["rewards"] }> {
   const ranges: Array<{ from: number; to: number; rewards: MonthlyPassDetail["dailyRewards"][number]["rewards"]; key: string }> = [];
   for (const day of days) {
@@ -295,10 +289,10 @@ function MonthlyPassView({ entry, locale }: { entry: MonthlyPassDetail; locale: 
       )}
       {ranges.length > 0 && (
         <Panel title={t(locale, "rewards.dailyRewards")}>
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <ol className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4">
             {ranges.map((range) => (
-              <li key={range.from} className="mn-list-card-row flex min-w-0 flex-col gap-2.5 border border-outline-variant bg-surface-container p-3">
-                <span className="text-label-medium text-on-surface-variant">
+              <li key={range.from} className="flex min-w-0 flex-col gap-1 border-b border-divider py-2">
+                <span className="text-caption text-muted">
                   {range.from === range.to ? t(locale, "rewards.day", { day: range.from }) : t(locale, "rewards.monthlyPass.dayRange", { from: range.from, to: range.to })}
                 </span>
                 <RewardList rewards={range.rewards} locale={locale} />
@@ -309,10 +303,10 @@ function MonthlyPassView({ entry, locale }: { entry: MonthlyPassDetail; locale: 
       )}
       {entry.continuationRewards.length > 0 && (
         <Panel title={t(locale, "rewards.monthlyPass.continuation")}>
-          <ol className="divide-y divide-dashed divide-outline-variant/60">
+          <ol className="divide-y divide-divider">
             {entry.continuationRewards.map((step) => (
               <li key={step.purchaseCount} className="grid gap-3 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
-                <span className="text-label-large text-on-surface">{t(locale, "rewards.monthlyPass.purchase", { count: step.purchaseCount })}</span>
+                <span className="text-label text-ink">{t(locale, "rewards.monthlyPass.purchase", { count: step.purchaseCount })}</span>
                 <RewardList rewards={step.rewards} locale={locale} />
               </li>
             ))}
@@ -325,10 +319,9 @@ function MonthlyPassView({ entry, locale }: { entry: MonthlyPassDetail; locale: 
 
 function NotFound({ locale }: { locale: AppLocale }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h1 className="text-headline-small text-on-surface">{t(locale, "rewards.notFoundTitle")}</h1>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "rewards.notFoundDescription")}</p>
-      <a href={localizePath(getRoutePathById("rewards"), locale)} className="md3-button md3-button--tonal mt-6">
+    <div className="paper p-4 text-center sm:p-6">
+      <h1 className="text-subtitle text-ink">{t(locale, "rewards.notFoundTitle")}</h1>
+      <a href={localizePath(getRoutePathById("rewards"), locale)} className="button button-secondary mt-4">
         {t(locale, "rewards.backToList")}
       </a>
     </div>

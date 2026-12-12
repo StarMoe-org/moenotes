@@ -18,20 +18,13 @@ interface Props {
   locale: AppLocale;
   rows: RankingRow[];
   cards: DeckCardLookup;
-  /** Moves deck card files to the ranking's server catalog. */
   assetUrl: AssetUrl;
-  /** Ranks after which a dashed cut-off line is drawn (reward band ends). */
   boundaries?: readonly number[];
-  /** Server for fetching player namecards. */
   server: GameServer;
 }
 
 const COLLAPSED_ROWS = 20;
 
-/**
- * Ranking rows (place, player, score, deck) with the deck opening under its row: song rankings and event challenge
- * boards share it. Shows the top 20 until expanded.
- */
 export default function RankingList({ locale, rows, cards, assetUrl, boundaries = [], server }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -41,14 +34,14 @@ export default function RankingList({ locale, rows, cards, assetUrl, boundaries 
 
   return (
     <>
-      <div className="hidden grid-cols-[3rem_minmax(0,1fr)_7rem] gap-3 border-b border-dashed border-outline-variant/60 px-2 pb-2 text-label-medium text-on-surface-variant sm:grid md:grid-cols-[3rem_3rem_minmax(0,1fr)_7rem_12.5rem]">
+      <div className="hidden grid-cols-[3rem_minmax(0,1fr)_7rem] gap-2 border-b border-divider bg-subtle px-2 py-2 text-caption text-muted sm:grid md:grid-cols-[3rem_3rem_minmax(0,1fr)_7rem_12.5rem]">
         <span>{t(locale, "music.ranking.columns.rank")}</span>
         <span className="hidden md:block" aria-label={t(locale, "music.ranking.columns.namecard")} />
         <span>{t(locale, "music.ranking.columns.player")}</span>
         <span className="text-right">{t(locale, "music.ranking.columns.score")}</span>
         <span className="hidden md:block">{t(locale, "music.ranking.columns.deck")}</span>
       </div>
-      <ol className="divide-y divide-dashed divide-outline-variant/50">
+      <ol className="divide-y divide-divider">
         {shown.map((row, index) => (
           <Fragment key={row.uid}>
             <RankingRowItem
@@ -62,7 +55,7 @@ export default function RankingList({ locale, rows, cards, assetUrl, boundaries 
               server={server}
             />
             {cutoffs.has(row.rank) && index < shown.length - 1 && (
-              <li aria-hidden="true" className="flex items-center gap-2 px-2 py-1 text-label-small text-primary">
+              <li aria-hidden="true" className="flex items-center gap-2 px-2 py-1 text-caption text-primary">
                 <span className="h-px flex-1 border-t border-dashed border-primary/60" />
                 {t(locale, "eventTracker.cutoff", { rank: numbers.format(row.rank) })}
                 <span className="h-px flex-1 border-t border-dashed border-primary/60" />
@@ -76,7 +69,7 @@ export default function RankingList({ locale, rows, cards, assetUrl, boundaries 
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
-            className="md3-button md3-button--tonal md3-button--small"
+            className="button button-flat button-small"
           >
             {expanded ? t(locale, "music.ranking.showLess") : t(locale, "music.ranking.showAll", { count: rows.length })}
           </button>
@@ -96,7 +89,7 @@ function RankingRowItem({ locale, row, cards, assetUrl, numbers, open, onToggle,
   onToggle: () => void;
   server: GameServer;
 }) {
-  const podium = row.rank <= 3 ? "text-primary" : "text-on-surface";
+  const podium = row.rank <= 3 ? "text-primary" : "text-ink";
   const namecardImages = row.profileCard?.images ?? 0;
   const hasNamecard = namecardImages > 0;
 
@@ -106,13 +99,12 @@ function RankingRowItem({ locale, row, cards, assetUrl, numbers, open, onToggle,
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-shape-md px-2 py-2 text-left transition hover:bg-surface-container-highest sm:grid-cols-[3rem_minmax(0,1fr)_7rem] md:grid-cols-[3rem_3rem_minmax(0,1fr)_7rem_12.5rem]"
+        className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 px-2 py-2 text-left hover:bg-track sm:grid-cols-[3rem_minmax(0,1fr)_7rem] md:grid-cols-[3rem_3rem_minmax(0,1fr)_7rem_12.5rem]"
       >
-        <span className={`font-mono text-title-medium ${podium}`}>
+        <span className={`font-mono text-subtitle ${podium}`}>
           {row.rank}
-          {row.tied && <span className="ml-0.5 align-top text-label-small text-on-surface-variant" title={t(locale, "music.ranking.tied")}>=</span>}
+          {row.tied && <span className="ml-0.5 align-top text-caption text-muted" title={t(locale, "music.ranking.tied")}>=</span>}
         </span>
-        {/* Desktop: always show namecard slot (empty if no card) */}
         <span className="hidden md:block">
           {hasNamecard && (
             <PlayerNamecard
@@ -125,20 +117,19 @@ function RankingRowItem({ locale, row, cards, assetUrl, numbers, open, onToggle,
             />
           )}
         </span>
-        {/* Mobile: horizontally scrollable player info (ID + power), fixed rank and score */}
-        <div className="min-w-0 overflow-x-auto scrollbar-none md:overflow-visible">
+        <div className="min-w-0 overflow-x-auto">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-shrink-0">
-              <span className="block truncate text-label-large text-on-surface">{row.name}</span>
+            <span className="min-w-0 shrink-0">
+              <span className="block truncate text-label text-ink">{row.name}</span>
               {row.totalPower !== null && (
-                <span className="block whitespace-nowrap text-label-small text-on-surface-variant">
+                <span className="block whitespace-nowrap text-caption text-muted">
                   {t(locale, "music.ranking.power", { power: numbers.format(row.totalPower) })}
                 </span>
               )}
             </span>
           </div>
         </div>
-        <span className="flex-shrink-0 text-right font-mono text-label-large text-on-surface">{numbers.format(row.score)}</span>
+        <span className="flex-shrink-0 text-right font-mono text-label text-ink">{numbers.format(row.score)}</span>
         <span className="hidden grid-cols-5 gap-1 md:grid" aria-hidden="true">
           {row.cards.slice(0, 5).map((card) => <MemberThumb key={card.slot} card={card} cards={cards} assetUrl={assetUrl} locale={locale} compact />)}
         </span>
@@ -165,9 +156,9 @@ function DeckDetail({ locale, row, cards, assetUrl, numbers, server, profileId, 
   const hasNamecard = profileCard && profileCard.images > 0;
 
   return (
-    <div className="mx-2 mb-3 rounded-shape-lg border border-outline-variant bg-surface-container p-3 sm:p-4">
+    <div className="bg-paper p-2 sm:p-3">
       {hasNamecard && profileId && (
-        <div className="mb-4 flex items-center gap-3">
+        <div className="mb-2 flex items-center gap-2">
           <PlayerNamecard
             server={server}
             profileId={profileId}
@@ -177,18 +168,18 @@ function DeckDetail({ locale, row, cards, assetUrl, numbers, server, profileId, 
             useRankingApi={true}
           />
           <div className="min-w-0">
-            <div className="truncate text-label-large text-on-surface">{row.name}</div>
+            <div className="truncate text-label text-ink">{row.name}</div>
             {profileCard.name && (
-              <div className="truncate text-body-small text-on-surface-variant">{profileCard.name}</div>
+              <div className="truncate text-caption text-muted">{profileCard.name}</div>
             )}
           </div>
         </div>
       )}
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 text-label-small text-on-surface-variant">
-        <span className="font-bold text-on-surface">{row.deckName || t(locale, "music.ranking.columns.deck")}</span>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 text-caption text-muted">
+        <span className="font-medium text-ink">{row.deckName || t(locale, "music.ranking.columns.deck")}</span>
         {row.totalPower !== null && <span>{t(locale, "music.ranking.power", { power: numbers.format(row.totalPower) })}</span>}
       </div>
-      <div className="grid grid-cols-5 gap-2 sm:gap-3">
+      <div className="grid grid-cols-5 gap-1 sm:gap-2">
         {row.cards.map((card) => {
           const member = card.memberCardId !== null ? cards.member[String(card.memberCardId)] : undefined;
           const support = card.supportCardId !== null ? cards.support[String(card.supportCardId)] : undefined;
@@ -196,11 +187,11 @@ function DeckDetail({ locale, row, cards, assetUrl, numbers, server, profileId, 
           const supportHref = support ? href(supportRoute, card.supportCardId) : undefined;
           return (
             <div key={card.slot} className="min-w-0 space-y-2">
-              <a href={memberHref} className="block rounded-shape-xs" title={member?.[4]}>
+              <a href={memberHref} className="block rounded" title={member?.[4]}>
                 <MemberThumb card={card} cards={cards} assetUrl={assetUrl} locale={locale} />
               </a>
               {card.supportCardId !== null && (
-                <a href={supportHref} className="block rounded-shape-xs" title={support?.[3]}>
+                <a href={supportHref} className="block rounded" title={support?.[3]}>
                   <SupportThumb card={card} id={card.supportCardId} cards={cards} assetUrl={assetUrl} locale={locale} />
                 </a>
               )}
@@ -212,14 +203,13 @@ function DeckDetail({ locale, row, cards, assetUrl, numbers, server, profileId, 
   );
 }
 
-/** The awaken icon goes on the bottom right, and the level on the bottom left unless `compact` (the row's small preview). */
 function MemberThumb({ card, cards, assetUrl, locale, compact = false }: { card: RankingDeckCard; cards: DeckCardLookup; assetUrl: AssetUrl; locale: AppLocale; compact?: boolean }) {
   const entry = card.memberCardId !== null ? cards.member[String(card.memberCardId)] : undefined;
   const [fallback, setFallback] = useState(false);
   if (!entry) return <UnknownThumb id={card.memberCardId} ratio="aspect-[3/4]" />;
   const [assetId, characterId, rarity, , title, levelGroup] = entry;
   return (
-    <span className="relative block aspect-[3/4] overflow-hidden rounded-shape-xs bg-surface-container-highest">
+    <span className="relative block aspect-[3/4] overflow-hidden rounded bg-track">
       <img
         className="h-full w-full object-cover"
         src={assetUrl(fallback ? getCharacterFaceIconUrl(characterId) : getCardThumbnailUrl(assetId))}
@@ -245,7 +235,7 @@ function SupportThumb({ card, id, cards, assetUrl, locale }: { card: RankingDeck
   const [assetId, rarity, , title, levelGroup] = entry;
   const frame = getSupportCardFrameUrl(rarity);
   return (
-    <span className="relative block aspect-[16/9] overflow-hidden rounded-shape-xs bg-surface-container-highest">
+    <span className="relative block aspect-[16/9] overflow-hidden rounded bg-track">
       <img className="h-full w-full object-cover" src={assetUrl(getSupportCardThumbnailUrl(assetId))} alt={title} loading="lazy" />
       {frame && <img className="pointer-events-none absolute inset-0 h-full w-full" src={frame} alt="" aria-hidden="true" />}
       <CardBadges
@@ -259,29 +249,27 @@ function SupportThumb({ card, id, cards, assetUrl, locale }: { card: RankingDeck
   );
 }
 
-/** Level on the bottom left of a card thumbnail, the rank icon on the right (`iconClassName` places it against the frame). */
 function CardBadges({ locale, level, rankIcon, rankLabel, iconClassName }: { locale: AppLocale; level: number | null; rankIcon: string | null; rankLabel: string; iconClassName: string }) {
   return (
     <>
       {level !== null && (
-        <span className="pointer-events-none absolute bottom-[5%] left-[7%] font-mono text-label-small text-white [text-shadow:0_0_2px_rgb(0_0_0/0.9),0_1px_3px_rgb(0_0_0/0.8)] sm:text-label-medium">
+        <span className="pointer-events-none absolute bottom-[5%] left-[7%] bg-inverse px-0.5 text-caption tabular-nums text-inverse-ink sm:text-caption">
           {t(locale, "music.ranking.level", { level })}
         </span>
       )}
-      {rankIcon && <img className={`pointer-events-none absolute right-[4%] drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)] ${iconClassName}`} src={rankIcon} alt={rankLabel} title={rankLabel} />}
+      {rankIcon && <img className={`pointer-events-none absolute right-[4%] ${iconClassName}`} src={rankIcon} alt={rankLabel} title={rankLabel} />}
     </>
   );
 }
 
-/** A card the site's MasterData does not know yet (the ranking can be newer than the last build). */
 function UnknownThumb({ id, ratio }: { id: number | null; ratio: string }) {
   return (
-    <span className={`grid ${ratio} place-items-center rounded-shape-xs border border-dashed border-outline-variant bg-surface-container-highest font-mono text-label-small text-on-surface-variant`}>
+    <span className={`grid ${ratio} place-items-center rounded border border-dashed border-divider bg-track font-mono text-caption text-muted`}>
       {id !== null ? `#${id}` : "?"}
     </span>
   );
 }
 
 export function RankingLoading({ locale, label }: { locale: AppLocale; label: string }) {
-  return <SiriusLoader locale={locale} label={label} className="min-h-72" />;
+  return <SiriusLoader locale={locale} label={label} className="min-h-32" />;
 }

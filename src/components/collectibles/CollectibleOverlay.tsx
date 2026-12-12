@@ -27,21 +27,14 @@ interface Scheduled {
 
 export interface CollectibleOverlayProps<T extends ServerFaceted<{ id: number }>> {
   locale: AppLocale;
-  /** The build's servers. */
   servers: readonly GameServer[];
-  /** The entry shown (as the page's server has it), or null when closed. */
   entry: (T & Partial<Scheduled>) | null;
   onClose: () => void;
   title: string;
-  /** Close button name. */
   closeLabel: string;
-  /** The current filter results, in list order: the Lightbox pages through their artwork. */
   results: readonly T[];
-  /** An entry's artwork for the Lightbox. */
   toImage: (item: T) => LightboxImage;
-  /** The Lightbox moved to another result: open that one in the overlay too. */
   onNavigate: (id: number) => void;
-  /** Frame of the large image: square art (stickers, titles) or wide art (comics, backgrounds). */
   frame?: "square" | "wide";
   description?: ReactNode;
   characters?: readonly AvatarStackCharacter[];
@@ -51,14 +44,9 @@ export interface CollectibleOverlayProps<T extends ServerFaceted<{ id: number }>
 
 type CopyState = "idle" | "copying" | "image" | "link" | "error";
 
-const actionButton = "md3-icon-button md3-icon-button--outlined md3-icon-button--small";
+const actionButton = "icon-button icon-button-small";
 const checkIcon = <svg className="text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>;
 
-/**
- * Detail of a collectible (title, sticker, comic, background) over its list, opened from `?id=`: the artwork (opens
- * the zoomable Lightbox, which pages through the current results), name, description, characters, release time per
- * server, and download / copy buttons.
- */
 export default function CollectibleOverlay<T extends ServerFaceted<{ id: number }>>({
   locale, servers, entry, onClose, title, closeLabel, results, toImage, onNavigate,
   frame = "square", description, characters = [], facts = [], children,
@@ -94,6 +82,7 @@ export default function CollectibleOverlay<T extends ServerFaceted<{ id: number 
     window.setTimeout(() => setCopyState("idle"), 1800);
   };
 
+  const copyMessage = copyState === "image" || copyState === "link" || copyState === "error" ? t(locale, `cards.assets.copyStates.${copyState}`) : "";
   const headerActions = entry && imageUrl ? (
     <>
       <button type="button" onClick={handleDownload} disabled={downloading} className={actionButton} aria-label={t(locale, "lightbox.download")} title={t(locale, "lightbox.download")}>
@@ -101,7 +90,7 @@ export default function CollectibleOverlay<T extends ServerFaceted<{ id: number 
           <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
         )}
       </button>
-      <button type="button" onClick={handleCopy} disabled={copyState === "copying"} className={actionButton} aria-label={t(locale, "cards.assets.copyImage")} title={copyState === "image" || copyState === "link" || copyState === "error" ? t(locale, `cards.assets.copyStates.${copyState}`) : t(locale, "cards.assets.copyImage")}>
+      <button type="button" onClick={handleCopy} disabled={copyState === "copying"} className={actionButton} aria-label={t(locale, "cards.assets.copyImage")} title={copyMessage || t(locale, "cards.assets.copyImage")}>
         {copyState === "copying" ? <SiriusIcon className="" /> : copyState === "image" || copyState === "link" ? checkIcon : copyState === "error" ? (
           <svg className="text-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
         ) : (
@@ -124,43 +113,44 @@ export default function CollectibleOverlay<T extends ServerFaceted<{ id: number 
     <>
       <DetailOverlay locale={locale} open={entry !== null} onClose={onClose} title={title} closeLabel={closeLabel} size={frame === "wide" ? "xl" : "lg"} headerActions={headerActions}>
         {entry ? (
-          <div className="space-y-4">
+          <div className="space-y-2">
+            <span className="sr-only" role="status">{copyMessage}</span>
             {imageUrl ? (
               <button
                 type="button"
                 onClick={() => setZoomed(true)}
                 aria-label={t(locale, "lightbox.label")}
-                className={`group block w-full cursor-zoom-in overflow-hidden rounded-shape-lg border border-outline-variant ${frame === "wide" ? "bg-surface-container p-2" : "md3-transparency-grid bg-surface-container-highest p-4"}`}
+                className={`block w-full cursor-zoom-in overflow-hidden ${frame === "wide" ? "bg-paper" : "transparency-grid p-2"}`}
               >
-                <img className={`mx-auto object-contain transition duration-300 group-hover:scale-[1.01] ${frame === "wide" ? "max-h-[60vh] w-full" : "max-h-[45vh] w-auto max-w-full"}`} src={imageUrl} alt={image?.alt ?? title} />
+                <img className={`mx-auto object-contain ${frame === "wide" ? "max-h-[60vh] w-full" : "max-h-[45vh] w-auto max-w-full"}`} src={imageUrl} alt={image?.alt ?? title} />
               </button>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <ServerAvailabilityBadge locale={locale} entity={entry} servers={servers} showLabel />
             </div>
-            {description ? <div className="whitespace-pre-line text-body-medium leading-7 text-on-surface-variant">{description}</div> : null}
+            {description ? <div className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{description}</div> : null}
             {characters.length > 0 ? (
               <div>
-                <p className="mb-1.5 text-label-medium text-on-surface-variant">{t(locale, "nav.items.characters")}</p>
+                <p className="mb-1.5 text-caption text-muted">{t(locale, "nav.items.characters")}</p>
                 <CharacterAvatarStack locale={locale} characters={characters} max={8} size="lg" showNames />
               </div>
             ) : null}
-            <dl className="divide-y divide-dashed divide-outline-variant/60 text-body-medium">
+            <dl className="divide-y divide-divider text-sm tabular-nums [overflow-wrap:anywhere]">
               {facts.map((fact) => (
-                <div key={fact.label} className="flex justify-between gap-4 py-2.5">
-                  <dt className="shrink-0 font-semibold text-on-surface-variant">{fact.label}</dt>
-                  <dd className="min-w-0 text-right font-semibold">{fact.value}</dd>
+                <div key={fact.label} className="grid grid-cols-[minmax(0,35%)_minmax(0,1fr)] gap-2 py-2">
+                  <dt className="text-muted">{fact.label}</dt>
+                  <dd className="text-right">{fact.value}</dd>
                 </div>
               ))}
               {releasedAt ? (
-                <div className="flex justify-between gap-4 py-2.5">
-                  <dt className="shrink-0 font-semibold text-on-surface-variant">{t(locale, "sorting.date")}</dt>
-                  <dd className="text-right font-semibold tabular-nums">{releasedAt}</dd>
+                <div className="grid grid-cols-[minmax(0,35%)_minmax(0,1fr)] gap-2 py-2">
+                  <dt className="text-muted">{t(locale, "sorting.date")}</dt>
+                  <dd className="text-right">{releasedAt}</dd>
                 </div>
               ) : null}
-              <div className="flex justify-between gap-4 py-2.5">
-                <dt className="font-semibold text-on-surface-variant">ID</dt>
-                <dd className="font-mono">#{entry.id}</dd>
+              <div className="grid grid-cols-[minmax(0,35%)_minmax(0,1fr)] gap-2 py-2">
+                <dt className="text-muted">ID</dt>
+                <dd className="text-right">#{entry.id}</dd>
               </div>
             </dl>
             {schedule ? <ServerSchedules locale={locale} faceted={schedule} servers={servers} alwaysLabel={t(locale, "schedule.permanent")} /> : null}

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "../src/components/md3/Md3Provider";
+import { AppTheme } from "../src/components/AppTheme";
+import { t } from "../src/i18n";
 import DeckGoalConditions from "../src/components/deck/DeckGoalConditions";
 import DeckObjective from "../src/components/deck/DeckObjective";
 import DeckResult from "../src/components/deck/DeckResult";
@@ -11,8 +12,8 @@ import { defaultDeckGoalInput, parseCapabilities, type DeckSolverCapabilities } 
 import { defaultRewardPlan, withRewardRate, withRewardRole, type EventReward, type RewardPlan, type RewardRole } from "../src/lib/deck/reward-mix";
 import { parseDeckAnswer } from "../src/lib/deck/answer";
 
-const renderMd3 = (node: ReactNode) =>
-  renderToStaticMarkup(<Md3Provider>{node}</Md3Provider>).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+const renderThemed = (node: ReactNode) =>
+  renderToStaticMarkup(<AppTheme>{node}</AppTheme>).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
 
 test("event deadlines render in server time before hydration regardless of the host timezone", () => {
   const originalZone = process.env.TZ;
@@ -36,7 +37,7 @@ test("event deadlines render in server time before hydration regardless of the h
 });
 
 test("a live goal offers the accuracy and pattern plays using MD3 controls without raw native selects", () => {
-  const html = renderMd3(<DeckGoalConditions locale="en-US" input={{ ...defaultDeckGoalInput("free"), playMode: "pattern", missEvery: 10 }}
+  const html = renderThemed(<DeckGoalConditions locale="en-US" input={{ ...defaultDeckGoalInput("free"), playMode: "pattern", missEvery: 10 }}
     capabilities={{ goals: ["freeLive"], metrics: { freeLive: ["score"] }, accuracy: { great: true, just: false }, patternPlay: true }} onChange={() => {}} />);
   expect(html).not.toContain("<select");
   expect(html).toContain('role="combobox"');
@@ -47,7 +48,7 @@ test("a live goal offers the accuracy and pattern plays using MD3 controls witho
 
 test("the objective uses MD3 segmented buttons, with maximum gated by engine capabilities", () => {
   const cap = { goals: ["freeLive"], metrics: { freeLive: ["score", "eventPoints"] }, accuracy: { great: true, just: false } };
-  const render = (input = defaultDeckGoalInput("free"), capabilities: DeckSolverCapabilities = cap) => renderMd3(
+  const render = (input = defaultDeckGoalInput("free"), capabilities: DeckSolverCapabilities = cap) => renderThemed(
     <DeckObjective locale="en-US" input={input} capabilities={capabilities} onChange={() => {}} />);
   const html = render();
   expect(html).toMatch(/<button(?=[^>]*value="expected")(?=[^>]*aria-pressed="true")[^>]*>/);
@@ -64,7 +65,7 @@ test("the objective uses MD3 segmented buttons, with maximum gated by engine cap
   const unavailable = render({ ...defaultDeckGoalInput("free"), aggregation: "maximum" });
   expect(unavailable).toMatch(/<button(?=[^>]*disabled="")(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
   expect(unavailable).toContain("unavailable for these conditions");
-  const loading = renderMd3(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("free"), aggregation: "maximum" }} capabilities={null} onChange={() => {}} />);
+  const loading = renderThemed(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("free"), aggregation: "maximum" }} capabilities={null} onChange={() => {}} />);
   expect(loading).toMatch(/<button(?=[^>]*disabled="")(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
   expect(loading).toContain("Checking whether theoretical maximum is available");
   expect(loading).not.toContain("Not yet supported");
@@ -76,16 +77,16 @@ test("Gekisou scenes and payoff venues offer the maximum their engine computes",
   const cap = { goals: ["freeLive", "battleLive", "missionLive", "arenaLive"], metrics: {}, accuracy: { great: true, just: true },
     aggregations: { maximum: { battleLive: ["score", "eventPoints"], missionLive: ["score", "eventPoints"], arenaLive: ["score", "eventPoints"] } } };
   for (const goal of ["battle", "mission", "arena"] as const) {
-    const html = renderMd3(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput(goal), aggregation: "maximum" }} capabilities={cap} onChange={() => {}} />);
+    const html = renderThemed(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput(goal), aggregation: "maximum" }} capabilities={cap} onChange={() => {}} />);
     expect(html).toMatch(/<button(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
     expect(html).not.toContain('disabled=""');
   }
   for (const venue of ["battleLive", "missionLive", "arenaLive"] as const) {
-    const html = renderMd3(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("eventPoints"), venue, aggregation: "maximum" }} capabilities={cap} onChange={() => {}} />);
+    const html = renderThemed(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("eventPoints"), venue, aggregation: "maximum" }} capabilities={cap} onChange={() => {}} />);
     expect(html).toMatch(/<button(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
   }
   const without = { ...cap, aggregations: { maximum: { freeLive: ["score"] } } };
-  const html = renderMd3(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("battle"), aggregation: "maximum" }} capabilities={without} onChange={() => {}} />);
+  const html = renderThemed(<DeckObjective locale="en-US" input={{ ...defaultDeckGoalInput("battle"), aggregation: "maximum" }} capabilities={without} onChange={() => {}} />);
   expect(html).toMatch(/<button(?=[^>]*disabled="")(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
   expect(html).toContain("unavailable for these conditions");
 });
@@ -149,7 +150,7 @@ test("a stale goal selection cannot relabel a finished result, and its proof lab
 
 test("event badge conditions show exact-grade projection and only scene-relevant MD3 selects", () => {
   for (const venue of ["freeLive", "challengeLive", "skip", "challengeSkip"] as const) {
-    const html = renderMd3(<DeckGoalConditions locale="en-US" input={{ ...defaultDeckGoalInput("eventItems"), venue }}
+    const html = renderThemed(<DeckGoalConditions locale="en-US" input={{ ...defaultDeckGoalInput("eventItems"), venue }}
       capabilities={null} onChange={() => {}} />);
     expect(html).toContain("single matching result grade");
     expect(html).toContain("Time limit");
@@ -159,12 +160,13 @@ test("event badge conditions show exact-grade projection and only scene-relevant
   }
 });
 
-test("deck workspace renders MD3 server switcher and zero raw native select controls", () => {
+test("deck workspace uses the default server without a page selector", () => {
   const html = renderToStaticMarkup(
     <DeckWorkspace locale="zh-CN" page="deck" servers={["jp", "tw"]} members={[]} snaps={[]} songs={[]} />,
   ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
   expect(html).not.toContain("<select");
-  expect(html).toContain('class="md3-segmented w-fit"');
+  expect(html).not.toContain(`aria-label="${t("zh-CN", "gameServer.label")}"`);
+  expect(html).toContain('data-testid="deck-workspace"');
 });
 
 test("event badge results explain exact-grade rewards using the result metric", () => {
@@ -194,7 +196,7 @@ describe("reward plan", () => {
   };
   const songs = [{ id: 1, title: "First challenge", jacketUrl: null, difficulties: ["easy", "hard"] as const }, { id: 2, title: "Second challenge", jacketUrl: null, difficulties: [] }];
   const points = (patch = {}) => ({ ...defaultDeckGoalInput("eventPoints"), ...patch });
-  const render = (input: ReturnType<typeof points>, capabilities: DeckSolverCapabilities | null = capable) => renderMd3(
+  const render = (input: ReturnType<typeof points>, capabilities: DeckSolverCapabilities | null = capable) => renderThemed(
     <DeckRewardMix locale="en-US" input={input} capabilities={capabilities} challengeSongs={songs} onChange={() => {}} />);
   const roleLabel: Record<string, string> = {
     eventPoints: "How Event points count",
@@ -291,7 +293,7 @@ describe("reward plan", () => {
     expect(render({ ...planned, venue: "battleLive" })).toContain("LUCK lotteries");
     expect(render(planned)).not.toContain("LUCK lotteries");
     expect(render(points({ venue: "battleLive" }))).not.toContain("LUCK lotteries");
-    const objective = renderMd3(<DeckObjective locale="en-US" input={{ ...planned, aggregation: "maximum" }} capabilities={capable} onChange={() => {}} />);
+    const objective = renderThemed(<DeckObjective locale="en-US" input={{ ...planned, aggregation: "maximum" }} capabilities={capable} onChange={() => {}} />);
     expect(objective).toMatch(/<button(?=[^>]*value="maximum")(?=[^>]*aria-pressed="true")[^>]*>/);
   });
 

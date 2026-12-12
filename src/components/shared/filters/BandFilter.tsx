@@ -15,7 +15,6 @@ export interface BandFilterProps extends CommonFilterProps {
   onReset?: () => void;
   getBandName?: (bandId: number) => string;
   getIconUrl?: (bandId: number) => string;
-  /** Text button after the band icons, toggled like a band, e.g. "Other" for entries outside every band. */
   extraOption?: { id: number; label: string } | undefined;
 }
 
@@ -29,7 +28,7 @@ export function BandFilter({
   getBandName,
   getIconUrl,
   extraOption,
-  allLabel = "ALL",
+  allLabel,
   className,
 }: BandFilterProps) {
   const normalizedBands = useMemo(() => {

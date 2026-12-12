@@ -43,7 +43,7 @@ export default function MemberCardArtwork({
   const handleImageError = () => setAttempt((current) => current + 1);
 
   return (
-    <div className={`relative aspect-[3/4] overflow-hidden bg-surface-container-highest ${className}`.trim()}>
+    <div className={`relative aspect-[3/4] overflow-hidden bg-track ${className}`.trim()}>
       {!failed ? (
         <img
           className="h-full w-full object-cover"
@@ -54,7 +54,7 @@ export default function MemberCardArtwork({
           onError={handleImageError}
         />
       ) : (
-        <div className="grid h-full place-items-center p-4 text-center text-sm font-medium text-on-surface-variant">
+        <div className="grid h-full place-items-center p-4 text-center text-sm font-medium text-muted">
           {fallbackLabel}
         </div>
       )}

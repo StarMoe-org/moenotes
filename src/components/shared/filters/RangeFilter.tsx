@@ -3,31 +3,24 @@
 import { useState } from "react";
 import { FilterSection } from "@/components/shared/BaseFilters";
 
-/** Keep in sync with `.mn-range-thumb` in components.css (M3 slider handle). */
 const THUMB_SIZE = 20;
 
 export type RangeValue = [number | null, number | null];
 
 export interface RangeFilterProps {
   title?: string;
-  /** Ends of the slider. */
   min: number;
   max: number;
   step?: number;
-  /** Selected bounds; null leaves that side open, drawn at the slider's end. */
   value: readonly [number | null, number | null];
-  /** Reports a bound dragged back to the slider's end as null. */
   onChange: (value: RangeValue) => void;
-  /** Accessible names of the lower and the upper thumb. */
   minLabel: string;
   maxLabel: string;
   formatValue?: (value: number) => string;
-  /** Title-row summary of the selection. */
   formatRange?: (low: string, high: string) => string;
   className?: string;
 }
 
-/** Two-thumb slider. The thumbs may pass each other; the range always reads from the lower to the higher one. */
 export function RangeFilter({
   title,
   min,
@@ -74,7 +67,7 @@ export function RangeFilter({
 
   const slider = (
     <div className={`relative h-5 ${className ?? ""}`}>
-      <div aria-hidden="true" className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-secondary-container" />
+      <div aria-hidden="true" className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-primary-light" />
       <div aria-hidden="true" className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-primary" style={fill} />
       {current.map((position, index) => {
         const other = current[1 - index] ?? position;
@@ -102,7 +95,7 @@ export function RangeFilter({
   return (
     <FilterSection
       title={title}
-      aside={<span className="text-label-large tabular-nums text-on-surface">{formatRange(formatValue(low), formatValue(high))}</span>}
+      aside={<span className="text-label tabular-nums text-ink">{formatRange(formatValue(low), formatValue(high))}</span>}
     >
       {slider}
     </FilterSection>

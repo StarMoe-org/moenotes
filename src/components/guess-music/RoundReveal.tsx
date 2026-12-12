@@ -28,7 +28,6 @@ export interface RoundRevealProps {
   onNext: () => void;
 }
 
-/** The answer of a finished round: jacket, titles, credits, clip position and the round's points. */
 export default function RoundReveal({ locale, library, result, isLast, onNext }: RoundRevealProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -41,8 +40,7 @@ export default function RoundReveal({ locale, library, result, isLast, onNext }:
   }, []);
 
   return (
-    // The game's own live region announces the outcome; this section mounts with its content, so it is not one.
-    <section className="gm-panel gm-reveal">
+    <section className="paper gm-panel gm-reveal">
       <div className={`gm-reveal-head${correct ? " is-correct" : ""}`}>
         <GuessIcon name={OUTCOME_ICON[result.outcome]} size={22} />
         <span>{tr(`outcome.${result.outcome}`)}</span>
@@ -55,7 +53,7 @@ export default function RoundReveal({ locale, library, result, isLast, onNext }:
       </div>
       <div className="gm-reveal-body">
         {song && <img className="gm-reveal-jacket" src={song.jacketUrl} alt={song.title} width={144} height={144} />}
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="min-w-0 flex-1">
           <h2 className="gm-reveal-title">{entry?.title ?? song?.title}</h2>
           {entry?.subtitle && <p className="gm-reveal-subtitle">{entry.subtitle}</p>}
           <dl className="gm-facts">

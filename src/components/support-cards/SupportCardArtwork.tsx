@@ -36,7 +36,6 @@ export default function SupportCardArtwork({
 }: Props) {
   const assetUrl = useAssetUrl();
   const fallbackCharId = characterIds[0];
-  // The card's thumbnail, then the first character's face icon, then the label.
   const [attempt, setAttempt] = useState(0);
   const source = assetUrl(attempt === 0 ? getSupportCardThumbnailUrl(assetId) : fallbackCharId ? getCharacterFaceIconUrl(fallbackCharId) : "");
   const failed = attempt > 1 || !source;
@@ -44,7 +43,7 @@ export default function SupportCardArtwork({
   const handleImageError = () => setAttempt((current) => current + 1);
 
   return (
-    <div className={`relative aspect-[16/9] overflow-hidden bg-surface-container-highest ${className}`.trim()}>
+    <div className={`relative aspect-[16/9] overflow-hidden bg-track ${className}`.trim()}>
       {!failed ? (
         <img
           className="h-full w-full object-cover"
@@ -56,12 +55,12 @@ export default function SupportCardArtwork({
           onError={handleImageError}
         />
       ) : (
-        <div className="grid h-full place-items-center p-4 text-center text-body-medium text-on-surface-variant">
+        <div className="grid h-full place-items-center p-4 text-center text-sm text-muted">
           {fallbackLabel}
         </div>
       )}
       {getSupportCardFrameUrl(rarity) && <img className="pointer-events-none absolute inset-0 h-full w-full" src={getSupportCardFrameUrl(rarity)} alt="" aria-hidden="true" />}
-      <img className="absolute left-1.5 top-1.5 h-6 w-6 drop-shadow-sm" src={getSupportCardTypeIconUrl(cardType)} alt={attributeLabel} />
+      <img className="absolute left-1.5 top-1.5 size-6" src={getSupportCardTypeIconUrl(cardType)} alt={attributeLabel} />
     </div>
   );
 }

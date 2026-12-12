@@ -81,7 +81,7 @@ export function normalizeSupportCards(
           return {
             id: charId,
             name: resolveText(char.nameTextID),
-            color: char.mainColorCode.trim() || "var(--md-sys-color-primary)",
+            color: char.mainColorCode.trim() || "var(--primary)",
             bandId: char.bandID,
           };
         })

@@ -1,29 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import BaseFilters, { CharacterFilter, FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
 import CharacterFace from "@/components/shared/CharacterFace";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import CollectionViewSwitch, { useCollectionView } from "@/components/shared/CollectionViewSwitch";
+import { Icon } from "@/components/shared/icons";
 import ServerScope from "@/components/shared/ServerScope";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import {
   CALENDAR_KINDS,
-  CALENDAR_KIND_COLORS,
+  calendarAgenda,
   calendarItems,
   filterCalendarItems,
   type CalendarBirthday,
   type CalendarData,
   type CalendarItem,
   type CalendarKind,
+  type CalendarStatus,
 } from "@/lib/calendar/data";
 import {
+  addCalendarDays,
+  calendarDate,
+  calendarDateUtc,
   calendarDayAt,
   chunkWeeks,
-  itemsOnDay,
-  layoutWeekLimited,
+  daysInMonth,
   monthGrid,
   monthKey,
   monthOf,
@@ -38,9 +43,8 @@ import {
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
 import { entityLinkPath } from "@/lib/route/entity-link";
 import { readQueryParam, replaceQueryParam } from "@/lib/route/url-state";
-import { browserTimeZone, formatScheduleRange, MASTER_TIME_ZONE, utcOffsetLabel } from "@/lib/schedule";
+import { formatScheduleRange, MASTER_TIME_ZONE, utcOffsetLabel } from "@/lib/schedule";
 import { useDisplayTimeZone } from "@/lib/schedule/use-display-time-zone";
-import { useNow } from "@/lib/schedule/use-now";
 import { valueForServer, type ServerFacetedValue } from "@/lib/servers/facets";
 import { useContentServer } from "@/lib/servers/use-content-server";
 import { isSpoiler, useSpoiler } from "@/lib/settings/spoiler";
@@ -50,85 +54,66 @@ interface Props {
   data: ServerFacetedValue<CalendarData>;
   birthdays: CalendarBirthday[];
   servers: GameServer[];
-  /** Characters for the character filter, in display order. */
   characters: Array<{ id: number; name: string }>;
-  /** The month the static HTML shows (the build's), until the reader's clock is known. */
   buildMonth: string;
 }
 
-type CalendarViewMode = "grid" | "list";
-const VIEWS: readonly CalendarViewMode[] = ["grid", "list"];
-/** Bar rows a desktop week shows before "+N more". */
-const MAX_LANES = 4;
-/**
- * Which items keep a bar row when a week runs out of them: what a reader plans around (events, gachas, lives,
- * birthdays) before the passes, login bonuses and missions that run all month and would otherwise fill every row.
- */
-const LANE_RANK: Readonly<Record<CalendarKind, number>> = { event: 0, gacha: 1, realLive: 2, birthday: 3, mission: 4, loginBonus: 5, seasonPass: 6, monthlyPass: 7 };
-const laneRank = (item: CalendarItem) => LANE_RANK[item.kind];
+const VIEWS = ["grid", "list"] as const;
+const CHANGES = ["starts", "ends", "birthday"] as const;
+const STATUSES = [...CHANGES, "ongoing"] as const;
 
-/** Month and list views of everything dated on the reader's server, in the reader's time zone. */
 export default function CalendarView({ locale, data, birthdays, servers, characters, buildMonth }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const { entries } = valueForServer(data, server);
-  const now = useNow();
-  const displayZone = useDisplayTimeZone();
-  // The static HTML lays days out in the game's time; the reader's zone takes over after hydration.
-  const timeZone = displayZone ?? MASTER_TIME_ZONE;
-  const [view, setView] = useCollectionView<CalendarViewMode>("calendar", VIEWS, "grid", { syncUrl: false });
-  const [month, setMonth] = useState<CalendarMonth>(() => parseMonthKey(buildMonth) ?? { year: 2026, month: 1 });
+  const { now, showSpoiler } = useSpoiler();
+  const timeZone = useDisplayTimeZone() ?? MASTER_TIME_ZONE;
+  const today = now === null ? null : calendarDayAt(now, timeZone);
+  const [view, setView] = useCollectionView("calendar", VIEWS, "grid", { syncUrl: false });
+  const [pickedMonth, setPickedMonth] = useState<CalendarMonth | null>(null);
+  const [pickedDay, setPickedDay] = useState<CalendarDate | null>(null);
   const [selectedKinds, setSelectedKinds] = useState<CalendarKind[]>([]);
   const [selectedCharacters, setSelectedCharacters] = useState<number[]>([]);
   const [query, setQuery] = useState("");
-  const [selectedDay, setSelectedDay] = useState<CalendarDate | null>(null);
-  const weekStart = useMemo(() => weekStartFor(locale), [locale]);
-  const today = now === null ? null : calendarDayAt(now, displayZone ?? browserTimeZone() ?? MASTER_TIME_ZONE);
 
-  // ?view=month|list&month=YYYY-MM: read once, then kept in the URL.
   useEffect(() => {
     const fromView = readQueryParam("view");
-    if (fromView === "list") setView("list");
-    else if (fromView === "month") setView("grid");
     const fromMonth = parseMonthKey(readQueryParam("month"));
-    if (fromMonth) setMonth(fromMonth);
-    else setMonth(monthOf(calendarDayAt(Date.now(), browserTimeZone() ?? MASTER_TIME_ZONE)));
-  }, []);
+    const fromDay = readQueryParam("day");
+    const dayMonth = fromDay && parseCalendarDate(fromDay) ? parseMonthKey(fromDay.slice(0, 7)) : null;
+    const hasDay = dayMonth && (!fromMonth || monthKey(fromMonth) === monthKey(dayMonth));
+    setPickedDay(hasDay ? fromDay : null);
+    setPickedMonth(fromMonth ?? dayMonth);
+    if (fromView === "list") setView("list");
+    else if (fromView === "month" || hasDay) setView("grid");
+  }, [setView]);
 
-  const pickView = (next: CalendarViewMode) => {
-    setView(next);
-    replaceQueryParam("view", next === "list" ? "list" : "month");
+  const month = pickedMonth ?? (today ? monthOf(today) : parseMonthKey(buildMonth)!);
+  const first = calendarDate(month.year, month.month, 1);
+  const last = calendarDate(month.year, month.month, daysInMonth(month));
+  const selectMonth = (next: CalendarMonth | null, day: CalendarDate | null = null) => {
+    setPickedMonth(next);
+    setPickedDay(day);
+    replaceQueryParam("month", next ? monthKey(next) : null);
+    replaceQueryParam("day", day);
   };
-  const goMonth = (next: CalendarMonth) => {
-    setMonth(next);
-    setSelectedDay(null);
-    replaceQueryParam("month", monthKey(next));
-  };
 
-  const { showSpoiler } = useSpoiler();
-  const visibleEntries = useMemo(() => {
-    if (showSpoiler) return entries;
-    return entries.filter((entry) => !isSpoiler(entry.startAt, now));
-  }, [entries, showSpoiler, now]);
-
-  const days = useMemo(() => monthGrid(month, weekStart), [month, weekStart]);
-  const first = days[0]!;
-  const last = days[days.length - 1]!;
-  const allItems = useMemo(() => calendarItems(visibleEntries, birthdays, first, last, timeZone), [visibleEntries, birthdays, first, last, timeZone]);
+  const allItems = useMemo(() => {
+    const visible = showSpoiler ? entries : entries.filter((entry) => !isSpoiler(entry.startAt, now));
+    return calendarItems(visible, birthdays, first, last, timeZone);
+  }, [entries, showSpoiler, now, birthdays, first, last, timeZone]);
   const items = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    return filterCalendarItems(allItems, { kinds: selectedKinds, characterIds: selectedCharacters }).filter((item) => !needle || item.title.toLocaleLowerCase().includes(needle));
+    const filtered = filterCalendarItems(allItems, { kinds: selectedKinds, characterIds: selectedCharacters });
+    return needle ? filtered.filter((item) => item.title.toLocaleLowerCase().includes(needle)) : filtered;
   }, [allItems, selectedKinds, selectedCharacters, query]);
-  const monthFirst = `${monthKey(month)}-01`;
-  const monthLast = `${monthKey(month)}-${String(new Date(Date.UTC(month.year, month.month, 0)).getUTCDate()).padStart(2, "0")}`;
-  const monthItems = useMemo(() => items.filter((item) => item.start <= monthLast && item.end >= monthFirst), [items, monthFirst, monthLast]);
-
+  const selectedDay = pickedDay ?? (today && today >= first && today <= last ? today : items.find((item) => item.start >= first)?.start ?? first);
+  const agenda = calendarAgenda(items, selectedDay);
   const hasFilters = selectedKinds.length > 0 || selectedCharacters.length > 0 || query.trim() !== "";
   const resetFilters = () => {
     setSelectedKinds([]);
     setSelectedCharacters([]);
     setQuery("");
   };
-
   const filterContent = (
     <BaseFilters
       locale={locale}
@@ -137,8 +122,8 @@ export default function CalendarView({ locale, data, birthdays, servers, charact
       onSearchChange={setQuery}
       searchLabel={t(locale, "filter.search")}
       title={t(locale, "calendar.filterTitle")}
-      resultCount={monthItems.length}
-      totalCount={allItems.filter((item) => item.start <= monthLast && item.end >= monthFirst).length}
+      resultCount={items.length}
+      totalCount={allItems.length}
       hasActiveFilters={hasFilters}
       onReset={resetFilters}
       resetLabel={t(locale, "filter.reset")}
@@ -146,18 +131,16 @@ export default function CalendarView({ locale, data, birthdays, servers, charact
     >
       <FilterSection title={t(locale, "calendar.kindFilter")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedKinds.length === 0} onClick={() => setSelectedKinds([])}>ALL</FilterButton>
+          <FilterButton active={selectedKinds.length === 0} onClick={() => setSelectedKinds([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {CALENDAR_KINDS.map((kind) => (
             <FilterButton key={kind} active={selectedKinds.includes(kind)} onClick={() => setSelectedKinds((current) => toggleArrayItem(current, kind))}>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: CALENDAR_KIND_COLORS[kind] }} aria-hidden="true" />
-                {t(locale, `calendar.kinds.${kind}`)}
-              </span>
+              {t(locale, `calendar.kinds.${kind}`)}
             </FilterButton>
           ))}
         </div>
       </FilterSection>
       <CharacterFilter
+        allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "calendar.characterFilter")}
         characters={characters}
         selectedCharacters={selectedCharacters}
@@ -165,275 +148,273 @@ export default function CalendarView({ locale, data, birthdays, servers, charact
       />
     </BaseFilters>
   );
-  useQuickFilter(t(locale, "calendar.filterTitle"), filterContent, [selectedKinds, selectedCharacters, query, monthItems.length, allItems.length, locale, characters]);
+  useQuickFilter(t(locale, "calendar.filterTitle"), filterContent, [selectedKinds, selectedCharacters, query, items.length, allItems.length, locale, characters]);
 
-  const monthTitle = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
-  const zoneLabel = displayZone ? t(locale, "calendar.timeZone", { zone: `${displayZone} (${utcOffsetLabel(Date.now(), displayZone)})` }) : "";
+  const monthTitle = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", timeZone: "UTC" }).format(calendarDateUtc(first));
+  const dateFormat = new Intl.DateTimeFormat(locale, { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" });
+  const offset = utcOffsetLabel(calendarDateUtc(selectedDay), timeZone);
+  const zoneLabel = t(locale, "calendar.timeZone", { zone: `${timeZone} (${offset})` });
+  const navigation = (
+    <>
+      <div className="flex min-w-0 items-center gap-1">
+        <button type="button" className="icon-button" aria-label={t(locale, "calendar.previousMonth")} onClick={() => selectMonth(shiftMonth(month, -1))} disabled={first === "1970-01-01"}>
+          <Icon name="chevronLeft" />
+        </button>
+        <h2 className="text-subtitle text-ink" aria-live="polite">{monthTitle}</h2>
+        <button type="button" className="icon-button" aria-label={t(locale, "calendar.nextMonth")} onClick={() => selectMonth(shiftMonth(month, 1))} disabled={last === "9999-12-31"}>
+          <Icon name="chevronRight" />
+        </button>
+        <button type="button" className="button button-flat" onClick={() => selectMonth(null)}>{t(locale, "calendar.today")}</button>
+      </div>
+      <span className="text-caption text-muted" title={zoneLabel}>
+        <span className="@4xl:hidden">{offset}</span>
+        <span className="hidden @4xl:inline">{zoneLabel}</span>
+      </span>
+    </>
+  );
+  const emptyKey = items.length === 0
+    ? hasFilters ? "calendar.emptyFiltered" : "calendar.empty"
+    : hasFilters ? "calendar.emptyDayFiltered" : "calendar.emptyDay";
+  const empty = (
+    <div className="p-4 text-center text-sm text-muted" role="status">
+      <p>{t(locale, emptyKey)}</p>
+      {hasFilters && <button type="button" onClick={resetFilters} className="button button-flat mt-2">{t(locale, "calendar.resetFilters")}</button>}
+    </div>
+  );
 
   return (
-    <ServerScope
-      locale={locale}
-      servers={servers}
-      server={server}
-      onChange={pickServer}
-      actions={<CollectionViewSwitch locale={locale} views={VIEWS} value={view} onChange={pickView} label={t(locale, "calendar.views.label")} labels={{ grid: t(locale, "calendar.views.month"), list: t(locale, "calendar.views.list") }} compact />}
-    >
-      <div className="md3-surface p-3 sm:p-4">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <NavButton label={t(locale, "calendar.previousMonth")} onClick={() => goMonth(shiftMonth(month, -1))}><path d="m15 6-6 6 6 6" /></NavButton>
-          <NavButton label={t(locale, "calendar.nextMonth")} onClick={() => goMonth(shiftMonth(month, 1))}><path d="m9 6 6 6-6 6" /></NavButton>
-          <h2 className="mx-1 font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface" aria-live="polite">{monthTitle}</h2>
-          <button
-            type="button"
-            onClick={() => goMonth(monthOf(calendarDayAt(Date.now(), timeZone)))}
-            className="md3-button md3-button--outlined md3-button--small"
-          >
-            {t(locale, "calendar.today")}
-          </button>
-          {zoneLabel && <span className="ml-auto text-label-small text-on-surface-variant">{zoneLabel}</span>}
-        </div>
-
-        {view === "grid" ? (
-          <MonthGrid
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <div className="@container min-w-0">
+        <CollectionToolbar locale={locale} leading={navigation}>
+          <CollectionViewSwitch
             locale={locale}
-            days={days}
-            month={month}
-            items={items}
-            today={today}
-            weekStart={weekStart}
-            selectedDay={selectedDay}
-            onSelectDay={(day) => setSelectedDay((current) => (current === day ? null : day))}
+            views={VIEWS}
+            value={view}
+            onChange={(next) => {
+              setView(next);
+              replaceQueryParam("view", next === "list" ? "list" : "month");
+            }}
+            label={t(locale, "calendar.views.label")}
+            labels={{ grid: t(locale, "calendar.views.month"), list: t(locale, "calendar.views.list") }}
           />
+        </CollectionToolbar>
+        {view === "grid" ? (
+          <div className="grid min-w-0 items-start gap-2 @2xl:grid-cols-[clamp(21rem,44%,32rem)_minmax(0,1fr)] @2xl:gap-4">
+            <MonthGrid
+              locale={locale}
+              month={month}
+              monthTitle={monthTitle}
+              items={items}
+              today={today}
+              selectedDay={selectedDay}
+              onSelect={(day) => selectMonth(monthOf(day), day)}
+            />
+            <section className="paper min-w-0" aria-labelledby="calendar-day">
+              <div className="border-b border-divider px-3 py-2" aria-live="polite" aria-atomic="true">
+                <h3 id="calendar-day" className="text-subtitle">
+                  {selectedDay === today && <span className="mr-2 text-primary">{t(locale, "calendar.today")}</span>}
+                  <time dateTime={selectedDay}>{dateFormat.format(calendarDateUtc(selectedDay))}</time>
+                </h3>
+                {agenda.total > 0 && (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted">
+                    {CHANGES.filter(status => agenda.counts[status] > 0).map(status => (
+                      <span key={status} className="inline-flex items-center gap-1">
+                        <ChangeMark status={status} />
+                        {statusLabel(locale, status)} <span className="text-label tabular-nums text-ink">{agenda.counts[status]}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {agenda.total === 0 && empty}
+              {agenda.total > agenda.counts.ongoing && (
+                <ul className="divide-y divide-divider">
+                  {CHANGES.map(status => agenda.groups[status].map(item => (
+                    <ItemRow key={item.id} locale={locale} item={item} status={status} timeZone={timeZone} />
+                  )))}
+                </ul>
+              )}
+              {agenda.counts.ongoing > 0 && (
+                <details key={selectedDay} open={agenda.total === agenda.counts.ongoing || hasFilters} className="group border-t border-divider">
+                  <summary className="interactive flex min-h-12 cursor-pointer items-center gap-2 px-3 text-label">
+                    {statusLabel(locale, "ongoing")} <span className="text-muted">{agenda.counts.ongoing}</span>
+                    <Icon name="chevronDown" className="ml-auto size-5 text-muted group-open:rotate-180" />
+                  </summary>
+                  <ul className="divide-y divide-divider border-t border-divider">
+                    {agenda.groups.ongoing.map(item => <ItemRow key={item.id} locale={locale} item={item} timeZone={timeZone} />)}
+                  </ul>
+                </details>
+              )}
+            </section>
+          </div>
         ) : (
-          <MonthList locale={locale} items={monthItems} monthFirst={monthFirst} monthLast={monthLast} today={today} timeZone={displayZone} />
-        )}
-
-        {monthItems.length === 0 && (
-          <div className="mt-4 text-center text-body-medium text-on-surface-variant">
-            <p>{t(locale, hasFilters ? "calendar.emptyFiltered" : "calendar.empty")}</p>
-            {hasFilters && (
-              <button type="button" onClick={resetFilters} className="md3-button md3-button--outlined md3-button--small mt-3">
-                {t(locale, "calendar.resetFilters")}
-              </button>
-            )}
+          <div className="paper min-w-0">
+            {items.length === 0 ? empty : <MonthList locale={locale} items={items} first={first} today={today} timeZone={timeZone} dateFormat={dateFormat} />}
           </div>
         )}
       </div>
-
-      {view === "grid" && selectedDay && (
-        <DayPanel locale={locale} day={selectedDay} items={itemsOnDay(items, selectedDay)} timeZone={displayZone} onClose={() => setSelectedDay(null)} />
-      )}
     </ServerScope>
   );
 }
 
-function NavButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className="md3-icon-button"
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-    </button>
-  );
+function statusLabel(locale: AppLocale, status: CalendarStatus) {
+  return t(locale, status === "birthday" ? "calendar.kinds.birthday" : `calendar.changes.${status}`);
 }
 
-function itemHref(item: CalendarItem, locale: AppLocale): string | null {
-  return item.link ? localizePath(entityLinkPath(item.link), locale) : null;
-}
-
-function itemTitle(item: CalendarItem, locale: AppLocale): string {
-  return item.kind === "birthday" ? t(locale, "calendar.birthdayOf", { name: item.title }) : item.title;
-}
-
-/** A bar tinted with its color (a theme variable or a character color), the text in the page's ink. */
-function barStyle(item: CalendarItem): CSSProperties {
-  return {
-    background: `color-mix(in srgb, ${item.color} 28%, var(--md-sys-color-surface-container-low))`,
-    borderLeft: `3px solid ${item.color}`,
+function ChangeMark({ status }: { status: typeof CHANGES[number] }) {
+  const shape = {
+    starts: "border-y-4 border-y-transparent border-l-8 border-l-success",
+    ends: "size-2 bg-error",
+    birthday: "size-2 rotate-45 bg-category3",
   };
+  return <span aria-hidden="true" className={`inline-block shrink-0 ${shape[status]}`} />;
 }
 
-function MonthGrid({ locale, days, month, items, today, weekStart, selectedDay, onSelectDay }: {
+interface MonthGridProps {
   locale: AppLocale;
-  days: CalendarDate[];
   month: CalendarMonth;
+  monthTitle: string;
   items: CalendarItem[];
   today: CalendarDate | null;
-  weekStart: number;
-  selectedDay: CalendarDate | null;
-  onSelectDay: (day: CalendarDate) => void;
-}) {
+  selectedDay: CalendarDate;
+  onSelect: (day: CalendarDate) => void;
+}
+
+function MonthGrid({ locale, month, monthTitle, items, today, selectedDay, onSelect }: MonthGridProps) {
+  const weekStart = weekStartFor(locale);
   const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
-  // 2023-01-01 was a Sunday.
-  const weekdayNames = weekdayOrder(weekStart).map((weekday) => weekdayFormat.format(Date.UTC(2023, 0, 1 + weekday)));
-  const weeks = chunkWeeks(days);
+  const dayFormat = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
+  const key = monthKey(month);
+  const weeks = chunkWeeks(monthGrid(month, weekStart)).filter((week) => week.some((day) => day.startsWith(key)));
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const moving = useRef(false);
+  useEffect(() => {
+    if (moving.current) selectedButton.current?.focus();
+    moving.current = false;
+  }, [selectedDay]);
+
+  function move(event: KeyboardEvent<HTMLButtonElement>, day: CalendarDate, column: number) {
+    const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -column, End: 6 - column };
+    const step = steps[event.key];
+    if (step === undefined || event.altKey || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    const next = addCalendarDays(day, step);
+    if (next === day || !parseCalendarDate(next) || !parseMonthKey(next.slice(0, 7))) return;
+    moving.current = true;
+    onSelect(next);
+  }
+
   return (
-    <div className="overflow-hidden rounded-shape-lg border border-outline-variant" role="grid" aria-readonly="true">
-      <div className="grid grid-cols-7 border-b border-outline-variant bg-surface-container-high" role="row">
-        {weekdayNames.map((name, index) => (
-          <div key={index} role="columnheader" className="px-1 py-1.5 text-center text-label-small text-on-surface-variant">{name}</div>
+    <div className="paper min-w-0">
+      <div className="flex flex-wrap justify-center gap-x-5 gap-y-1 border-b border-divider px-2 py-2 text-caption text-muted">
+        {CHANGES.map((status) => (
+          <span key={status} className="inline-flex items-center gap-1.5"><ChangeMark status={status} />{statusLabel(locale, status)}</span>
         ))}
       </div>
-      {weeks.map((week) => (
-        <WeekRow key={week[0]} locale={locale} week={week} month={month} items={items} today={today} selectedDay={selectedDay} onSelectDay={onSelectDay} />
-      ))}
-    </div>
-  );
-}
-
-function WeekRow({ locale, week, month, items, today, selectedDay, onSelectDay }: {
-  locale: AppLocale;
-  week: CalendarDate[];
-  month: CalendarMonth;
-  items: CalendarItem[];
-  today: CalendarDate | null;
-  selectedDay: CalendarDate | null;
-  onSelectDay: (day: CalendarDate) => void;
-}) {
-  const layout = useMemo(() => layoutWeekLimited(items, week, MAX_LANES, laneRank), [items, week]);
-  const perDay = useMemo(() => week.map((day) => itemsOnDay(items, day)), [items, week]);
-  return (
-    <div className="relative grid grid-cols-7 border-b border-outline-variant last:border-b-0" role="row">
-      {week.map((day, column) => {
-        const parts = parseCalendarDate(day)!;
-        const inMonth = parts.month === month.month;
-        const isToday = day === today;
-        const dayItems = perDay[column]!;
-        const hidden = layout.hiddenByColumn[column]!;
-        return (
-          <button
-            key={day}
-            type="button"
-            role="gridcell"
-            onClick={() => onSelectDay(day)}
-            aria-pressed={selectedDay === day}
-            aria-label={t(locale, "calendar.dayItems", { date: new Intl.DateTimeFormat(locale, { month: "long", day: "numeric", timeZone: "UTC" }).format(Date.UTC(parts.year, parts.month - 1, parts.day)), count: dayItems.length })}
-            className={`flex min-h-[4.5rem] min-w-0 flex-col items-stretch border-r border-outline-variant p-1 text-left align-top last:border-r-0 sm:min-h-[8.5rem] ${inMonth ? "bg-surface-container-low" : "bg-surface-container-highest/50"} ${selectedDay === day ? "outline outline-2 -outline-offset-2 outline-primary" : ""}`}
-          >
-            <span className={`grid h-6 w-6 place-items-center self-start rounded-full text-label-medium tabular-nums ${isToday ? "bg-primary text-on-primary" : inMonth ? "text-on-surface" : "text-on-surface-variant"}`}>
-              {parts.day}
-            </span>
-            {/* Narrow screens: a dot per item (up to four) instead of bars. */}
-            {dayItems.length > 0 && (
-              <span className="mt-auto flex flex-wrap gap-0.5 sm:hidden" aria-hidden="true">
-                {dayItems.slice(0, 4).map((item) => <span key={item.id} className="h-1.5 w-1.5 rounded-full" style={{ background: item.color }} />)}
-                {dayItems.length > 4 && <span className="text-label-small text-on-surface-variant">+</span>}
-              </span>
-            )}
-            {hidden > 0 && (
-              // In the last bar row, which a day with more items than rows leaves free (layoutWeekLimited).
-              <span className="absolute hidden truncate px-1.5 text-label-small leading-5 text-on-surface-variant sm:block" style={{ top: `calc(2rem + ${MAX_LANES - 1} * 1.375rem)`, left: `calc(${column} * 100% / 7)`, width: "calc(100% / 7)" }}>
-                {t(locale, "calendar.more", { count: hidden })}
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {/* Wide screens: bars over the day cells, one row per lane. */}
-      <div className="pointer-events-none absolute inset-x-0 top-8 hidden grid-cols-7 gap-y-0.5 sm:grid" style={{ gridAutoRows: "1.25rem" }}>
-        {layout.visible.map((segment) => {
-          const item = segment.item;
-          const href = itemHref(item, locale);
-          const title = itemTitle(item, locale);
-          const radius = `${segment.continuesBefore ? "0" : "0.5rem"} ${segment.continuesAfter ? "0" : "0.5rem"} ${segment.continuesAfter ? "0" : "0.5rem"} ${segment.continuesBefore ? "0" : "0.5rem"}`;
-          const style: CSSProperties = { ...barStyle(item), gridColumn: `${segment.column + 1} / span ${segment.span}`, gridRow: segment.lane + 1, borderRadius: radius, ...(segment.continuesBefore ? { borderLeftWidth: 0 } : {}) };
-          const className = "pointer-events-auto mx-0.5 flex min-w-0 items-center gap-1 overflow-hidden px-1.5 text-label-small leading-5 text-on-surface hover:brightness-95";
-          const content = <span className="truncate">{title}</span>;
-          return href ? (
-            <a key={`${item.id}-${segment.column}`} href={href} className={`${className}`} style={style} title={title}>{content}</a>
-          ) : (
-            <span key={`${item.id}-${segment.column}`} className={className} style={style} title={title}>{content}</span>
-          );
-        })}
+      <div role="grid" aria-label={monthTitle}>
+        <div role="row" className="grid grid-cols-7 bg-subtle">
+          {weekdayOrder(weekStart).map((weekday) => (
+            <div key={weekday} role="columnheader" className="py-1 text-center text-caption text-muted">{weekdayFormat.format(Date.UTC(2023, 0, 1 + weekday))}</div>
+          ))}
+        </div>
+        {weeks.map((week) => (
+          <div key={week[0]} role="row" className="grid grid-cols-7 border-t border-divider">
+            {week.map((day, column) => {
+              const inMonth = day.startsWith(key);
+              if (!inMonth && !parseMonthKey(day.slice(0, 7))) return <div key={day} role="gridcell" aria-disabled="true" />;
+              const selected = day === selectedDay;
+              const date = dayFormat.format(calendarDateUtc(day));
+              const { counts, total } = calendarAgenda(items, day);
+              const label = inMonth ? [
+                t(locale, "calendar.dayItems", { date, count: total }),
+                ...STATUSES.filter((status) => counts[status] > 0).map((status) => `${statusLabel(locale, status)} ${counts[status]}`),
+              ].join(" · ") : date;
+              return (
+                <div key={day} role="gridcell" aria-selected={selected}>
+                  <button
+                    type="button"
+                    ref={selected ? selectedButton : undefined}
+                    tabIndex={selected ? 0 : -1}
+                    aria-current={day === today ? "date" : undefined}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => onSelect(day)}
+                    onKeyDown={(event) => move(event, day, column)}
+                    className={`interactive flex min-h-12 w-full flex-col items-center justify-center gap-1 -outline-offset-2 focus-visible:outline-ink @2xl:min-h-14 ${selected ? "bg-primary-light text-primary-text ring-2 ring-primary ring-inset" : inMonth ? "text-ink" : "bg-subtle text-muted"}`}
+                  >
+                    <span className={`grid size-6 place-items-center text-label tabular-nums ${day === today ? "rounded-[2px] bg-primary text-on-primary" : ""}`}>{Number(day.slice(-2))}</span>
+                    <span aria-hidden="true" className="flex h-2 items-center gap-1">
+                      {inMonth && CHANGES.map((status) => counts[status] > 0 && <ChangeMark key={status} status={status} />)}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function ItemRow({ locale, item, timeZone }: { locale: AppLocale; item: CalendarItem; timeZone: string | null }) {
-  const href = itemHref(item, locale);
-  const title = itemTitle(item, locale);
-  const range = item.kind === "birthday" ? t(locale, "calendar.allDay") : item.openEnded ? `${formatScheduleRange(item.startAt, "", locale, timeZone)} · ${t(locale, "calendar.openEnded")}` : formatScheduleRange(item.startAt, item.endAt, locale, timeZone);
+function ItemRow({ locale, item, timeZone, status }: { locale: AppLocale; item: CalendarItem; timeZone: string; status?: CalendarStatus | undefined }) {
+  const birthday = item.kind === "birthday";
+  const title = birthday ? t(locale, "calendar.birthdayOf", { name: item.title }) : item.title;
+  const range = birthday ? t(locale, "calendar.allDay") : formatScheduleRange(item.startAt, item.openEnded ? "" : item.endAt, locale, timeZone);
+  const sameDay = status === "starts" && item.start === item.end && !item.openEnded;
   const body = (
     <>
-      {item.kind === "birthday" ? (
-        <CharacterFace
-          characterId={item.characterIds[0] ?? 0}
-          name={item.title}
-          noFaceIcon={item.isNonPlayable}
-          className="h-9 w-9 shrink-0 rounded-full border-2"
-          style={{ borderColor: item.color }}
-        />
-      ) : (
-        <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: item.color }} aria-hidden="true" />
+      {birthday && (
+        <CharacterFace characterId={item.characterIds[0] ?? 0} name={item.title} noFaceIcon={item.isNonPlayable} className="size-9 shrink-0 rounded-full border-2" style={{ borderColor: item.color }} />
       )}
-      <span className="min-w-0 flex-1">
-        <span className="block text-label-small text-primary">{t(locale, `calendar.kinds.${item.kind}`)}</span>
-        <span className="block truncate text-label-large text-on-surface">{title}</span>
-        {range && <span className="block truncate text-body-small tabular-nums text-on-surface-variant">{range}</span>}
+      <span className="min-w-0 flex-1 text-label [overflow-wrap:anywhere]">
+        {!birthday && (
+          <span className="mr-2 inline-flex items-baseline gap-2">
+            {status && <span>{sameDay ? t(locale, "calendar.changes.sameDay") : statusLabel(locale, status)}</span>}
+            <span className="text-caption text-muted">{t(locale, `calendar.kinds.${item.kind}`)}</span>
+          </span>
+        )}
+        <span className={item.link ? "text-primary" : "text-ink"}>{title}</span>
+        <span className="block text-caption tabular-nums text-muted">{range}{item.openEnded && ` · ${t(locale, "calendar.openEnded")}`}</span>
       </span>
+      {item.link && <Icon name="chevronRight" className="size-5 shrink-0 text-muted" />}
     </>
   );
+  const row = "flex min-w-0 items-center gap-2 px-3 py-2";
   return (
     <li className="min-w-0">
-      {href ? (
-        <a href={href} className="flex min-w-0 items-center gap-3 rounded-shape-md px-2 py-2 hover:bg-secondary-container">{body}</a>
+      {item.link ? (
+        <a href={localizePath(entityLinkPath(item.link), locale)} className={`interactive -outline-offset-2 ${row}`}>{body}</a>
       ) : (
-        <div className="flex min-w-0 items-center gap-3 px-2 py-2">{body}</div>
+        <div className={row}>{body}</div>
       )}
     </li>
   );
 }
 
-function DayPanel({ locale, day, items, timeZone, onClose }: { locale: AppLocale; day: CalendarDate; items: CalendarItem[]; timeZone: string | null; onClose: () => void }) {
-  const parts = parseCalendarDate(day)!;
-  const label = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(Date.UTC(parts.year, parts.month - 1, parts.day));
-  return (
-    <section className="md3-surface mt-4 p-3 sm:p-4" aria-label={label}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="font-[var(--md-ref-typeface-brand)] text-body-large text-on-surface">{label}</h3>
-        <button type="button" onClick={onClose} className="md3-button md3-button--text md3-button--small">{t(locale, "calendar.closeDay")}</button>
-      </div>
-      {items.length === 0 ? (
-        <p className="py-4 text-center text-body-medium text-on-surface-variant">{t(locale, "calendar.empty")}</p>
-      ) : (
-        <ul className="divide-y divide-outline-variant">{items.map((item) => <ItemRow key={item.id} locale={locale} item={item} timeZone={timeZone} />)}</ul>
-      )}
+function MonthList({ locale, items, first, today, timeZone, dateFormat }: {
+  locale: AppLocale;
+  items: CalendarItem[];
+  first: CalendarDate;
+  today: CalendarDate | null;
+  timeZone: string;
+  dateFormat: Intl.DateTimeFormat;
+}) {
+  const groups = new Map<CalendarDate, CalendarItem[]>();
+  for (const item of items) {
+    const day = item.start < first ? first : item.start;
+    const list = groups.get(day) ?? [];
+    list.push(item);
+    groups.set(day, list);
+  }
+  return Array.from(groups, ([day, list]) => (
+    <section key={day}>
+      <h3 className={`bg-subtle px-3 py-2 text-label ${day === today ? "text-primary" : "text-ink"}`}>
+        <time dateTime={day}>{dateFormat.format(calendarDateUtc(day))}</time>{day === today && ` · ${t(locale, "calendar.today")}`}
+      </h3>
+      <ul className="divide-y divide-divider">
+        {list.map((item) => <ItemRow key={item.id} locale={locale} item={item} timeZone={timeZone} status={item.start < first ? "ongoing" : undefined} />)}
+      </ul>
     </section>
-  );
-}
-
-/** The month as a list, grouped by the day each item starts (items running into the month from before open it). */
-function MonthList({ locale, items, monthFirst, monthLast, today, timeZone }: { locale: AppLocale; items: CalendarItem[]; monthFirst: CalendarDate; monthLast: CalendarDate; today: CalendarDate | null; timeZone: string | null }) {
-  const groups = useMemo(() => {
-    const byDay = new Map<CalendarDate, CalendarItem[]>();
-    for (const item of items) {
-      const day = item.start < monthFirst ? monthFirst : item.start;
-      if (day > monthLast) continue;
-      const list = byDay.get(day) ?? [];
-      list.push(item);
-      byDay.set(day, list);
-    }
-    return [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
-  }, [items, monthFirst, monthLast]);
-  return (
-    <div className="space-y-3">
-      {groups.map(([day, list]) => {
-        const parts = parseCalendarDate(day)!;
-        const label = new Intl.DateTimeFormat(locale, { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(Date.UTC(parts.year, parts.month - 1, parts.day));
-        return (
-          <section key={day} className="rounded-shape-lg border border-outline-variant bg-surface-container-low p-2">
-            <h3 className={`px-2 pb-1 text-label-medium ${day === today ? "text-primary" : "text-on-surface-variant"}`}>
-              {label}{day === today ? ` · ${t(locale, "calendar.today")}` : ""}
-            </h3>
-            <ul className="divide-y divide-outline-variant">{list.map((item) => <ItemRow key={item.id} locale={locale} item={item} timeZone={timeZone} />)}</ul>
-          </section>
-        );
-      })}
-    </div>
-  );
+  ));
 }

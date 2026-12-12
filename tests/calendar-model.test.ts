@@ -242,6 +242,41 @@ describe("time zones", () => {
   });
 });
 
+describe("day agenda", () => {
+  test("counts only boundaries and birthdays, listing a same-day schedule once", async () => {
+    const { calendarAgenda, calendarItems } = await import("../src/lib/calendar/data");
+    const items = calendarItems([
+      { id: "event:1", kind: "event", title: "Ongoing", characterIds: [], startAt: "2026-09-23", endAt: "2026-10-09" },
+      { id: "gacha:2", kind: "gacha", title: "Ends", characterIds: [], startAt: "2026-09-30", endAt: "2026-10-05 00:00" },
+      { id: "gacha:3", kind: "gacha", title: "Starts", characterIds: [], startAt: "2026-10-04", endAt: "2026-10-06" },
+      { id: "realLive:4", kind: "realLive", title: "Live", characterIds: [], startAt: "2026-10-04 12:00", endAt: "2026-10-04 14:00" },
+      { id: "event:5", kind: "event", title: "Open", characterIds: [], startAt: "2026-10-04", endAt: "" },
+    ], [{ characterId: 7, name: "K", bandId: 1, color: "", month: 10, day: 4 }], "2026-10-01", "2026-10-31", "Asia/Shanghai");
+    const { counts, groups, total } = calendarAgenda(items, "2026-10-04");
+    expect(counts).toEqual({ starts: 3, ends: 2, birthday: 1, ongoing: 1 });
+    expect(total).toBe(6);
+    expect(new Set(Object.values(groups).flat().map((item) => item.id)).size).toBe(total);
+    expect(groups.ends.map((item) => item.id)).toEqual(["gacha:2"]);
+    expect(groups.ongoing.map((item) => item.id)).toEqual(["event:1"]);
+    expect(groups.birthday[0]?.link).toEqual({ routeId: "characters", detailId: 7 });
+    expect(calendarAgenda(items, "2026-10-02").counts).toEqual({ starts: 0, ends: 0, birthday: 0, ongoing: 2 });
+    expect(calendarAgenda(items, "2026-10-05").counts).toEqual({ starts: 0, ends: 1, birthday: 0, ongoing: 1 });
+    expect(calendarAgenda(items, "2026-10-09").total).toBe(0);
+  });
+
+  test("follows the display zone and only counts the filtered schedules", async () => {
+    const { calendarAgenda, calendarItems, filterCalendarItems } = await import("../src/lib/calendar/data");
+    const items = calendarItems([
+      { id: "gacha:1", kind: "gacha", title: "Gacha", characterIds: [1], startAt: "2026-10-03 23:00", endAt: "2026-10-05 00:00" },
+      { id: "event:2", kind: "event", title: "Event", characterIds: [2], startAt: "2026-10-04", endAt: "2026-10-09" },
+    ], [], "2026-10-01", "2026-10-31", "Asia/Tokyo");
+    const result = filterCalendarItems(items, { kinds: ["gacha"], characterIds: [1] });
+    expect(calendarAgenda(result, "2026-10-03").total).toBe(0);
+    expect(calendarAgenda(result, "2026-10-04").counts).toEqual({ starts: 1, ends: 0, birthday: 0, ongoing: 0 });
+    expect(calendarAgenda(result, "2026-10-05").counts.ends).toBe(1);
+  });
+});
+
 describe("calendar entries", () => {
   test("builds dated entries, drops permanent ones and lays them out in the reader's zone", async () => {
     const { buildCalendarEntries, calendarItems, filterCalendarItems } = await import("../src/lib/calendar/data");

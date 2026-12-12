@@ -31,7 +31,6 @@ import StoryStage from "@/components/tools/StoryStage";
 import StoryPickerDialog from "@/components/tools/StoryPickerDialog";
 import SpoilerNotice from "@/components/shared/SpoilerNotice";
 import { useSpoilerSetting } from "@/lib/settings/spoiler";
-import { StageSignature } from "@/components/tools/Live2DStage";
 import {
   AutoIcon,
   ChevronIcon,
@@ -48,16 +47,11 @@ import {
 
 interface Props {
   locale: AppLocale;
-  /** Every episode of the build's story data, in the story pages' order, with localized names. */
   stories: StoryPickerStory[];
 }
 
 type SiteState = { kind: "loading" } | { kind: "error"; detail: string } | { kind: "ready"; entries: StorySiteEntry[] };
 
-/**
- * The story player: the chosen episode's header (banner, title, language, neighbours), its story screen, and the
- * picker of the episodes the story site has (the story pages' lists) and the controls' help in dialogs.
- */
 export default function StoryPlayerTool({ locale, stories }: Props) {
   const [site, setSite] = useState<SiteState>({ kind: "loading" });
   const [siteAttempt, setSiteAttempt] = useState(0);
@@ -103,7 +97,6 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
     setRestored(true);
   }, [site, restored]);
 
-  // Shareable address of the episode shown; a dialog's own history entry is left alone.
   const dialogOpen = pickerOpen || infoOpen;
   useEffect(() => {
     if (!restored || dialogOpen) return;
@@ -112,13 +105,13 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
 
   const choose = useCallback((id: number) => {
     setAdvId(id);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
   }, []);
   const openPicker = useCallback(() => setPickerOpen(true), []);
   const openInfo = useCallback(() => setInfoOpen(true), []);
 
   return (
-    <div className="space-y-3 @container">
+    <div className="space-y-2 @container">
       {blockedRequest ? (
         <SpoilerNotice locale={locale} />
       ) : current ? (
@@ -138,7 +131,7 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
       ) : (
         <StageEmpty locale={locale} site={site} onChoose={openPicker} onInfo={openInfo} onRetry={() => setSiteAttempt((value) => value + 1)} />
       )}
-      <p className="px-1 text-right text-label-small text-on-surface-variant">{t(locale, "storyPlayer.credit")}</p>
+      <p className="px-1 text-right text-caption text-muted">{t(locale, "storyPlayer.credit")}</p>
 
       <StoryPickerDialog locale={locale} entries={visibleEntries} open={pickerOpen} onClose={() => setPickerOpen(false)} currentId={advId} onSelect={choose} />
       <StoryInfoDialog locale={locale} open={infoOpen} onClose={() => setInfoOpen(false)} runtimes={runtimes} />
@@ -146,11 +139,9 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
   );
 }
 
-/** The episode's header and its story screen; remounted per story, so the header never shows another story's player. */
 function StoryView({ locale, entry, language, onLanguage, previous, next, onChoose, onPick, onInfo, onRuntimes }: {
   locale: AppLocale;
   entry: StoryPlayerEntry;
-  /** The language chosen last (kept across stories that have it). */
   language: StoryLanguage | null;
   onLanguage: (language: StoryLanguage) => void;
   previous: StoryPlayerEntry | null;
@@ -161,7 +152,6 @@ function StoryView({ locale, entry, language, onLanguage, previous, next, onChoo
   onRuntimes: (runtimes: StoryRuntimes) => void;
 }) {
   const [player, setPlayer] = useState<StoryPlayer | null>(null);
-  // The language the stage is created in; once the story is up, changes go through the player instead.
   const [startLanguage, setStartLanguage] = useState(() => storyLanguageFor(locale, entry.site, language));
   const [shown, setShown] = useState<StoryLanguage>(startLanguage);
   const [switching, setSwitching] = useState(false);
@@ -212,7 +202,6 @@ function StoryView({ locale, entry, language, onLanguage, previous, next, onChoo
   );
 }
 
-/** Banner, group and title of the episode (a link to its story page), with its language, neighbours and the picker. */
 function StoryHeader({ locale, entry, languages, language, switching, onLanguage, previous, next, onChoose, onPick, onInfo }: {
   locale: AppLocale;
   entry: StoryPlayerEntry;
@@ -234,19 +223,19 @@ function StoryHeader({ locale, entry, languages, language, switching, onLanguage
     <>
       <EpisodeArtwork locale={locale} entry={entry} />
       <span className="min-w-0">
-        {eyebrow && <span className="block truncate text-label-small text-primary">{eyebrow}</span>}
-        <span className="mt-0.5 line-clamp-2 font-[var(--md-ref-typeface-brand)] text-title-medium text-on-surface transition-colors group-hover:text-primary sm:text-title-large">{title}</span>
-        <span className="mt-0.5 block font-mono text-label-small text-on-surface-variant">ADV {entry.advId}{bytes > 0 ? ` · ${formatMegabytes(bytes)}` : ""}</span>
+        {eyebrow && <span className="block truncate text-caption text-primary">{eyebrow}</span>}
+        <span className="mt-0.5 line-clamp-2 text-subtitle text-ink group-hover:text-primary">{title}</span>
+        <span className="mt-0.5 block font-mono text-caption text-muted">ADV {entry.advId}{bytes > 0 ? ` · ${formatMegabytes(bytes)}` : ""}</span>
       </span>
     </>
   );
 
   return (
-    <div className="md3-surface flex flex-col gap-3 p-3 sm:p-4 @3xl:flex-row @3xl:items-center">
+    <div className="paper flex flex-wrap items-center gap-2 p-2 sm:px-4">
       {entry.category === "other" ? (
-        <div className="flex min-w-0 flex-1 items-center gap-3">{summary}</div>
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">{summary}</div>
       ) : (
-        <a href={localizePath(`/story/${entry.advId}`, locale)} title={t(locale, "storyPlayer.readText")} className="group flex min-w-0 flex-1 items-center gap-3 rounded-shape-md">
+        <a href={localizePath(`/story/${entry.advId}`, locale)} title={t(locale, "storyPlayer.readText")} className="group flex min-w-0 flex-1 basis-48 items-center gap-2 rounded-[2px]">
           {summary}
         </a>
       )}
@@ -254,22 +243,22 @@ function StoryHeader({ locale, entry, languages, language, switching, onLanguage
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="inline-flex gap-1">
           <IconButton label={previous ? `${t(locale, "storyPlayer.previous")}: ${previous.title}` : t(locale, "storyPlayer.previous")} disabled={!previous} onClick={() => previous && onChoose(previous.advId)}>
-            <ChevronIcon direction="left" className="" />
+            <ChevronIcon direction="left" />
           </IconButton>
           <IconButton label={next ? `${t(locale, "storyPlayer.next")}: ${next.title}` : t(locale, "storyPlayer.next")} disabled={!next} onClick={() => next && onChoose(next.advId)}>
-            <ChevronIcon direction="right" className="" />
+            <ChevronIcon direction="right" />
           </IconButton>
         </div>
         {languages.length > 0 && <LanguageSelect locale={locale} languages={languages} value={language} busy={switching} onChange={onLanguage} />}
         <IconButton label={t(locale, "storyPlayer.info.title")} onClick={onInfo}>
-          <InfoIcon className="" />
+          <InfoIcon />
         </IconButton>
         <button
           type="button"
           onClick={onPick}
-          className="md3-button md3-button--filled"
+          className="button button-primary"
         >
-          <StoryListIcon className="" />
+          <StoryListIcon />
           {t(locale, "storyPlayer.chooseStory")}
         </button>
       </div>
@@ -277,22 +266,20 @@ function StoryHeader({ locale, entry, languages, language, switching, onLanguage
   );
 }
 
-/** The episode's banner; a plain tile for episodes without one (the other talks) or when it cannot be loaded. */
 function EpisodeArtwork({ locale, entry }: { locale: AppLocale; entry: StoryPlayerEntry }) {
   const [failed, setFailed] = useState(false);
   const url = getStoryPlayerArtworkUrl(entry.image, locale, entry.assetServer);
-  const box = "h-14 w-24 shrink-0 rounded-shape-md border border-outline-variant sm:h-16 sm:w-28";
+  const box = "h-12 w-20 shrink-0 rounded-[2px] sm:h-14 sm:w-24";
   if (!url || failed) {
     return (
-      <span className={`${box} grid place-items-center bg-[linear-gradient(135deg,var(--md-sys-color-secondary-container),var(--md-sys-color-surface-container-highest))] text-primary`} aria-hidden="true">
+      <span className={`${box} grid place-items-center bg-subtle text-primary`} aria-hidden="true">
         <StoryListIcon className="h-6 w-6 opacity-70" />
       </span>
     );
   }
-  return <img src={url} alt="" onError={() => setFailed(true)} className={`${box} bg-surface-container-highest object-cover`} />;
+  return <img src={url} alt="" onError={() => setFailed(true)} className={`${box} bg-track object-cover`} />;
 }
 
-/** The story languages the episode has, as a compact dropdown. */
 function LanguageSelect({ locale, languages, value, busy, onChange }: {
   locale: AppLocale;
   languages: StoryLanguage[];
@@ -316,12 +303,12 @@ function LanguageSelect({ locale, languages, value, busy, onChange }: {
           aria-busy={busy}
           aria-label={name}
           title={name}
-          className="md3-button md3-button--outlined"
+          className="button button-outline"
         >
           <LanguageIcon className="text-primary" />
           <span>{label}</span>
           {busy
-            ? <SiriusIcon className="" />
+            ? <SiriusIcon />
             : languages.length > 1 && <ChevronIcon direction="down" className="opacity-60" />}
         </button>
       )}
@@ -336,7 +323,7 @@ function LanguageSelect({ locale, languages, value, busy, onChange }: {
             onChange(code);
             close();
           }}
-          className="md3-menu-item md3-state"
+          className="menu-item"
         >
           {t(locale, `storyPlayer.languages.${code}`)}
         </button>
@@ -345,9 +332,7 @@ function LanguageSelect({ locale, languages, value, busy, onChange }: {
   );
 }
 
-/** How to use the player and what it is: the MotionSync Core's license, or that this site has no voice lip sync. */
 function StoryInfoDialog({ locale, open, onClose, runtimes }: { locale: AppLocale; open: boolean; onClose: () => void; runtimes: StoryRuntimes | null }) {
-  // Before a story has loaded the page scripts, the deployment's configuration tells.
   const motionSync = runtimes ? runtimes.motionSync : Boolean(assetConfig.motionSyncCore);
   const legend: Array<{ icon: ReactNode; key: string }> = [
     { icon: <PlayIcon className="h-4 w-4" />, key: "play" },
@@ -367,16 +352,16 @@ function StoryInfoDialog({ locale, open, onClose, runtimes }: { locale: AppLocal
 
   return (
     <Modal isOpen={open} onClose={onClose} title={t(locale, "storyPlayer.info.title")} closeLabel={t(locale, "actions.close")} size="md">
-      <div className="space-y-5 text-body-medium leading-6 text-on-surface-variant">
+      <div className="space-y-2 text-sm leading-6 text-muted">
         <section className="space-y-2">
-          <h3 className="text-label-medium text-on-surface">{t(locale, "storyPlayer.info.controls")}</h3>
-          <ul className="grid gap-1.5 sm:grid-cols-2">
+          <h3 className="text-caption text-ink">{t(locale, "storyPlayer.info.controls")}</h3>
+          <ul className="grid gap-x-4 sm:grid-cols-2">
             {legend.map((item) => (
-              <li key={item.key} className="flex items-start gap-2.5 rounded-shape-md bg-surface-container px-3 py-2">
-                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-black/85 text-white">{item.icon}</span>
+              <li key={item.key} className="flex items-start gap-2 border-b border-divider py-2">
+                <span className="grid size-6 shrink-0 place-items-center text-primary">{item.icon}</span>
                 <span className="min-w-0">
-                  <span className="block text-label-medium text-on-surface">{t(locale, `storyPlayer.info.legend.${item.key}.name`)}</span>
-                  <span className="block text-label-small leading-4">{t(locale, `storyPlayer.info.legend.${item.key}.description`)}</span>
+                  <span className="block text-caption text-ink">{t(locale, `storyPlayer.info.legend.${item.key}.name`)}</span>
+                  <span className="block text-caption leading-4">{t(locale, `storyPlayer.info.legend.${item.key}.description`)}</span>
                 </span>
               </li>
             ))}
@@ -384,14 +369,14 @@ function StoryInfoDialog({ locale, open, onClose, runtimes }: { locale: AppLocal
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-label-medium text-on-surface">{t(locale, "storyPlayer.info.shortcuts")}</h3>
+          <h3 className="text-caption text-ink">{t(locale, "storyPlayer.info.shortcuts")}</h3>
           <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
             {keys.map((item) => (
-              <li key={item.key} className="flex items-center gap-1.5 text-body-small">
+              <li key={item.key} className="flex items-center gap-1.5 text-caption">
                 {item.keys.map((key, position) => (
                   <span key={key} className="flex items-center gap-1.5">
                     {position > 0 && <span aria-hidden="true">/</span>}
-                    <kbd className="rounded-shape-sm border border-b-2 border-outline-variant bg-surface-container-low px-1.5 py-px font-mono text-label-small text-on-surface">{key}</kbd>
+                    <kbd className="rounded-[2px] border border-divider bg-paper px-1.5 py-px font-mono text-caption text-ink">{key}</kbd>
                   </span>
                 ))}
                 <span>{t(locale, `storyPlayer.info.legend.${item.key}.name`)}</span>
@@ -401,12 +386,12 @@ function StoryInfoDialog({ locale, open, onClose, runtimes }: { locale: AppLocal
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-label-medium text-on-surface">{t(locale, "storyPlayer.info.about")}</h3>
+          <h3 className="text-caption text-ink">{t(locale, "storyPlayer.info.about")}</h3>
           <p>{t(locale, "storyPlayer.notice")}</p>
           {motionSync ? (
             <Note>
               {t(locale, "storyPlayer.motionSyncLicense")}{" "}
-              <a href={assetConfig.motionSyncLicense} target="_blank" rel="noreferrer" className="font-bold text-primary underline underline-offset-2">
+              <a href={assetConfig.motionSyncLicense} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">
                 {t(locale, "storyPlayer.motionSyncLicenseLink")}
               </a>
             </Note>
@@ -421,7 +406,7 @@ function StoryInfoDialog({ locale, open, onClose, runtimes }: { locale: AppLocal
 
 function Note({ children }: { children: ReactNode }) {
   return (
-    <p className="flex gap-2 rounded-shape-md border border-outline-variant bg-secondary-container px-3 py-2 text-body-small leading-5 text-on-surface-variant">
+    <p className="flex gap-2 border-t border-divider pt-2 text-caption leading-5 text-muted">
       <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
       <span>{children}</span>
     </p>
@@ -431,32 +416,29 @@ function Note({ children }: { children: ReactNode }) {
 function StageEmpty({ locale, site, onChoose, onInfo, onRetry }: { locale: AppLocale; site: SiteState; onChoose: () => void; onInfo: () => void; onRetry: () => void }) {
   const empty = site.kind === "ready" && site.entries.length === 0;
   return (
-    <div className="relative grid aspect-[13/6] min-h-64 w-full place-items-center overflow-hidden rounded-shape-lg border border-outline-variant bg-[linear-gradient(180deg,var(--md-sys-color-surface-container-highest),var(--md-sys-color-surface-container-low))] px-6 text-center shadow-elevation-1">
-      <StageSignature />
+    <div className="paper grid min-h-40 place-items-center p-4">
       <div className="relative">
         {site.kind === "loading" && <SiriusLoader locale={locale} compact label={t(locale, "storyPlayer.listLoading")} />}
         {site.kind === "error" && (
           <>
-            <p className="text-label-large text-error">{t(locale, "storyPlayer.listError")}</p>
-            <button type="button" onClick={onRetry} className="md3-button md3-button--outlined mt-4">{t(locale, "storyPlayer.retry")}</button>
+            <p className="text-label text-error">{t(locale, "storyPlayer.listError")}</p>
+            <button type="button" onClick={onRetry} className="button button-outline mt-2">{t(locale, "storyPlayer.retry")}</button>
           </>
         )}
-        {empty && <p className="text-label-large text-on-surface-variant">{t(locale, "storyPlayer.listEmpty")}</p>}
+        {empty && <p className="text-label text-muted">{t(locale, "storyPlayer.listEmpty")}</p>}
         {site.kind === "ready" && !empty && (
           <>
-            <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{t(locale, "storyPlayer.emptyTitle")}</h2>
-            <p className="mx-auto mt-2 max-w-md text-body-small leading-6 text-on-surface-variant sm:text-body-medium">{t(locale, "storyPlayer.emptyDescription")}</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <button
                 type="button"
                 onClick={onChoose}
-                className="md3-button md3-button--filled"
+                className="button button-primary"
               >
-                <StoryListIcon className="" />
+                <StoryListIcon />
                 {t(locale, "storyPlayer.chooseStory")}
               </button>
-              <button type="button" onClick={onInfo} className="md3-button md3-button--outlined">
-                <InfoIcon className="" />
+              <button type="button" onClick={onInfo} className="button button-outline">
+                <InfoIcon />
                 {t(locale, "storyPlayer.info.title")}
               </button>
             </div>
@@ -469,17 +451,12 @@ function StageEmpty({ locale, site, onChoose, onInfo, onRetry }: { locale: AppLo
 
 function IconButton({ label, disabled = false, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="md3-icon-button md3-icon-button--outlined">
+    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="icon-button button-outline">
       {children}
     </button>
   );
 }
 
-
-/**
- * Replaces the address of the current history entry. A closing modal leaves its own entry with `history.back()`,
- * which lands after this runs; the address is then written once that navigation is done.
- */
 function replaceUrl(href: string) {
   const apply = () => {
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(window.history.state, "", href);

@@ -5,7 +5,6 @@ import Dialog from "@mui/material/Dialog";
 import IconButton from "@mui/material/IconButton";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { Icon } from "@/components/shared/icons";
-import { Md3Provider } from "@/components/md3/Md3Provider";
 import { useOverlayLayer } from "@/lib/overlay/use-overlay-layer";
 
 export interface ModalProps {
@@ -16,7 +15,6 @@ export interface ModalProps {
   size?: "sm" | "md" | "lg" | "xl";
   children: ReactNode;
   headerActions?: ReactNode;
-  /** Embedded multi-dialog flows own their URL and can avoid per-dialog history entries. */
   historyNavigation?: boolean;
 }
 
@@ -31,11 +29,6 @@ const focusableSelector = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-/**
- * Material 3 dialog (MUI Dialog: extra-large shape, surface-container-high, scrim). Below `sm` it fills the screen
- * (M3 full-screen dialog). Escape, focus trapping, scroll locking and focus restoring come from MUI; on top of that the
- * dialog takes a history entry (Back closes it) and joins the overlay layer stack, so only the top layer reacts.
- */
 export default function Modal({
   isOpen,
   onClose,
@@ -46,16 +39,6 @@ export default function Modal({
   headerActions,
   historyNavigation = true,
 }: ModalProps) {
-  return (
-    <Md3Provider>
-      <ModalDialog isOpen={isOpen} onClose={onClose} title={title} closeLabel={closeLabel} size={size} headerActions={headerActions} historyNavigation={historyNavigation}>
-        {children}
-      </ModalDialog>
-    </Md3Provider>
-  );
-}
-
-function ModalDialog({ isOpen, onClose, title, closeLabel = "Close", size = "md", children, headerActions, historyNavigation = true }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const reactId = useId();
   const modalKey = `modal-${reactId}`;
@@ -69,7 +52,6 @@ function ModalDialog({ isOpen, onClose, title, closeLabel = "Close", size = "md"
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Initial focus: the first control of the content (MUI would focus the dialog itself).
   useEffect(() => {
     if (!isOpen) return;
     const raf = requestAnimationFrame(() => {
@@ -99,7 +81,7 @@ function ModalDialog({ isOpen, onClose, title, closeLabel = "Close", size = "md"
       slotProps={{ paper: { className: "mn-overlay-panel" } }}
     >
       <div className="flex shrink-0 items-center gap-2 py-3 pl-6 pr-3">
-        <h2 id={titleId} className="min-w-0 flex-1 truncate font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">
+        <h2 id={titleId} className="min-w-0 flex-1 truncate font-[var(--mn-font-display)] text-heading text-ink">
           {title}
         </h2>
         {headerActions}

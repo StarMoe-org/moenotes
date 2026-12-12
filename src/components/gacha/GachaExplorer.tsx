@@ -11,7 +11,6 @@ import { localizePath } from "@/i18n/routing";
 import BaseFilters, { BandFilter, FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
 import BannerImage from "@/components/shared/BannerImage";
 import ScheduleBadge from "@/components/shared/ScheduleBadge";
-import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import LimitedChip from "@/components/gacha/LimitedChip";
 import { getImageAssetUrl } from "@/lib/assets/url";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
@@ -42,7 +41,7 @@ export default function GachaExplorer({ locale, servers, initialGachas, bands }:
   const now = useNow();
   const { showSpoiler } = useSpoiler();
   const timeZone = useDisplayTimeZone();
-  const { server, pickServer, items: gachas } = useServerList(locale, servers, initialGachas);
+  const { server, items: gachas } = useServerList(locale, servers, initialGachas);
   const [query, setQuery] = useState("");
   const sort = useListSort("gacha", locale, "date,endingSoon");
   const [selectedStatuses, setSelectedStatuses] = useState<ScheduleStatus[]>([]);
@@ -137,7 +136,7 @@ export default function GachaExplorer({ locale, servers, initialGachas, bands }:
     >
       <FilterSection title={t(locale, "gacha.status")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>ALL</FilterButton>
+          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {statuses.map((status) => (
             <FilterButton key={status} active={selectedStatuses.includes(status)} onClick={() => setSelectedStatuses((current) => toggleArrayItem(current, status))}>
               {t(locale, `schedule.${status}`)}
@@ -149,7 +148,7 @@ export default function GachaExplorer({ locale, servers, initialGachas, bands }:
       {availableCategories.length > 1 && (
         <FilterSection title={t(locale, "gacha.category")}>
           <div className="flex flex-wrap gap-2">
-            <FilterButton active={selectedCategories.length === 0} onClick={() => setSelectedCategories([])}>ALL</FilterButton>
+            <FilterButton active={selectedCategories.length === 0} onClick={() => setSelectedCategories([])}>{t(locale, "search.kinds.all")}</FilterButton>
             {availableCategories.map((category) => (
               <FilterButton key={category} active={selectedCategories.includes(category)} onClick={() => setSelectedCategories((current) => toggleArrayItem(current, category))}>
                 {t(locale, `gacha.categories.${category}`)}
@@ -160,7 +159,7 @@ export default function GachaExplorer({ locale, servers, initialGachas, bands }:
       )}
 
       {pickupBands.length > 0 && (
-        <BandFilter
+        <BandFilter allLabel={t(locale, "search.kinds.all")}
           title={t(locale, "gacha.pickupBand")}
           bands={pickupBands}
           selectedBands={selectedBands}
@@ -185,12 +184,12 @@ export default function GachaExplorer({ locale, servers, initialGachas, bands }:
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredGachas.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 5xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
             {sortedGachas.map((gacha) => (
               <GachaCard key={gacha.id} gacha={gacha} locale={locale} now={now} timeZone={timeZone} onClick={saveCurrentState} />
             ))}
@@ -213,29 +212,28 @@ function GachaCard({ gacha, locale, now, timeZone, onClick }: { gacha: GachaView
     <a
       href={localizePath(`${getRoutePathById("gacha")}/${gacha.id}`, locale)}
       onClick={onClick}
-      className="mn-list-card group flex min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card group flex min-w-0 flex-col overflow-hidden hover:bg-subtle"
       data-list-item-id={gacha.id}
       aria-label={t(locale, "gacha.openDetail", { name: gacha.name })}
     >
-      <div className="relative border-b border-outline-variant">
+      <div className="relative border-b border-divider">
         <BannerImage src={getImageAssetUrl(gacha.bannerPath, locale)} alt="" fallback={gacha.name} />
         <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
           <ScheduleBadge locale={locale} startAt={gacha.startAt} endAt={gacha.endAt} now={now} />
           {gacha.isLimited && <LimitedChip locale={locale} />}
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex flex-1 flex-col gap-2 p-2">
         <div className="min-w-0">
-          <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface transition-colors group-hover:text-primary">{gacha.name}</h3>
-          <p className="mt-1 truncate text-body-small tabular-nums text-on-surface-variant">{schedule}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 truncate text-body-small text-on-surface-variant">
+          <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{gacha.name}</h3>
+          <p className="mt-1 text-caption tabular-nums text-muted">{schedule}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-muted">
             <span>{t(locale, `gacha.categories.${gacha.category}`)}</span>
             {counts && <span>· {counts}</span>}
-            <ScheduleCountdown locale={locale} startAt={gacha.startAt} endAt={gacha.endAt} now={now} />
           </p>
         </div>
         {gacha.pickupCharacters.length > 0 && (
-          <div className="mt-auto border-t border-dashed border-on-surface-variant/40 pt-2">
+          <div className="mt-auto border-t border-divider pt-2">
             <PickupFaces characters={gacha.pickupCharacters} label={t(locale, "gacha.pickup")} />
           </div>
         )}
@@ -249,18 +247,18 @@ function PickupFaces({ characters, label }: { characters: GachaPickupCharacter[]
   const shown = characters.slice(0, 8);
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="shrink-0 text-label-small text-primary">{label}</span>
-      <span className="flex items-center" title={characters.map((character) => character.name).join(" / ")}>
+      <span className="shrink-0 text-caption text-primary">{label}</span>
+      <span className="flex min-w-0 flex-wrap items-center" title={characters.map((character) => character.name).join(" / ")}>
         {shown.map((character) => (
           <img
             key={character.id}
-            className="-ml-1.5 h-7 w-7 rounded-full border-2 border-surface-container-low bg-surface-container-highest object-cover first:ml-0"
+            className="size-6 rounded-full object-cover"
             src={assetUrl(getCharacterFaceIconUrl(character.id))}
             alt={character.name}
             loading="lazy"
           />
         ))}
-        {characters.length > shown.length && <span className="ml-1 text-label-small text-on-surface-variant">+{characters.length - shown.length}</span>}
+        {characters.length > shown.length && <span className="ml-1 text-caption text-muted">+{characters.length - shown.length}</span>}
       </span>
     </span>
   );
@@ -268,10 +266,9 @@ function PickupFaces({ characters, label }: { characters: GachaPickupCharacter[]
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "gacha.emptyTitle")}</h2>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "gacha.emptyDescription")}</p>
-      <button type="button" onClick={onReset} className="md3-button md3-button--tonal mt-6">
+    <div className="paper p-4 text-center sm:p-6">
+      <h2 className="text-subtitle text-ink">{t(locale, "gacha.emptyTitle")}</h2>
+      <button type="button" onClick={onReset} className="button button-secondary mt-4">
         {t(locale, "gacha.reset")}
       </button>
     </div>

@@ -1,23 +1,12 @@
 import type { ChartPlayer } from "ournotes-player";
 
-/*
- * Moenotes' layout of the ournotes-player controls. The bar is compact: play, time, seek, then settings, lock and
- * fullscreen as icon buttons. The playback speed and the note speed steppers move to a strip under the settings
- * panel's title (the panel's Basic tab keeps its own note speed row).
- *
- * It works on the markup of the player's controls (src/player/controls.js as of 6b9b62f) in the player's open shadow
- * root: `.controls` holds the `.bar` (`.speed-label`, `.note-speed`, and the settings button, `aria-haspopup="dialog"`)
- * and, once first opened, the settings panel (`role="dialog"` with a `.panel-head`, `.busy` while applying, and its
- * note speed row, `.row[data-name="NoteSpeed"]`). If a later version renames a part, the player keeps that part where it
- * put it.
- */
-
+// These selectors target the optional controls in the open ournotes-player shadow root.
 const STYLE = `
 .bar.compact .speed-label, .bar.compact .note-speed { display: none; }
-.icon { display: inline-grid; place-items: center; min-width: 36px; padding: 0; }
+.icon { display: inline-grid; place-items: center; min-width: 36px; min-height: 36px; padding: 0; border-radius: 2px; }
 .icon svg { width: 18px; height: 18px; pointer-events: none; }
-.tray { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
-.speeds { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex: none; padding: 8px 12px;
+.tray { position: absolute; top: 8px; right: 8px; display: flex; gap: 8px; }
+.speeds { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex: none; padding: 8px;
           border-bottom: 1px solid rgba(255,255,255,.12); }
 .panel-body, .tabs { overscroll-behavior: contain; }
 input { -webkit-user-select: text; user-select: text; }
@@ -27,7 +16,6 @@ input { -webkit-user-select: text; user-select: text; }
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
-/** The site header's gear, plus the stage's lock and fullscreen glyphs. */
 const ICONS = {
   settings: svg(
     '<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.8 1.8 0 0 0 .36 1.98l.04.04a2.1 2.1 0 0 1-2.97 2.97l-.04-.04a1.8 1.8 0 0 0-1.98-.36 1.8 1.8 0 0 0-1.1 1.65V21a2.1 2.1 0 0 1-4.2 0v-.06a1.8 1.8 0 0 0-1.1-1.65 1.8 1.8 0 0 0-1.98.36l-.04.04a2.1 2.1 0 0 1-2.97-2.97l.04-.04A1.8 1.8 0 0 0 3.6 15a1.8 1.8 0 0 0-1.65-1.1H2a2.1 2.1 0 0 1 0-4.2h.06A1.8 1.8 0 0 0 3.7 8.6a1.8 1.8 0 0 0-.36-1.98l-.04-.04a2.1 2.1 0 0 1 2.97-2.97l.04.04a1.8 1.8 0 0 0 1.98.36A1.8 1.8 0 0 0 9.4 2.35V2a2.1 2.1 0 0 1 4.2 0v.06a1.8 1.8 0 0 0 1.1 1.65 1.8 1.8 0 0 0 1.98-.36l.04-.04a2.1 2.1 0 0 1 2.97 2.97l-.04.04a1.8 1.8 0 0 0-.36 1.98 1.8 1.8 0 0 0 1.65 1.1H21a2.1 2.1 0 0 1 0 4.2h-.06A1.8 1.8 0 0 0 19.4 15Z"/>',
@@ -49,7 +37,6 @@ export interface StageControlActions {
 }
 
 export interface StageControls {
-  /** Shows the fullscreen button's enter or exit state. */
   setFullscreen: (on: boolean) => void;
   dispose: () => void;
 }
@@ -108,13 +95,6 @@ export function customizeControls(player: ChartPlayer, labels: StageControlLabel
   };
 }
 
-/*
- * While a chart plays, the player writes the note speed in effect into the panel's note speed row on every frame
- * (ChartControls._showNoteSpeed, which finds the row by its `data-name`). A drag of the row's slider jumps back each
- * frame, and on release its change reads the old value and is dropped. While the slider is held the row goes without
- * its name, out of reach of those writes; the slider's own listeners keep the number field in step and apply the value.
- * On release the name comes back, unless the change is being applied (`.busy`): the panel then draws the row anew.
- */
 function holdNoteSpeedSlider(panel: Element): () => void {
   const doc = panel.ownerDocument;
   let held: HTMLElement | null = null;
@@ -162,7 +142,6 @@ function setIcon(button: HTMLButtonElement, icon: string, label: string): HTMLBu
   return button;
 }
 
-/** Where the buttons go when the player has no bar to put them in. */
 function tray(doc: Document, shadow: ShadowRoot): HTMLElement {
   const element = doc.createElement("div");
   element.className = "tray";

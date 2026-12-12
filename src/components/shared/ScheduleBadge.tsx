@@ -8,16 +8,15 @@ interface Props {
   locale: AppLocale;
   startAt: string;
   endAt: string;
-  /** From `useNow()`; nothing renders until the browser clock is known. */
   now: number | null;
   countdown?: boolean;
 }
 
 const toneByStatus: Record<ScheduleStatus, string> = {
-  ongoing: "bg-primary-container text-on-primary-container",
-  upcoming: "bg-tertiary-container text-on-tertiary-container",
-  permanent: "bg-success-container text-on-success-container",
-  ended: "bg-surface-container-highest text-on-surface-variant",
+  ongoing: "bg-primary-light text-primary-text",
+  upcoming: "bg-tertiary-light text-tertiary-text",
+  permanent: "bg-success-light text-success-text",
+  ended: "bg-track text-muted",
 };
 
 const TWO_DAYS = 48 * 3_600_000;
@@ -38,7 +37,7 @@ export default function ScheduleBadge({ locale, startAt, endAt, now, countdown =
   const detail = countdown ? countdownLabel(locale, status, startAt, endAt, now) : "";
 
   return (
-    <span className={`inline-flex h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-shape-sm px-2 text-label-medium ${toneByStatus[status]}`}>
+    <span className={`inline-flex h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded px-2 text-caption ${toneByStatus[status]}`}>
       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
       {t(locale, `schedule.${status}`)}
       {detail && <span className="truncate opacity-80">· {detail}</span>}

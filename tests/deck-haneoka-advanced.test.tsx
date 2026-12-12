@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "@/components/md3/Md3Provider";
+import { AppTheme } from "@/components/AppTheme";
 import { DeckEventSourceControls } from "@/components/deck/DeckManualEventDialog";
 import DeckTeamGrowthPanel from "@/components/deck/DeckTeamGrowthPanel";
 import type { GameSaveTables } from "@/lib/box/game-save";
@@ -211,7 +211,7 @@ describe("Manual Event Bonuses (3e027db)", () => {
     expect((adaptedPower.goal as { eventEffects?: unknown[] }).eventEffects).toHaveLength(editedEffects.length);
 
     const controlsHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckEventSourceControls
           locale="zh-CN"
           mode="custom"
@@ -227,7 +227,7 @@ describe("Manual Event Bonuses (3e027db)", () => {
           onOpenCustomModal={() => {}}
           onSwitchToEventGoal={() => {}}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     expect(controlsHtml).toContain("自定义模拟");
     expect(controlsHtml).toContain("配置模拟加成");
@@ -448,7 +448,7 @@ describe("Team Growth / Upgrade Impact evaluation & Worker protocol", () => {
     expect(isCurrentDeckWorkerReply({ jobId: "jp:growth:1", inputRevision: 1 }, growthEvent!)).toBe(true);
 
     const panelHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckTeamGrowthPanel
           locale="zh-CN"
           report={report}
@@ -457,7 +457,7 @@ describe("Team Growth / Upgrade Impact evaluation & Worker protocol", () => {
           memberById={new Map()}
           snapById={new Map()}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     expect(panelHtml).toContain("队伍单卡养成收益排序");
     expect(panelHtml).toContain("队长");

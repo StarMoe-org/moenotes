@@ -404,7 +404,7 @@ describe("home layout", () => {
     expect(normalizeHomeLayout(null)).toEqual(defaultHomeLayout());
     const repaired = normalizeHomeLayout({ order: ["cards", "now", "bogus", "now"], hidden: ["music", "x"] });
     expect(repaired.order).toHaveLength(HOME_MODULES.length);
-    expect(repaired.order).toEqual(["cards", "shortcuts", "now", "event", "birthdays", "rewards", "music"]);
+    expect(repaired.order).toEqual(["cards", "shortcuts", "now", "event", "birthdays", "rewards", "blog", "music"]);
     expect(repaired.order.indexOf("event")).toBe(repaired.order.indexOf("now") + 1);
     expect(repaired.hidden).toEqual(["music"]);
     const moved = moveHomeModule(defaultHomeLayout(), "event", -1);

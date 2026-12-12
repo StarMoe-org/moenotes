@@ -14,19 +14,11 @@ export interface AnswerPanelProps {
   locale: AppLocale;
   mode: AnswerMode;
   library: SongLibrary;
-  /**
-   * What the pure-typing box submits: the text itself (judged against the answer's titles), or the song the text
-   * names (judged by song, as the daily challenge's server does; text naming no song or several costs nothing).
-   */
   typed?: "text" | "song";
-  /** Choice mode options, in display order. */
   optionIds: readonly number[];
   wrongGuesses: readonly Guess[];
-  /** The clip has started and the round is still open. */
   enabled: boolean;
-  /** Giving up also works before the clip plays (say, when the audio will not start). */
   canGiveUp: boolean;
-  /** A pick or a typed answer; the caller judges it. */
   onGuess: (guess: Guess) => void;
   onGiveUp: () => void;
 }
@@ -75,8 +67,6 @@ function ChoiceGrid({ library, optionIds, wrongGuesses, enabled, onGuess }: Answ
     chooseRef.current = choose;
   });
 
-  // The reveal's "next" button is gone once a round opens, and a wrong option turns disabled under the focus: put
-  // focus back on the options (like the inputs of the other modes).
   const gridRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const grid = gridRef.current;
@@ -86,7 +76,6 @@ function ChoiceGrid({ library, optionIds, wrongGuesses, enabled, onGuess }: Answ
     if (lost) grid.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   }, [enabled, wrongIds]);
 
-  // Number keys pick an option (1-9, 0 for the tenth).
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
@@ -108,7 +97,7 @@ function ChoiceGrid({ library, optionIds, wrongGuesses, enabled, onGuess }: Answ
       {optionIds.map((id, index) => {
         const wrong = wrongIds.has(id);
         return (
-          <button key={id} type="button" onClick={() => choose(id)} disabled={!enabled || wrong} className={`gm-option md3-state${wrong ? " is-wrong" : ""}`}>
+          <button key={id} type="button" onClick={() => choose(id)} disabled={!enabled || wrong} className={`gm-option interactive${wrong ? " is-wrong" : ""}`}>
             <span aria-hidden="true" className="gm-option-key">{wrong ? <GuessIcon name="close" size={16} /> : (index + 1) % 10}</span>
             <SongTitles library={library} musicId={id} />
           </button>
@@ -166,10 +155,10 @@ function SuggestBox({ locale, library, wrongGuesses, enabled, onGuess }: AnswerP
   };
 
   return (
-    <div className="gm-stack" style={{ gap: 12 }}>
+    <div className="gm-stack">
       <input
         ref={inputRef}
-        className="gm-input md3-text-field"
+        className="gm-input text-field"
         type="text"
         value={query}
         onChange={(event) => {
@@ -197,7 +186,6 @@ function SuggestBox({ locale, library, wrongGuesses, enabled, onGuess }: AnswerP
         {suggestions.map((suggestion, index) => {
           const entry = library.entryById.get(suggestion.id);
           const guessed = wrongIds.has(suggestion.id);
-          // The second line shows what matched when it was another language's title, the reading or a title's pinyin.
           const secondary = suggestion.kind !== "title" && suggestion.text !== entry?.title ? suggestion.text : entry?.subtitle;
           return (
             <li
@@ -231,7 +219,6 @@ function TypeBox({ locale, library, typed = "text", wrongGuesses, enabled, onGue
   const tr = (key: string, params?: Record<string, string>) => t(locale, `guessMusic.answer.${key}`, params);
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
-  // Why the last text was not sent (song mode); cleared as the player types on.
   const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
@@ -262,10 +249,9 @@ function TypeBox({ locale, library, typed = "text", wrongGuesses, enabled, onGue
   };
 
   return (
-    <div className="gm-stack" style={{ gap: 12 }}>
+    <div className="gm-stack">
       <form
-        className="gm-row"
-        style={{ flexWrap: "nowrap" }}
+        className="gm-row gm-answer"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -273,7 +259,7 @@ function TypeBox({ locale, library, typed = "text", wrongGuesses, enabled, onGue
       >
         <input
           ref={inputRef}
-          className="gm-input md3-text-field"
+          className="gm-input text-field"
           type="text"
           value={text}
           onChange={(event) => {
@@ -303,12 +289,11 @@ function TypeBox({ locale, library, typed = "text", wrongGuesses, enabled, onGue
   );
 }
 
-/** The answer area of a round: options, a search box with suggestions, or a bare text box. */
 export default function AnswerPanel(props: AnswerPanelProps) {
   return (
-    <section className="gm-panel gm-stack" style={{ gap: 12 }} aria-label={t(props.locale, "guessMusic.answer.label")}>
+    <section className="paper gm-panel gm-stack" aria-label={t(props.locale, "guessMusic.answer.label")}>
       {props.mode === "choice" ? <ChoiceGrid {...props} /> : props.mode === "suggest" ? <SuggestBox {...props} /> : <TypeBox {...props} />}
-      <div className="gm-row" style={{ justifyContent: "flex-end" }}>
+      <div className="gm-row justify-end">
         <Button variant="text" onClick={props.onGiveUp} disabled={!props.canGiveUp} startIcon={<GuessIcon name="flag" />}>
           {t(props.locale, "guessMusic.answer.giveUp")}
         </Button>

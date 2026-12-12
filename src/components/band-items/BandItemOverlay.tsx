@@ -13,7 +13,6 @@ import BandItemUpgradeTable from "./BandItemUpgradeTable";
 
 interface Props {
   locale: AppLocale;
-  /** The server whose cost table to show (the list's current server scope). */
   server: GameServer;
   item: BandItemViewModel | null;
   onClose: () => void;
@@ -21,10 +20,6 @@ interface Props {
 
 type UpgradeState = { status: "loading" } | { status: "ready"; steps: BandItemUpgradeStep[] };
 
-/**
- * One band item's detail: its artwork and the per-level upgrade materials, fetched from `/band-item-upgrades.json`
- * on first open. Built on the shared DetailOverlay (Modal: focus trap, scroll lock, Escape, and a history entry Back closes).
- */
 export default function BandItemOverlay({ locale, server, item, onClose }: Props) {
   const assetUrl = useAssetUrl();
   const [upgrades, setUpgrades] = useState<UpgradeState>({ status: "loading" });
@@ -50,7 +45,7 @@ export default function BandItemOverlay({ locale, server, item, onClose }: Props
   return (
     <DetailOverlay locale={locale} open={item !== null} onClose={onClose} title={item?.name} closeLabel={t(locale, "bandItems.overlayClose")} size="lg">
       {item ? (
-        <div className="grid gap-5 sm:grid-cols-[9rem_minmax(0,1fr)]">
+        <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
           <div className="flex justify-center sm:block">
             {artUrl && !artFailed ? (
               <img
@@ -58,22 +53,22 @@ export default function BandItemOverlay({ locale, server, item, onClose }: Props
                 alt={item.name}
                 width={270}
                 height={516}
-                className="h-auto w-28 sm:w-full rounded-shape-md border border-outline-variant/40 bg-surface-container-highest object-contain"
+                className="h-32 w-auto object-contain sm:h-auto sm:w-full"
                 onError={() => setArtFailed(true)}
               />
             ) : null}
           </div>
           <div className="min-w-0">
-            <p className="text-label-medium text-on-surface-variant/80">{item.bandName}</p>
-            <p className="mt-1 text-label-small text-on-surface-variant/70">
+            <p className="text-caption text-muted">{item.bandName}</p>
+            <p className="mt-1 text-caption text-muted">
               {t(locale, "bandItems.maxLevel", { level: item.maxLevel })}
             </p>
-            <h3 className="mt-4 text-label-medium text-on-surface-variant">
+            <h3 className="mt-3 border-t border-divider pt-2 text-label">
               {t(locale, "bandItems.upgradeTitle")}
             </h3>
-            <div className="mt-3" aria-busy={upgrades.status === "loading"}>
+            <div className="mt-1" aria-busy={upgrades.status === "loading"}>
               {upgrades.status === "loading" ? (
-                <p className="text-body-medium text-on-surface-variant">{t(locale, "bandItems.upgradeLoading")}</p>
+                <p className="text-sm text-muted">{t(locale, "bandItems.upgradeLoading")}</p>
               ) : (
                 <BandItemUpgradeTable locale={locale} steps={upgrades.steps} maxLevel={item.maxLevel} />
               )}

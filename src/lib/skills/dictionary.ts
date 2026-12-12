@@ -21,14 +21,9 @@ import type { SupportCardViewModel } from "@/lib/support-cards/data";
 export const SKILL_FAMILIES = ["live", "leader", "gekisou", "support", "gekisouSupport"] as const;
 export type SkillFamily = (typeof SKILL_FAMILIES)[number];
 
-export interface SkillSupportOwnerSummary {
-  id: number;
-  assetId: number;
-  rarity: number;
-  cardType: number;
-  title: string;
-  startAt: string;
-}
+export type SkillSupportOwnerSummary = Pick<SupportCardViewModel,
+  "id" | "assetId" | "rarity" | "cardType" | "title" | "startAt" | "bandId" | "searchText"
+>;
 
 export interface SkillDictionaryLevel {
   level: number;
@@ -198,11 +193,10 @@ export function normalizeSkillDictionary(input: BuildSkillDictionaryInput): Skil
   ) => {
     const defMap = firstDefinitionById(defs);
     const effectsBySkillId = indexSkillEffects(effects, (entry) => skillEffectId(entry, family));
-    for (const def of [...defs].sort((a, b) => a.id - b.id)) {
-      const canonicalDef = defMap.get(def.id) ?? def;
+    for (const def of defMap.values()) {
       const vm = normalizeSkillFromDefinition(
         family,
-        canonicalDef,
+        def,
         effectsBySkillId.get(def.id) ?? [],
         skillIndex,
         input.locale,
@@ -211,12 +205,7 @@ export function normalizeSkillDictionary(input: BuildSkillDictionaryInput): Skil
       const newestStartAt = owners.find((c) => parseMasterDate(c.startAt) !== null)?.startAt ?? "";
       const bandIds = [...new Set(owners.map((c) => c.bandId).filter((id) => id > 0))].sort((a, b) => a - b);
       const levels = vm.levels.map((lv) => ({ level: lv.level, description: lv.description }));
-      const searchParts = [
-        String(def.id),
-        vm.name,
-        ...levels.map((lv) => lv.description),
-        ...owners.flatMap((c) => [c.characterName, c.title, c.bandName]),
-      ];
+      const searchParts = [String(def.id), vm.name, ...levels.map((lv) => lv.description)];
       entries.push({
         key: `${family}:${def.id}`,
         family,
@@ -247,11 +236,10 @@ export function normalizeSkillDictionary(input: BuildSkillDictionaryInput): Skil
     const supportKind = family === "support" ? "support" : "gekisou-support";
     const defMap = firstDefinitionById(defs);
     const effectsBySkillId = indexSkillEffects(effects, (entry) => supportSkillEffectId(entry, supportKind));
-    for (const def of [...defs].sort((a, b) => a.id - b.id)) {
-      const canonicalDef = defMap.get(def.id) ?? def;
+    for (const def of defMap.values()) {
       const vm = normalizeSupportSkillFromDefinition(
         supportKind,
-        canonicalDef,
+        def,
         effectsBySkillId.get(def.id) ?? [],
         skillIndex,
         input.locale,
@@ -267,14 +255,11 @@ export function normalizeSkillDictionary(input: BuildSkillDictionaryInput): Skil
         cardType: c.cardType,
         title: c.title,
         startAt: c.startAt,
+        bandId: c.bandId,
+        searchText: c.searchText,
       }));
       const levels = vm.levels.map((lv) => ({ level: lv.level, description: lv.description }));
-      const searchParts = [
-        String(def.id),
-        vm.name,
-        ...levels.map((lv) => lv.description),
-        ...owners.flatMap((c) => [c.title, ...c.characters.map((ch) => ch.name)]),
-      ];
+      const searchParts = [String(def.id), vm.name, ...levels.map((lv) => lv.description)];
       entries.push({
         key: `${family}:${def.id}`,
         family,

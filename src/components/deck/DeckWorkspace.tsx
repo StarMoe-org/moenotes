@@ -3,8 +3,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Button from "@mui/material/Button";
 import Slider from "@mui/material/Slider";
-import { withMd3 } from "@/components/md3/Md3Provider";
-import GameServerSwitch from "@/components/shared/GameServerSwitch";
 import { Icon } from "@/components/shared/icons";
 import { DeckNumberField, DeckSegmented, DeckSelect, DeckSwitchRow } from "./DeckControls";
 import type { AppLocale } from "@/config/locales";
@@ -124,7 +122,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const [page, setPage] = useState(props.page);
   const href = (id: string) => localizePath(getRoutePathById(id), locale);
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.${key}`, values);
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const playerCatalogue = props.playerCatalogues?.find(value => value.server === server) ?? null;
   const saveTables = props.saveTables?.find(value => value.server === server) ?? null;
   /** What the page shows (`box`): the stored Box, or while a save is linked, the Box the save describes. */
@@ -780,7 +778,6 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const canRun = engine.status === "ready" && supported && !gap && !dataGap && saveReady && !feasibilityMessage;
   const blocker = engine.status === "loading" ? tr("solver.loading") : engine.status === "unavailable" ? tr(`solver.unavailable.${engine.reason}`)
     : engine.status === "failed" ? "" : feasibilityMessage ? feasibilityMessage : !supported ? tr(rewardLayoutOf(effectiveInput) ? effectiveInput.aggregation === "expected" ? "rewardMix.unavailable" : "rewardMix.expectedOnly" : goal === "eventItems" ? "solver.eventItemsUnsupported" : "comingSoon") : gap ? tr(`solver.gap.${gap}`) : !saveReady ? tr("solver.saveNotReady") : "";
-  const runBlocker = ownedMembers.length ? "" : tr(linked && !saveReady ? "solver.saveNotReady" : "solver.emptyBox");
   const missionConstraintCount = isGekisouInput ? minMissionMembers.filter(v => v > 0).length : 0;
   const requiredConstraintCount = new Set([...required, ...(leaderKey ? [leaderKey] : [])]).size;
   const activeConstraintCount = requiredConstraintCount + excluded.length + (noSnaps ? 1 : 0) + missionConstraintCount;
@@ -814,7 +811,6 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     <header className="dw-header">
       <div className="dw-header-copy">
         <h1>{tr(page === "box" ? "boxTitle" : "title")}{page === "deck" && <span className="dw-beta">{tr("beta")}</span>}</h1>
-        <p>{page === "box" ? tr("boxDescription") : composer("workspaceNote")}</p>
         {page === "deck" && (
           <p className="dw-sources">
             <a href={href("deck-guide")}>{tr("deckGuide.link")}</a> · {tr("sources.label")}:{" "}
@@ -827,21 +823,16 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           </p>
         )}
       </div>
-      <div className="dw-actions dw-header-actions">
-        <div className={busy ? "pointer-events-none opacity-60" : undefined}>
-          <GameServerSwitch locale={locale} value={server} onChange={pickServer} servers={servers} />
-        </div>
-        {page === "box" && (
-          <Button variant="tonal" href={href("deck")} onClick={(event: MouseEvent<HTMLAnchorElement>) => changePage(event, "deck")}>
-            {tr("goDeck")}
-          </Button>
-        )}
-      </div>
+      {page === "box" && (
+        <Button variant="text" href={href("deck")} onClick={(event: MouseEvent<HTMLAnchorElement>) => changePage(event, "deck")}>
+          {tr("goDeck")}
+        </Button>
+      )}
     </header>
     <StarMoeBoxSaveNotice locale={locale} />
     {page === "deck" && <DeckEngineNotice locale={locale} />}
     {storage.error && (
-      <div role="alert" className="dw-md3-alert">
+      <div role="alert" className="dw-alert">
         <Icon name="info" className="h-5 w-5 shrink-0" />
         <span>{tr(`storageErrors.${storage.error}`)}</span>
         <Button variant="text" size="small" disabled={busy || mode === "temporary"} onClick={() => void storage.reload()}>
@@ -865,7 +856,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         <div className="cb-empty-collection"><div className="cb-empty-copy"><h2>{collection("emptyTitle")}</h2><p>{collection("emptyDescription")}</p></div><div className="cb-empty-art" aria-hidden="true">{members.filter(card => card.rarity === 4).slice(0, 3).map(card => <div key={card.id}><MemberSquareArtwork card={card} locale={locale} /></div>)}</div></div>
       </>}
       {backupError && (
-        <div className="dw-md3-alert" role="alert">
+        <div className="dw-alert" role="alert">
           <Icon name="info" className="h-5 w-5 shrink-0" />
           <span>{tr("importError")}</span>
         </div>
@@ -893,13 +884,13 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                     : tr(linkedSave.state.status === "loading" ? "gameSave.loadingShort" : "gameSave.unavailableShort")] : []), tr(mode)].join(" · ")}</span>
           </p>
           {!theoreticalMode && (
-            <Button className="dc-pool-manage" variant="tonal" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button>
+            <Button className="dc-pool-manage" variant="text" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button>
           )}
         </div> : <div className="dc-pool" data-empty="true">
           <p className="dc-pool-empty">{linked ? tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady") : tr("solver.emptyBox")}</p>
-          <div className="dc-pool-actions">{linked ? <Button variant="tonal" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button> : <>
+          <div className="dc-pool-actions">{linked ? <Button variant="text" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button> : <>
             <Button size="small" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
-            <Button variant="tonal" size="small" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
+            <Button variant="text" size="small" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
             <Button variant="text" size="small" disabled={busy} onClick={() => box ? setManagement(true) : setSetup(true)}>{box ? tr("manage") : composer("manualShort")}</Button></>}</div>
         </div>}
           <DeckSwitchRow
@@ -1066,11 +1057,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           ) : isChallengeInput(effectiveInput) ? <div className="dc-challenge-songs" role="group" aria-label={tr("challengeSong")}>
             {(event?.challengeMusics ?? []).map(row => {
               const music = songs.find(item => item.id === row.musicId);
-              return <button type="button" key={row.id} className="dc-song-button md3-state" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.challengeMusicId === row.id} onClick={() => updateGoal({ challengeMusicId: row.id })}>
+              return <button type="button" key={row.id} className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.challengeMusicId === row.id} onClick={() => updateGoal({ challengeMusicId: row.id })}>
                 {music ? <img className="dc-song-cover" src={music.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true" />}
                 <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong></span></button>;
             })}</div>
-            : (goal !== "power" || goalInput.powerSong) && <button type="button" className="dc-song-button md3-state" disabled={!!effectiveInput.allSongs} onClick={() => setSongPicker(true)} aria-haspopup="dialog">
+            : (goal !== "power" || goalInput.powerSong) && <button type="button" className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} onClick={() => setSongPicker(true)} aria-haspopup="dialog">
               {selectedSong ? <img className="dc-song-cover" src={selectedSong.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" width="22" height="22"><path d="M12 23V9l15-3v14M12 9l15-3M12 23c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Zm15-3c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Z" /></svg></span>}
               <span className="dc-song-summary"><small>{tr("song")}</small><strong>{selectedSong?.title ?? composer("emptySong")}</strong></span>
               <Icon name="chevronRight" className="dc-song-chevron h-[18px] w-[18px]" />
@@ -1191,9 +1182,9 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           ) : <p className="dc-field-hint">{tr("rankFixed")}</p>)}
           {readsAccuracy(effectiveInput) && (
             <details className="dc-play-style">
-              <summary className="dc-play-style-summary md3-state">
+              <summary className="dc-play-style-summary interactive">
                 <span className="dc-play-style-title">
-                  <Icon name="tune" className="h-[18px] w-[18px] text-on-surface-variant" />
+                  <Icon name="tune" className="h-[18px] w-[18px] text-muted" />
                   <span>{composer("advanced")}</span>
                 </span>
                 <Icon name="chevronDown" className="dc-play-style-chevron h-[18px] w-[18px]" />
@@ -1456,7 +1447,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           )}
           <div className="dc-condition-actions">
             <Button
-              variant={activeConstraintCount > 0 ? "tonal" : "outlined"}
+              variant={activeConstraintCount > 0 ? "contained" : "outlined"}
               size="small"
               disabled={!activeBox || busy}
               onClick={openConstraints}
@@ -1481,7 +1472,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {job.status === "running" ? (
             <Button
               className="dc-run-button"
-              variant="tonal"
+              variant="text"
               size="large"
               fullWidth
               startIcon={<Icon name="pause" className="h-[18px] w-[18px]" />}
@@ -1492,7 +1483,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           ) : (
             <Button
               className="dc-run-button"
-              variant="filled"
+              variant="contained"
               size="large"
               fullWidth
               startIcon={<Icon name="play" className="h-[18px] w-[18px]" />}
@@ -1505,18 +1496,20 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {capabilities?.resume && job.status === "done" && job.answer.status === "ok" && job.answer.result && !job.answer.result.optimality.proven && !stale && (
             <Button variant="text" fullWidth disabled={busy || !canRun} onClick={solver.resume}>{tr("solver.resumeSearch")}</Button>
           )}
-          {job.status !== "running" && (runBlocker || blocker) && <small className="dc-blocker">{runBlocker || blocker}</small>}
+          {job.status !== "running" && ownedMembers.length > 0 && blocker && <small className="dc-blocker">{blocker}</small>}
         </>}
         results={<div ref={teamPanel} className="dc-team-body">
           {job.status !== "idle" ? <DeckResult locale={locale} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
             theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={solver.evaluateGrowth}
             onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={setEditingCardKey} onPlayer={() => setPlayerSettings(true)} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
-          : <div className="dc-empty-team"><div className="dc-empty-slots" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span key={index} className={index === 2 ? "is-leader" : ""} />)}</div>
-            <h3>{composer(ownedMembers.length ? "readyTitle" : "emptyTitle")}</h3><p>{composer(ownedMembers.length ? "readyDescription" : "emptyDescription")}</p></div>}
+          : <div className="dc-empty-team">
+              <h3>{composer(ownedMembers.length ? "readyTitle" : "emptyTitle")}</h3>
+              <p>{composer(ownedMembers.length ? "readyDescription" : "emptyDescription")}</p>
+            </div>}
         </div>}
       />}
     <Modal historyNavigation={false} isOpen={setup} onClose={() => setSetup(false)} title={tr(box ? "storageChoice" : "createBox")} closeLabel={tr("close")}>
-      <div className="dw-md3-dialog">
+      <div className="dw-dialog">
         <p className="dw-dialog-lead">{tr("storagePrompt")}</p>
         <div className="dw-storage-options">
           {(["local", "temporary"] as const).map((value) => (
@@ -1524,7 +1517,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               type="button"
               key={value}
               aria-pressed={choice === value}
-              className={`dw-storage-card md3-state ${choice === value ? "is-selected" : ""}`.trim()}
+              className={`dw-storage-card interactive ${choice === value ? "is-selected" : ""}`.trim()}
               onClick={() => setChoice(value)}
             >
               <strong>{tr(value)}</strong>
@@ -1534,7 +1527,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         </div>
         <p className="dc-field-hint">{tr("cloud.storageNote")}</p>
         {storage.error && (
-          <div className="dw-md3-alert" role="alert">
+          <div className="dw-alert" role="alert">
             <Icon name="info" className="h-5 w-5 shrink-0" />
             <span>{tr(`storageErrors.${storage.error}`)}</span>
           </div>
@@ -1542,7 +1535,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         <div className="dw-dialog-actions">
           <Button variant="text" onClick={() => setSetup(false)}>{tr("close")}</Button>
           <Button
-            variant="filled"
+            variant="contained"
             disabled={busy}
             onClick={async () => {
               if (await storage.start(choice)) {
@@ -1579,7 +1572,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     <CardBoxGuide key={`guide:${server}`} locale={locale} members={members} snaps={snaps} isOpen={guideOpen} onClose={() => setGuideOpen(false)} onStartImport={openScreenshotImport} />
     <GameSavePicker locale={locale} server={server} isOpen={savePicker} onClose={() => setSavePicker(false)} list={saveList} busy={busy} onLink={pickGameSave} returnTo={returnTo} onScreenshot={openScreenshotImport} />
     <Modal historyNavigation={false} isOpen={constraintsOpen} onClose={() => setConstraintsOpen(false)} title={composer("constraintsTitle")} closeLabel={tr("close")} size="lg">
-      <div className="dw-md3-dialog dc-options">
+      <div className="dw-dialog dc-options">
         <p className="dc-field-hint">{composer("constraintDescription")}</p>
         <DeckSwitchRow
           label={composer("noSnaps")}
@@ -1588,7 +1581,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         />
         {isGekisouInput && (!capabilities || capabilities.minMissionMembers) && (
           <div className="dc-sub-stack">
-            <span className="text-xs font-medium text-on-surface-variant">{tr("minMissionMembersTitle")}</span>
+            <span className="text-xs font-medium text-muted">{tr("minMissionMembersTitle")}</span>
             <div className="dc-arena-missions">
               {(["minMissionCombo", "minMissionLuck", "minMissionJust"] as const).map((labelKey, idx) => {
                 const otherSum = minMissionMembers[0] + minMissionMembers[1] + minMissionMembers[2] - minMissionMembers[idx]!;
@@ -1662,7 +1655,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   {card.kind === "member" && (
                     <button
                       type="button"
-                      className="md3-filter-chip md3-state dc-constraint-chip"
+                      className="filter-option dc-constraint-chip"
                       aria-pressed={isLeader}
                       disabled={memberRequiredCount >= 5 && !isRequired && !isLeader}
                       onClick={() => {
@@ -1679,7 +1672,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   {(card.kind === "member" || !noSnaps) && (
                     <button
                       type="button"
-                      className="md3-filter-chip md3-state dc-constraint-chip"
+                      className="filter-option dc-constraint-chip"
                       aria-pressed={isRequired}
                       disabled={isExcluded || (memberRequiredCount >= 5 && !isRequired)}
                       onClick={() => {
@@ -1694,7 +1687,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   )}
                   <button
                     type="button"
-                    className="md3-filter-chip md3-state dc-constraint-chip dc-constraint-chip--exclude"
+                    className="filter-option dc-constraint-chip dc-constraint-chip--exclude"
                     aria-pressed={isExcluded}
                     disabled={isRequired || isLeader}
                     onClick={() => toggle(excluded, card.key, setExcluded)}
@@ -1720,20 +1713,20 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                 setMinMissionMembers([0, 0, 0]);
               }}
             >
-              {t(locale, "filters.reset")}
+              {t(locale, "filter.reset")}
             </Button>
           )}
-          <Button variant="filled" onClick={() => setConstraintsOpen(false)}>{tr("done")}</Button>
+          <Button variant="contained" onClick={() => setConstraintsOpen(false)}>{tr("done")}</Button>
         </div>
       </div>
     </Modal>
     <Modal historyNavigation={false} isOpen={deleting} onClose={() => setDeleting(false)} title={tr("deleteBox")} closeLabel={tr("close")}>
-      <div className="dw-md3-dialog">
+      <div className="dw-dialog">
         <p className="dw-dialog-lead">{tr("deleteNote")}</p>
         <div className="dw-dialog-actions">
           <Button variant="text" onClick={() => setDeleting(false)}>{tr("close")}</Button>
           <Button
-            variant="filled"
+            variant="contained"
             color="error"
             disabled={busy}
             onClick={async () => {
@@ -1761,4 +1754,4 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     )}
   </div></ContentServerProvider>;
 }
-export default withMd3(DeckWorkspace);
+export default DeckWorkspace;

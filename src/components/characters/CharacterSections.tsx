@@ -12,11 +12,9 @@ import { useAssetUrl } from "@/lib/servers/use-content-server";
 import type { CostumeViewModel, RankRewardGroup } from "@/lib/characters/data";
 import type { RewardViewModel } from "@/lib/rewards/resources";
 
-/** Sections of the character page below its profile (`?section=`). */
 export const CHARACTER_SECTIONS = ["profile", "costumes", "voices", "bonds", "missions", "related"] as const;
 export type CharacterSection = typeof CHARACTER_SECTIONS[number];
 
-/** The page's section, mirrored in `?section=` (profile, the default, leaves it out). */
 export function useCharacterSection(): [CharacterSection, (section: CharacterSection) => void] {
   const [section, setSection] = useState<CharacterSection>("profile");
   useEffect(() => {
@@ -32,7 +30,7 @@ export function useCharacterSection(): [CharacterSection, (section: CharacterSec
 
 export function CharacterSectionTabs({ locale, value, onChange }: { locale: AppLocale; value: CharacterSection; onChange: (section: CharacterSection) => void }) {
   return (
-    <div className="md3-tabs" role="tablist" aria-label={t(locale, "characters.sections.label")}>
+    <div className="tabs" role="tablist" aria-label={t(locale, "characters.sections.label")}>
       {CHARACTER_SECTIONS.map((section) => (
         <button
           key={section}
@@ -40,7 +38,7 @@ export function CharacterSectionTabs({ locale, value, onChange }: { locale: AppL
           role="tab"
           aria-selected={section === value}
           onClick={() => onChange(section)}
-          className="md3-tab md3-state"
+          className="tab"
         >
           {t(locale, `characters.sections.${section}`)}
         </button>
@@ -49,23 +47,22 @@ export function CharacterSectionTabs({ locale, value, onChange }: { locale: AppL
   );
 }
 
-const panelHeader = "border-b border-outline-variant px-6 py-4 sm:px-8";
-const panelTitle = "font-[var(--md-ref-typeface-brand)] text-xl text-on-surface sm:text-2xl";
-
 export function Panel({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="md3-surface overflow-hidden">
-      <div className={`${panelHeader} flex flex-wrap items-center justify-between gap-3`}><h3 className={panelTitle}>{title}</h3>{actions}</div>
-      <div className="p-6 sm:p-8">{children}</div>
-    </div>
+    <section className="min-w-0">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-divider pb-1.5">
+        <h2 className="text-subtitle">{title}</h2>
+        {actions}
+      </div>
+      {children}
+    </section>
   );
 }
 
 export function Empty({ text }: { text: string }) {
-  return <p className="py-2 text-center text-body-medium text-on-surface-variant">{text}</p>;
+  return <p className="py-2 text-center text-sm text-muted">{text}</p>;
 }
 
-/** Rank rewards with a rank switch: the rewards handed out on reaching the chosen rank. */
 export function RankRewardsPanel({ locale, title, groups }: { locale: AppLocale; title: string; groups: RankRewardGroup[] }) {
   const ranks = useMemo(() => groups.map((group) => group.rank), [groups]);
   const [rank, setRank] = useState<number>(ranks[0] ?? 0);
@@ -73,9 +70,9 @@ export function RankRewardsPanel({ locale, title, groups }: { locale: AppLocale;
   return (
     <Panel title={title}>
       {!current ? <Empty text={t(locale, "characters.rewards.empty")} /> : (
-        <div className="space-y-4">
+        <div className="space-y-2">
           <LevelSwitch label={t(locale, "characters.rewards.rank")} value={current.rank} options={ranks} onChange={setRank} variant="slider" />
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-1">
             {current.rewards.map((reward, index) => (
               <li key={`${reward.kind}:${reward.id}:${index}`}><RewardChip locale={locale} reward={reward as RewardViewModel} /></li>
             ))}
@@ -92,7 +89,6 @@ function costumeModelId(costume: CostumeViewModel): string {
 
 export function CostumesPanel({ locale, costumes }: { locale: AppLocale; costumes: CostumeViewModel[] }) {
   const assetUrl = useAssetUrl();
-  // One card per costume group: the group carries the name and icon; its first model opens in the viewer.
   const groups = useMemo(() => {
     const seen = new Map<number, CostumeViewModel>();
     for (const costume of costumes) if (costume.iconPath && !seen.has(costume.groupId)) seen.set(costume.groupId, costume);
@@ -101,20 +97,20 @@ export function CostumesPanel({ locale, costumes }: { locale: AppLocale; costume
   return (
     <Panel title={t(locale, "characters.sections.costumes")}>
       {groups.length === 0 ? <Empty text={t(locale, "characters.costumes.empty")} /> : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           {groups.map((costume) => {
             const modelId = costumeModelId(costume);
             const body = (
               <>
                 <img className="mx-auto h-24 w-24 object-contain" src={assetUrl(getCostumeIconUrl(costume.iconPath, locale))} alt="" loading="lazy" />
-                <span className="mt-2 block text-center text-label-medium text-on-surface">{costume.name}</span>
+                <span className="mt-1 block text-center text-caption [overflow-wrap:anywhere]">{costume.name}</span>
               </>
             );
             return (
               <li key={costume.groupId}>
                 {modelId
-                  ? <a href={getLive2DViewerHref(locale, modelId)} title={t(locale, "characters.costumes.openViewer")} className="block rounded-shape-lg border border-outline-variant bg-surface-container-highest/40 p-3 transition hover:border-primary">{body}</a>
-                  : <div className="rounded-shape-lg border border-outline-variant bg-surface-container-highest/40 p-3">{body}</div>}
+                  ? <a href={getLive2DViewerHref(locale, modelId)} title={t(locale, "characters.costumes.openViewer")} className="block list-card h-full p-2 hover:text-primary">{body}</a>
+                  : <div className="list-card h-full p-2">{body}</div>}
               </li>
             );
           })}

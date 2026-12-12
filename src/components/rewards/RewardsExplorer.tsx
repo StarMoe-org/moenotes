@@ -41,7 +41,7 @@ export default function RewardsExplorer({ locale, servers, initialEntries }: Pro
   const memory = useListPageMemory("rewards");
   const now = useNow();
   const timeZone = useDisplayTimeZone();
-  const { server, pickServer, items: entries } = useServerList(locale, servers, initialEntries);
+  const { server, items: entries } = useServerList(locale, servers, initialEntries);
   const [query, setQuery] = useState("");
   const sort = useListSort("rewards", locale, "date");
   const [selectedKinds, setSelectedKinds] = useState<RewardEntryKind[]>([]);
@@ -127,7 +127,7 @@ export default function RewardsExplorer({ locale, servers, initialEntries }: Pro
     >
       <FilterSection title={t(locale, "rewards.kind")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedKinds.length === 0} onClick={() => setSelectedKinds([])}>ALL</FilterButton>
+          <FilterButton active={selectedKinds.length === 0} onClick={() => setSelectedKinds([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {kinds.map((kind) => (
             <FilterButton key={kind} active={selectedKinds.includes(kind)} onClick={() => setSelectedKinds((current) => toggleArrayItem(current, kind))}>
               {t(locale, `rewards.kinds.${kind}`)}
@@ -137,7 +137,7 @@ export default function RewardsExplorer({ locale, servers, initialEntries }: Pro
       </FilterSection>
       <FilterSection title={t(locale, "rewards.status")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>ALL</FilterButton>
+          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {statuses.map((status) => (
             <FilterButton key={status} active={selectedStatuses.includes(status)} onClick={() => setSelectedStatuses((current) => toggleArrayItem(current, status))}>
               {t(locale, `schedule.${status}`)}
@@ -160,18 +160,17 @@ export default function RewardsExplorer({ locale, servers, initialEntries }: Pro
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredEntries.length === 0 ? (
-          <div className="md3-surface p-8 text-center sm:p-12">
-            <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "rewards.emptyTitle")}</h2>
-            <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "rewards.emptyDescription")}</p>
-            <button type="button" onClick={resetFilters} className="md3-button md3-button--tonal mt-6">
+          <div className="paper p-4 text-center sm:p-6">
+            <h2 className="text-subtitle text-ink">{t(locale, "rewards.emptyTitle")}</h2>
+            <button type="button" onClick={resetFilters} className="button button-secondary mt-4">
               {t(locale, "rewards.reset")}
             </button>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 5xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
             {sortedEntries.map((entry) => <RewardEntryCard key={entry.slug} entry={entry} locale={locale} now={now} timeZone={timeZone} onClick={saveCurrentState} />)}
           </div>
         )}
@@ -186,24 +185,24 @@ function RewardEntryCard({ entry, locale, now, timeZone, onClick }: { entry: Rew
     <a
       href={localizePath(`${getRoutePathById("rewards")}/${entry.slug}`, locale)}
       onClick={onClick}
-      className="mn-list-card group flex min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card group flex min-w-0 flex-col overflow-hidden hover:bg-subtle"
       data-list-item-id={entry.slug}
       aria-label={t(locale, "rewards.openDetail", { title: entry.title })}
     >
-      <div className="relative border-b border-outline-variant">
+      <div className="relative border-b border-divider">
         <BannerImage src={entry.bannerUrl} alt="" fallback={entry.title} imageClassName={rewardBannerCrop(entry.kind)} />
         <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
-          <span className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-1 text-label-small text-on-surface-variant">{t(locale, `rewards.kinds.${entry.kind}`)}</span>
+          <span className="inline-flex items-center rounded-[2px] border border-divider bg-paper px-2.5 py-1 text-caption text-muted">{t(locale, `rewards.kinds.${entry.kind}`)}</span>
           <ScheduleBadge locale={locale} startAt={entry.startAt} endAt={entry.endAt} now={now} />
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex flex-1 flex-col gap-2 p-2">
         <div className="min-w-0">
-          <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface transition-colors group-hover:text-primary">{entry.title}</h3>
-          <p className="mt-1 truncate text-body-small tabular-nums text-on-surface-variant">{schedule}</p>
+          <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{entry.title}</h3>
+          <p className="mt-1 text-caption tabular-nums text-muted">{schedule}</p>
         </div>
         {entry.highlights.length > 0 && (
-          <div className="mt-auto flex flex-wrap gap-2.5 border-t border-dashed border-on-surface-variant/40 pt-3">
+          <div className="mt-auto flex flex-wrap gap-2 border-t border-divider pt-2">
             {entry.highlights.map((reward) => <RewardChip key={`${reward.kind}:${reward.id}`} reward={reward} locale={locale} variant="icon" linked={false} />)}
           </div>
         )}

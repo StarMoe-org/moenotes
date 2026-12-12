@@ -2,7 +2,6 @@
 
 import "@/styles/character-rank-artwork.css";
 
-/** A character avatar with its Rank on a plate rotated 45 degrees across the top-left corner. */
 export default function CharacterRankArtwork({ src, name, value, label }: {
   src: string; name: string; value: string | number; label: string;
 }) {

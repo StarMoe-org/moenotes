@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Md3Provider } from "@/components/md3/Md3Provider";
+import { AppTheme } from "@/components/AppTheme";
 import DeckResult from "@/components/deck/DeckResult";
 import DeckTeamGrowthPanel from "@/components/deck/DeckTeamGrowthPanel";
 import type { GameSaveTables } from "@/lib/box/game-save";
@@ -128,7 +128,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     expect(parsed.result?.teams[0]?.timing?.guideAvailable).toBe(true);
 
     const html120Hz = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckResult
           locale="zh-CN"
           job={{ status: "done", key: "k1", answer: parsed, rate: null, stopped: false }}
@@ -147,7 +147,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
           onPlayer={() => {}}
           onAnswerAll={() => {}}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     // 120 Hz -> 9 ms early plan, and planDelta = 1,035,000 - 1,000,000 = +35,000 (NOT 1,035,000 - 990,000 = +45,000!)
     expect(html120Hz).toContain("提前 9 ms 方案");
@@ -160,7 +160,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     blockedRaw.result.teams[0]!.timing.best = 1000000;
     const parsedBlocked = parseDeckAnswer(JSON.stringify(blockedRaw));
     const blockedHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckResult
           locale="zh-CN"
           job={{ status: "done", key: "k2", answer: parsedBlocked, rate: null, stopped: false }}
@@ -179,7 +179,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
           onPlayer={() => {}}
           onAnswerAll={() => {}}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     expect(blockedHtml).toContain("原谱面时刻已存在同轨输入冲突");
     expect(blockedHtml).not.toContain("凹分教程");
@@ -188,7 +188,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     sampledRaw.result.optimality.proven = false;
     sampledRaw.result.exitReason = "sampled";
     const sampledHtml = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckResult
           locale="zh-CN"
           job={{ status: "done", key: "k3", answer: parseDeckAnswer(JSON.stringify(sampledRaw)), rate: null, stopped: false }}
@@ -207,7 +207,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
           onPlayer={() => {}}
           onAnswerAll={() => {}}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     expect(sampledHtml).toContain("随机抽样评估 · 当前最优（未证明）");
   });
@@ -489,7 +489,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     expect(actions.has("full")).toBe(true);
 
     const html = renderToStaticMarkup(
-      <Md3Provider>
+      <AppTheme>
         <DeckTeamGrowthPanel
           locale="zh-CN"
           report={report}
@@ -498,7 +498,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
           memberById={new Map()}
           snapById={new Map()}
         />
-      </Md3Provider>,
+      </AppTheme>,
     );
     expect(html).toContain("单项满级");
     expect(html).toContain("全部属性");

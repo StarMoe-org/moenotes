@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useEffect, useState, type CSSProperties } from "react";
+import { startTransition, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { Icon } from "@/components/shared/icons";
 import { X_MAX, meanSkill } from "@/lib/chart-data/ranking";
 import { RANGES, RANK_MAX, type ScenarioId } from "@/lib/chart-data/scenario";
 import { MAX_POWER, SKILL_SLOTS } from "@/lib/chart-data/query";
@@ -51,15 +52,67 @@ function AccuracySlider({ label, value, disabled = false, onValue, max = 100, st
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const commit = (input: HTMLInputElement) => { const next = Number(input.value); if (next !== value) startTransition(() => onValue(next)); };
-  return <label className="mn-cd-field"><span>{label}</span><input type="range" className="md3-range" style={{ "--md3-range-progress": `${max > 0 ? (draft / max) * 100 : 0}%` } as CSSProperties} min={0} max={max} step={step} value={draft} disabled={disabled} aria-label={label} onChange={event => setDraft(Number(event.target.value))} onPointerUp={event => commit(event.currentTarget)} onPointerCancel={event => commit(event.currentTarget)} onKeyUp={event => commit(event.currentTarget)} onBlur={event => commit(event.currentTarget)} /><output>{format(draft)}</output></label>;
+  return <label className="mn-cd-field"><span>{label}</span><input type="range" className="range" style={{ "--range-progress": `${max > 0 ? (draft / max) * 100 : 0}%` } as CSSProperties} min={0} max={max} step={step} value={draft} disabled={disabled} aria-label={label} onChange={event => setDraft(Number(event.target.value))} onPointerUp={event => commit(event.currentTarget)} onPointerCancel={event => commit(event.currentTarget)} onKeyUp={event => commit(event.currentTarget)} onBlur={event => commit(event.currentTarget)} /><output>{format(draft)}</output></label>;
 }
 
-/**
- * The reference play scenario: Gekisou Live at a rank per range, or Free Live.
- * `rooms` adds the Gekisou Live room size (score ranks), `missions` names the ranges after a song's
- * Gekisou missions. Every change refigures the rows at once.
- */
-export function ScenarioPanel({ ctx, rooms = false, missions = null }: { ctx: ChartDataContext; rooms?: boolean; missions?: readonly number[] | null }) {
+export function ScenarioPicker({ ctx }: { ctx: ChartDataContext }) {
+  const { tr, state, update, support } = ctx;
+  return (
+    <Seg<ScenarioId>
+      label={tr("scenario.title")}
+      value={state.mode}
+      onPick={(mode) => update({ mode })}
+      options={[
+        { value: "battle", label: tr("scenario.battle") },
+        { value: "free", label: support.free ? tr("scenario.free") : `${tr("scenario.free")} · ${tr("scenario.pending")}`, disabled: !support.free },
+      ]}
+    />
+  );
+}
+
+export function ChartControls({ ctx, leading, formation, children }: {
+  ctx: ChartDataContext;
+  leading: ReactNode;
+  formation?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { tr, state } = ctx;
+  const id = useId();
+  const [panel, setPanel] = useState<"settings" | "formation" | null>(null);
+  const [formationLoaded, setFormationLoaded] = useState(false);
+  const selected = state.snapSkills.filter((skill, index) => skill || state.snapMembers[index]).length;
+  const action = (name: "settings" | "formation", label: string) => (
+    <button
+      type="button"
+      className="button button-flat mn-cd-disclosure"
+      aria-expanded={panel === name}
+      aria-controls={`${id}-${name}`}
+      onClick={() => {
+        if (name === "formation") setFormationLoaded(true);
+        setPanel(panel === name ? null : name);
+      }}
+    >
+      {label}
+      {name === "formation" && selected > 0 ? ` (${selected})` : null}
+      <Icon name={panel === name ? "chevronUp" : "chevronDown"} />
+    </button>
+  );
+  return (
+    <>
+      <div className="mn-cd-controls">
+        {leading}
+        <div className="mn-cd-actions">
+          {children && action("settings", tr("calculationSettings"))}
+          {formation && action("formation", tr("snap.title"))}
+        </div>
+      </div>
+      {children && <div id={`${id}-settings`} hidden={panel !== "settings"}>{children}</div>}
+      {formation && <div id={`${id}-formation`} hidden={panel !== "formation"}>{formationLoaded && formation}</div>}
+    </>
+  );
+}
+
+export function ScenarioPanel({ ctx, rooms = false, missions = null, showMode = true }: { ctx: ChartDataContext; rooms?: boolean; missions?: readonly number[] | null; showMode?: boolean }) {
   const { tr, state, update, support } = ctx;
   const battle = state.mode === "battle";
   const rangeLabel = (i: number) => {
@@ -68,21 +121,13 @@ export function ScenarioPanel({ ctx, rooms = false, missions = null }: { ctx: Ch
   };
   return (
     <div className="mn-cd-panel mn-cd-scen">
-      <div className="mn-cd-field">
+      {showMode && <div className="mn-cd-field">
         <span>{tr("scenario.title")}</span>
-        <Seg<ScenarioId>
-          label={tr("scenario.title")}
-          value={state.mode}
-          onPick={(mode) => update({ mode })}
-          options={[
-            { value: "battle", label: tr("scenario.battle") },
-            { value: "free", label: support.free ? tr("scenario.free") : `${tr("scenario.free")} · ${tr("scenario.pending")}`, disabled: !support.free },
-          ]}
-        />
-      </div>
+        <ScenarioPicker ctx={ctx} />
+      </div>}
       {battle ? (
         <div className="mn-cd-field">
-          <span title={tr("scenario.best")}>{tr("scenario.ranks")}</span>
+          <span>{tr("scenario.ranks")}</span>
           {[...Array(RANGES).keys()].map((i) => (
             <span key={i} className="mn-cd-rk-pick">
               <small>{rangeLabel(i)}</small>
@@ -100,7 +145,7 @@ export function ScenarioPanel({ ctx, rooms = false, missions = null }: { ctx: Ch
         </div>
       ) : null}
       <div className="mn-cd-field">
-        <span title={tr(battle ? "scenario.accNote" : "scenario.accNoteFree")}>{tr("scenario.accuracy")}</span>
+        <span>{tr("scenario.accuracy")}</span>
         <AccuracySlider label={tr("scenario.great")} value={state.great} onValue={great => update({ great })} />
         {battle ? <AccuracySlider label={tr("scenario.just")} value={state.just} disabled={!support.just} onValue={just => update({ just })} /> : null}
         <small className="mn-cd-note mn-cd-scenario-note">{tr(battle ? "scenario.accNote" : "scenario.accNoteFree")}</small>
@@ -115,13 +160,12 @@ export function ScenarioPanel({ ctx, rooms = false, missions = null }: { ctx: Ch
   );
 }
 
-/** The efficiency settings: length, overhead, skills; for the event ranking the target and power; the frontier filter. */
-export default function SettingsPanel({ ctx, event = false, frontier = false, aptitude = false }: { ctx: ChartDataContext; event?: boolean; frontier?: boolean; aptitude?: boolean }) {
+export default function SettingsPanel({ ctx, event = false, aptitude = false, duration = true }: { ctx: ChartDataContext; event?: boolean; aptitude?: boolean; duration?: boolean }) {
   const { tr, state, update } = ctx;
   const setSkill = (i: number, v: number) => update({ skills: state.skills.map((x, j) => (j === i ? v : x)) });
   return (
     <div className="mn-cd-panel">
-      {!aptitude ? <>
+      {!aptitude && duration ? <>
       <div className="mn-cd-field">
         <span>{tr("length")}</span>
         <Seg label={tr("length")} value={state.len} onPick={(len) => update({ len })} options={[{ value: "bgm", label: tr("bgm") }, { value: "chart", label: tr("chart") }]} />
@@ -145,7 +189,7 @@ export default function SettingsPanel({ ctx, event = false, frontier = false, ap
         </div>
         <small className="mn-cd-note mn-cd-scenario-note">{tr("skillsHint")}</small>
       </div>
-      {event || aptitude || ctx.snap?.active ? (
+      {event || aptitude || (ctx.state.view === "rank" && ctx.snap?.active) ? (
         <>
           {event ? <div className="mn-cd-field">
             <span>{tr("target")}</span>
@@ -156,12 +200,6 @@ export default function SettingsPanel({ ctx, event = false, frontier = false, ap
             <NumberInput className="power" value={state.power} min={1} max={MAX_POWER} step={1000} label={tr("power")} onValue={(v) => update({ power: Math.round(v) })} />
           </label>
         </>
-      ) : null}
-      {frontier ? (
-        <label className="mn-cd-check" title={ctx.snap?.active ? tr("snap.frontierUnavailable") : undefined}>
-          <input type="checkbox" className="md3-checkbox" checked={state.frontier} disabled={ctx.snap?.active} onChange={(e) => update({ frontier: e.target.checked })} />
-          {tr("frontier")}
-        </label>
       ) : null}
     </div>
   );

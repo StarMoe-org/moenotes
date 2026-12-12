@@ -4,6 +4,9 @@ import { useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { ChartRow } from "@/lib/chart-data/catalog";
 import type { ChartDataState } from "@/lib/chart-data/query";
+import { DIFFICULTIES } from "@/lib/chart-data/ranking";
+import { localizeDataText } from "@/lib/chart-data/text";
+import { t } from "@/i18n";
 import type { ScenarioSupport } from "@/lib/chart-data/scenario";
 import type { DataBand, MusicData } from "@/lib/chart-data/types";
 import type { SnapRankRequest, SnapRankingSource, SnapRankingState } from "@/lib/chart-data/snap-client";
@@ -51,7 +54,34 @@ export const fmtEstimate = (value: unknown) => isEstimate(value)
   ? `${value[0]}${value[1] > 0 ? ` ${fmtBounds([value[0] - value[1], value[0] + value[1]])}` : ""}` : "–";
 export const diffShort = (difficulty: string) => (isMusicDifficulty(difficulty) ? DIFFICULTY_SHORT_LABELS[difficulty] : difficulty.slice(0, 2).toUpperCase());
 
-// line icons (24 x 24, stroked with currentColor); the star is the site's heading star
+export function clearChartFilters(ctx: ChartDataContext) {
+  ctx.update({ band: "", types: [], diffs: [...DIFFICULTIES], search: "", frontier: false });
+}
+
+export function FilterSummary({ ctx, count }: { ctx: ChartDataContext; count?: number }) {
+  const { state, tr, locale, bands } = ctx;
+  const labels = [
+    count === undefined ? null : tr("chartsCount", { n: count }),
+    state.diffs.length < DIFFICULTIES.length ? state.diffs.map(diffShort).join(" / ") : null,
+    state.band ? localizeDataText(bands.get(state.band)?.name, locale) || `#${state.band}` : null,
+    ...state.types.map((type) => t(locale, `cards.attributes.${type}`)),
+    state.frontier && state.view === "rank" && !ctx.snap?.active && (state.rankBy === "efficiency" || state.rankBy === "event") ? tr("frontier") : null,
+  ].filter(Boolean);
+  return labels.length ? <span className="mn-cd-count" role="status">{labels.join(" · ")}</span> : null;
+}
+
+export function ChartEmpty({ ctx, missing }: { ctx: ChartDataContext; missing?: "rank" | "axes" }) {
+  const { tr } = ctx;
+  return (
+    <div className="mn-cd-empty" role="status">
+      <b>{tr(missing === "axes" ? "noPlotData" : missing === "rank" ? "noRankingData" : "empty")}</b>
+      {missing === "rank" ? (
+        <button type="button" className="button button-flat" onClick={() => ctx.update({ rankBy: "level" })}>{tr("rankBy.level")}</button>
+      ) : !missing && <button type="button" className="button button-flat" onClick={() => clearChartFilters(ctx)}>{tr("clear")}</button>}
+    </div>
+  );
+}
+
 const ICONS = {
   star: "m12 2 2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z",
   out: "M7 17 17 7M9 7h8v8",
@@ -69,14 +99,11 @@ export function Icon({ name, className = "mn-cd-ic" }: { name: keyof typeof ICON
   );
 }
 
-/** A heading with the site's star and orbit track; `children` are right-aligned controls. */
 export function Heading({ level = 2, title, children }: { level?: 2 | 3; title: ReactNode; children?: ReactNode }) {
   const Tag = level === 2 ? "h2" : "h3";
   return (
     <div className="mn-cd-sec-head">
-      <Icon name="star" className="mn-cd-ic mn-cd-star" />
       <Tag>{title}</Tag>
-      <span className="mn-cd-track" aria-hidden="true" />
       {children ? <div className="mn-cd-tail">{children}</div> : null}
     </div>
   );
@@ -87,7 +114,7 @@ export function Jacket({ ctx, row, size = "" }: { ctx: ChartDataContext; row: Ch
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className={`mn-cd-jk${size ? ` ${size}` : ""}`} style={{ ["--band" as string]: ctx.bandColor(row) }}>
-      <span className="mn-cd-jk-fallback">{ctx.title(row).slice(0, 1)}</span>
+      <span className="mn-cd-jk-fallback" aria-hidden="true">{ctx.title(row).slice(0, 1)}</span>
       {url && failed !== url ? <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(url)} /> : null}
     </span>
   );
@@ -108,7 +135,7 @@ export function SongLink({ ctx, row, label }: { ctx: ChartDataContext; row: Char
       className={label ? "mn-cd-moe-btn" : "mn-cd-moe"}
       href={ctx.songHref(row)}
       title={ctx.tr("songPageHint")}
-      aria-label={label ? undefined : ctx.tr("songPage")}
+      aria-label={label ? undefined : `${ctx.tr("songPage")} · ${ctx.title(row)}`}
       onClick={(event) => event.stopPropagation()}
     >
       {label ?? null}
@@ -122,8 +149,20 @@ export function SongCell({ ctx, row }: { ctx: ChartDataContext; row: ChartRow })
     <div className="mn-cd-song">
       <Jacket ctx={ctx} row={row} />
       <div className="mn-cd-song-text">
-        <div className="mn-cd-song-title"><span className="t">{ctx.title(row)}</span><SongLink ctx={ctx} row={row} /></div>
-        <div className="mn-cd-song-band"><i className="mn-cd-dot" style={{ background: ctx.bandColor(row) }} />{ctx.bandName(row)}</div>
+        <div className="mn-cd-song-title">
+          <button
+            type="button"
+            className="mn-cd-song-open"
+            title={ctx.title(row)}
+            aria-haspopup="dialog"
+            aria-label={`${ctx.title(row)} · ${ctx.tr(`difficulties.${row.difficulty}`)} ${row.displayLevel}`}
+            onClick={(event) => { event.stopPropagation(); ctx.openChart(row.scoreId); }}
+          >
+            {ctx.title(row)}
+          </button>
+          <SongLink ctx={ctx} row={row} />
+        </div>
+        <div className="mn-cd-song-band"><LevelBadge ctx={ctx} row={row} /><i className="mn-cd-dot" style={{ background: ctx.bandColor(row) }} /><span>{ctx.bandName(row)}</span></div>
       </div>
     </div>
   );
@@ -136,22 +175,20 @@ export interface SegOption<T extends string> {
   title?: string;
 }
 
-/** Segmented choice (`tabs`: the ranking tab bar). */
 export function Seg<T extends string>({ options, value, onPick, variant = "seg", label }: {
   options: ReadonlyArray<SegOption<T>>;
   value: T;
   onPick: (value: T) => void;
-  variant?: "seg" | "mini" | "tabs";
+  variant?: "seg" | "mini";
   label?: string;
 }) {
   return (
-    <div className={variant === "tabs" ? "mn-cd-tabs" : variant === "mini" ? "mn-cd-seg mini" : "mn-cd-seg"} role="tablist" aria-label={label}>
+    <div className={variant === "mini" ? "mn-cd-seg mini" : "mn-cd-seg"} role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
-          role="tab"
-          aria-selected={option.value === value}
+          aria-pressed={option.value === value}
           disabled={option.disabled}
           title={option.title}
           onClick={() => onPick(option.value)}

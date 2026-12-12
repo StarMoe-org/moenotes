@@ -1,19 +1,18 @@
-/* Material 3 circular progress indicator (src/components/shared/SiriusLoader.tsx): an indeterminate arc in primary
-   over a secondary-container track, 4dp thick at 48dp. */
-.md3-loader { display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--md-sys-color-primary); }
-.md3-loader--block { flex-direction: column; padding: 24px 0; }
-.md3-loader--compact { display: inline-flex; gap: 8px; }
-.md3-loader__label { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-medium-size); line-height: var(--md-sys-typescale-body-medium-line-height); text-align: center; }
-.md3-progress-circular { display: block; flex-shrink: 0; overflow: visible; animation: md3-progress-rotate 1.4s linear infinite; }
-.md3-progress-circular__track { stroke: var(--md-sys-color-secondary-container); stroke-width: 4; }
-.md3-progress-circular__arc { stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1 126; stroke-dashoffset: 0; transform-origin: 24px 24px; animation: md3-progress-dash 1.4s var(--md-sys-motion-easing-standard) infinite; }
-@keyframes md3-progress-rotate { to { transform: rotate(360deg); } }
-@keyframes md3-progress-dash {
+
+.loader { display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--primary); }
+.loader-block { flex-direction: column; padding: 24px 0; }
+.loader-compact { display: inline-flex; gap: 8px; }
+.loader-label { color: var(--muted); font-size: 14px; line-height: 20px; text-align: center; }
+.spinner { display: block; flex-shrink: 0; overflow: visible; animation: progress-rotate 1.4s linear infinite; }
+.spinner-track { stroke: var(--primary-light); stroke-width: 4; }
+.spinner-arc { stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1 126; stroke-dashoffset: 0; transform-origin: 24px 24px; animation: progress-dash 1.4s ease-out infinite; }
+@keyframes progress-rotate { to { transform: rotate(360deg); } }
+@keyframes progress-dash {
   0% { stroke-dasharray: 1 126; stroke-dashoffset: 0; }
   50% { stroke-dasharray: 90 126; stroke-dashoffset: -15; }
   100% { stroke-dasharray: 90 126; stroke-dashoffset: -125; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .md3-progress-circular { animation-duration: 3s; }
-  .md3-progress-circular__arc { animation: none; stroke-dasharray: 60 126; }
+  .spinner { animation-duration: 3s; }
+  .spinner-arc { animation: none; stroke-dasharray: 60 126; }
 }

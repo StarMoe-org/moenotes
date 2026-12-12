@@ -23,7 +23,8 @@ import {
   type PresetId,
 } from "@/lib/guess-music/settings";
 import type { GuessSong } from "@/lib/guess-music/songs";
-import { useContentServer } from "@/lib/servers/use-content-server";
+import { useGameServer } from "@/lib/game-api/use-game-server";
+import { resolveContentServer } from "@/lib/servers/use-content-server";
 import { listForServer, type ServerFaceted } from "@/lib/servers/facets";
 import { showToast } from "@/lib/toast/toast";
 import FreePlayGame from "./FreePlayGame";
@@ -34,7 +35,6 @@ export interface FreePlayToolProps {
   locale: AppLocale;
   songs: ServerFaceted<GuessSong>[];
   servers: GameServer[];
-  /** A game is on screen: the page hides its tabs. */
   onPlayingChange: (playing: boolean) => void;
 }
 
@@ -42,31 +42,21 @@ function shareUrlFor(settings: FreePlaySettings, server: GameServer): string {
   return `${window.location.origin}${window.location.pathname}?${settingsToParams(settings, server).toString()}`;
 }
 
-/** Which songs vocal removal can play, asked for the first time it is turned on. */
 type Instrumentals = { status: "idle" | "loading" | "failed" } | { status: "ready"; list: PracticeInstrumentals };
 
-/**
- * Guess the song, free play: setup, the game and its results. It runs in the browser and plays the full tracks of the
- * asset service; only vocal removal asks the server, for clips cut from its private instrumentals. A share link
- * carries the settings and the server, so a friend gets the same questions.
- */
 export default function FreePlayTool({ locale, songs, servers, onPlayingChange }: FreePlayToolProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
-  // The static HTML knows neither the address nor the clock: settings, seed and pool are filled in once mounted.
   const [{ settings, preset }, setSetup] = useState<{ settings: FreePlaySettings; preset: PresetId }>(() => {
     const settings = defaultSettings("");
     return { settings, preset: detectPreset(settings) };
   });
   const [now, setNow] = useState<number | null>(null);
-  const [contentServer, pickServer] = useContentServer(locale, servers);
-  /** The server a share link named; it wins over the reader's setting until they pick one. */
-  const [linkServer, setLinkServer] = useState<GameServer | null>(null);
-  const server = linkServer ?? contentServer;
+  const requested = useGameServer(locale, () => parseServerParam(new URLSearchParams(window.location.search), servers));
+  const server = resolveContentServer(requested ?? "auto", locale, servers);
   const [state, dispatch] = useReducer(gameReducer, undefined, createGameState);
   const practice = useMemo(() => createPracticeApi(), []);
   const [instrumentals, setInstrumentals] = useState<Instrumentals>({ status: "idle" });
   const instrumentalsAsked = useRef(false);
-  /** Asks once which songs have an instrumental; a failure is asked again the next time vocal removal is turned on. */
   const askInstrumentals = useCallback(() => {
     if (instrumentalsAsked.current) return;
     instrumentalsAsked.current = true;
@@ -88,12 +78,10 @@ export default function FreePlayTool({ locale, songs, servers, onPlayingChange }
     const fallback = defaultSettings(createSeed());
     const restored = hasSettingsParams(params) ? parseSettingsParams(params, fallback) : fallback;
     setSetup({ settings: restored, preset: detectPreset(restored) });
-    setLinkServer(parseServerParam(params, servers));
     setNow(Date.now());
     if (restored.vocalRemoval) askInstrumentals();
-  }, [servers, askInstrumentals]);
+  }, [askInstrumentals]);
 
-  // Keep the settings in the address bar, so a reload or a copied URL restores them.
   useEffect(() => {
     if (now === null || !settings.seed) return;
     const url = new URL(window.location.href);
@@ -102,7 +90,6 @@ export default function FreePlayTool({ locale, songs, servers, onPlayingChange }
     window.history.replaceState(window.history.state, "", url.toString());
   }, [now, settings, server]);
 
-  // A game keeps the songs it started with; a server change only applies to the next one.
   const library = useMemo(() => {
     if (now === null) return null;
     const items = listForServer(songs, server).map((song) => moveReleaseUrls(song, server));
@@ -110,7 +97,6 @@ export default function FreePlayTool({ locale, songs, servers, onPlayingChange }
   }, [songs, server, now]);
   const [gameLibrary, setGameLibrary] = useState(library);
 
-  // With vocal removal the questions come from the songs that have an instrumental; any song is still an answer.
   const vocalServer = instrumentals.status === "ready" ? instrumentals.list.server : null;
   const pool = useMemo(() => {
     if (!library || !settings.vocalRemoval) return library?.pool ?? null;
@@ -160,11 +146,6 @@ export default function FreePlayTool({ locale, songs, servers, onPlayingChange }
     );
   };
 
-  const changeServer = useCallback((next: GameServer) => {
-    setLinkServer(null);
-    pickServer(next);
-  }, [pickServer]);
-
   const quit = () => dispatch({ type: "quit" });
 
   return (
@@ -197,9 +178,6 @@ export default function FreePlayTool({ locale, songs, servers, onPlayingChange }
             setSetup({ settings: nextSettings, preset: nextPreset });
             if (nextSettings.vocalRemoval) askInstrumentals();
           }}
-          server={server}
-          servers={servers}
-          onServerChange={changeServer}
           songCount={pool?.length ?? 0}
           startError={startError}
           onStart={() => start(settings)}

@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import ServerScope, { HeadingServerSwitch } from "@/components/shared/ServerScope";
+import ServerScope from "@/components/shared/ServerScope";
 import AssetGallery, { type GalleryAsset } from "@/components/shared/AssetGallery";
 import DetailHero from "@/components/shared/DetailHero";
 import { DetailList, DetailRow } from "@/components/shared/DetailRows";
@@ -38,7 +38,6 @@ interface Props {
   characterId: number;
   initialData: ServerFacetedValue<DetailData>;
   progressionData: ServerFacetedValue<CharacterProgressionData> | null;
-  /** Bonds, missions and related entries (build-character-extras.ts). */
   extrasData: ServerFacetedValue<CharacterExtrasData>;
   servers: GameServer[];
 }
@@ -48,25 +47,22 @@ interface DetailData {
   cards: CardViewModel[];
 }
 
-/** The character as the page's server has it (docs/servers.md). */
 export default function CharacterDetail({ locale, initialData, progressionData, extrasData, servers }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const data = useMemo(() => moveReleaseUrls(valueForServer(initialData, server), entityServer(initialData, server)), [initialData, server]);
   const progression = useMemo(
     () => progressionData?.servers.includes(server) ? valueForServer(progressionData, server) : null,
     [progressionData, server],
   );
   const extras = useMemo(() => moveReleaseUrls(valueForServer(extrasData, server), entityServer(extrasData, server)), [extrasData, server]);
-  // The hero carries the server switch beside the name, so the scope leaves its own out.
-  const serverSwitch = <HeadingServerSwitch locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={initialData.servers} />;
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={initialData.servers} hideSwitch>
-      <CharacterDetailView locale={locale} data={data} progression={progression} extras={extras} serverSwitch={serverSwitch} />
+    <ServerScope locale={locale} servers={servers} server={server} entityServers={initialData.servers}>
+      <CharacterDetailView locale={locale} data={data} progression={progression} extras={extras} />
     </ServerScope>
   );
 }
 
-function CharacterDetailView({ locale, data, progression, extras, serverSwitch }: { locale: AppLocale; data: DetailData; progression: CharacterProgressionData | null; extras: CharacterExtrasData; serverSwitch: ReactNode }) {
+function CharacterDetailView({ locale, data, progression, extras }: { locale: AppLocale; data: DetailData; progression: CharacterProgressionData | null; extras: CharacterExtrasData }) {
   const assetUrl = useAssetUrl();
   const { showSpoiler, now } = useSpoilerSetting();
   const visibleCards = useMemo(() => {
@@ -97,23 +93,23 @@ function CharacterDetailView({ locale, data, progression, extras, serverSwitch }
 
   if (!character) {
     return (
-      <div className="md3-surface p-8 text-center sm:p-12">
-        <h1 className="text-headline-small text-on-surface">{t(locale, "characters.detailNotFound")}</h1>
-        <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "characters.detailNotFoundDescription")}</p>
+      <div className="py-6 text-center">
+        <h1 className="text-subtitle text-ink">{t(locale, "characters.detailNotFound")}</h1>
+        <p className="mx-auto mt-1 max-w-xl text-sm text-muted">{t(locale, "characters.detailNotFoundDescription")}</p>
       </div>
     );
   }
 
   return (
-    <div className="w-full space-y-8">
-      <CharacterHero locale={locale} character={character} serverSwitch={serverSwitch} />
+    <div className="min-w-0 space-y-3">
+      <CharacterHero locale={locale} character={character} />
 
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(20rem,2fr)_3fr] lg:items-start">
-        <aside className="lg:sticky lg:top-24">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)] lg:items-start">
+        <aside className="min-w-0 lg:sticky lg:top-24">
           <AssetGallery locale={locale} assets={assets} />
         </aside>
 
-        <section className="min-w-0 flex-1 space-y-6">
+        <section className="min-w-0 space-y-3">
           <CharacterSectionTabs locale={locale} value={section} onChange={setSection} />
           {section === "costumes" && <CostumesPanel locale={locale} costumes={progression?.costumes ?? []} />}
           {section === "voices" && <CharacterVoicesSection locale={locale} characterId={character.id} characterNames={characterNames} cards={visibleCards} />}
@@ -130,8 +126,8 @@ function CharacterDetailView({ locale, data, progression, extras, serverSwitch }
                 label={t(locale, "characters.detailColor")}
                 value={
                   <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full border border-outline-variant" style={{ backgroundColor: character.mainColor }} />
-                    <span className="font-[var(--md-ref-typeface-mono)] text-label-medium">{character.mainColor}</span>
+                    <span className="size-3 border border-divider" style={{ backgroundColor: character.mainColor }} />
+                    <span className="font-[var(--font-mono)] text-caption">{character.mainColor}</span>
                   </span>
                 }
               />
@@ -148,18 +144,17 @@ function CharacterDetailView({ locale, data, progression, extras, serverSwitch }
             </DetailList>
 
             {character.description && (
-              <div className="md3-surface px-6 py-5 sm:px-8 sm:py-6">
-                <h2 className="text-title-large text-on-surface">{t(locale, "characters.profileTitle")}</h2>
-                <p className="mt-3 max-w-[70ch] whitespace-pre-line text-body-large text-on-surface">{character.description}</p>
+              <div className="paper p-3">
+                <h2 className="text-subtitle text-ink">{t(locale, "characters.profileTitle")}</h2>
+                <p className="mt-1 whitespace-pre-line text-sm [overflow-wrap:anywhere] text-ink">{character.description}</p>
               </div>
             )}
 
-            {/* The full card lists live in the related section; the profile keeps the counts. */}
-            <div className="md3-surface flex flex-wrap items-center justify-between gap-3 px-6 py-4 sm:px-8">
-              <p className="text-label-large text-on-surface">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-label text-ink">
                 {t(locale, "characters.related.summary", { cards: visibleCards.length, supportCards: visibleExtras.supportCards.length, stories: extras.stories.length + extras.friendshipStories.length })}
               </p>
-              <button type="button" onClick={() => setSection("related")} className="md3-button md3-button--outlined md3-button--small">
+              <button type="button" onClick={() => setSection("related")} className="button button-flat button-small">
                 {t(locale, "characters.related.open")}
               </button>
             </div>
@@ -167,7 +162,7 @@ function CharacterDetailView({ locale, data, progression, extras, serverSwitch }
             <RankRewardsPanel locale={locale} title={t(locale, "characters.rewards.rankTitle")} groups={progression?.rankRewards ?? []} />
           </>}
 
-          <a href={localizePath(getRoutePathById("characters"), locale)} className="md3-button md3-button--outlined">
+          <a href={localizePath(getRoutePathById("characters"), locale)} className="button button-flat">
             {t(locale, "characters.backToList")}
           </a>
         </section>
@@ -176,24 +171,19 @@ function CharacterDetailView({ locale, data, progression, extras, serverSwitch }
   );
 }
 
-/**
- * The page heading: the character's name with her band and part, beside a strap in her two colors (MasterCharacter's
- * main and sub color), and the server switch.
- */
-function CharacterHero({ locale, character, serverSwitch }: { locale: AppLocale; character: CharacterViewModel; serverSwitch: ReactNode }) {
+function CharacterHero({ locale, character }: { locale: AppLocale; character: CharacterViewModel }) {
   return (
     <DetailHero
       title={character.name}
       subtitle={character.enName || undefined}
       strap={{ main: character.mainColor, sub: character.subColor }}
-      aside={serverSwitch}
       eyebrow={<>
         <BandLogoMark locale={locale} bandId={character.bandId} />
         <span>{character.bandName}</span>
-        <span className="rounded-full border border-outline-variant px-2.5 text-label-medium leading-6 text-on-surface">{character.bandPart}</span>
+        <span className="text-caption text-muted">{character.bandPart}</span>
       </>}
     >
-      {character.catchCopy && <p className="mt-1 max-w-[52ch] text-body-large text-on-surface">{character.catchCopy}</p>}
+      {character.catchCopy && <p className="mt-1 max-w-[52ch] text-sm text-ink">{character.catchCopy}</p>}
     </DetailHero>
   );
 }

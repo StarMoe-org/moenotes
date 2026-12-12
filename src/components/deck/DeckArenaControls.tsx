@@ -241,7 +241,7 @@ export default function DeckArenaControls(props: DeckArenaControlsProps) {
                 </Button>
               )}
               <Button
-                variant="tonal"
+                variant="text"
                 size="small"
                 disabled={!rule || entries.length >= maxPool || eligibleSongs.length === 0}
                 onClick={props.onOpenSongPicker}

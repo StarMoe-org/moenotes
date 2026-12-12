@@ -25,10 +25,6 @@ export type DeckEngineState =
   | { status: "unavailable"; reason: DeckRuntimeUnavailableReason }
   | { status: "failed"; code: DeckRuntimeFailureCode | DeckWorkerFailureCode; message: string };
 
-/**
- * What a run asks of the solver. With `rate`, that request is answered first and its answer builds the goal's own
- * request; `request` returns null when the answer cannot rate the goal, and the run ends with the rating answer.
- */
 export interface DeckRunPlan { rate: string | null; request: (rate: DeckAnswer | null) => string | null }
 
 export type DeckJobState =
@@ -46,11 +42,6 @@ function readAnswer(json: string | null): DeckAnswer | null {
   try { return parseDeckAnswer(json); } catch { return null; }
 }
 
-/**
- * The deck solver of the deck page: resolves the server's runtime and loads its Worker once the page is shown
- * (capabilities decide which goals are offered), then runs one recommendation at a time. A run is bound to the
- * `key` of its inputs; the page compares it with the current inputs to tell a stale result.
- */
 export function useDeckSolver(server: GameServer, active: boolean) {
   const [engine, setEngine] = useState<DeckEngineState>({ status: "loading" });
   const [job, setJob] = useState<DeckJobState>({ status: "idle" });

@@ -25,7 +25,7 @@ export function RarityFilter<T extends string | number = CardRarity>({
   onReset,
   getIconUrl,
   getRarityLabel,
-  allLabel = "ALL",
+  allLabel,
   className,
 }: RarityFilterProps<T>) {
   const handleToggle = (r: T) => {

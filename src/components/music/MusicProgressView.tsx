@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { songHref } from "@/components/music/MusicTable";
 import { Icon } from "@/components/shared/icons";
+import { difficultyStyles } from "./difficulty-styles";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
 import { getBandSmallIconUrl } from "@/lib/cards/assets";
 import type { MusicViewModel } from "@/lib/music/data";
 import {
-  DIFFICULTY_CHIP_CLASSES,
   DIFFICULTY_SHORT_LABELS,
   MUSIC_DIFFICULTIES,
   type MusicDifficulty,
@@ -179,21 +179,20 @@ export default function MusicProgressView({
   const totalSafe = Math.max(1, summary.total);
 
   return (
-    <div className="space-y-4">
-      {/* High-Density Summary & Controls Card */}
-      <section className="md3-surface space-y-4 p-4 sm:p-5">
+    <div className="space-y-2">
+      <section className="paper space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-title-medium font-semibold text-on-surface">
+            <h2 className="text-subtitle font-medium text-ink">
               {t(locale, "songProgress.summaryHeading")}
             </h2>
             {saveLinked && saveCount > 0 && (
-              <span className="rounded-shape-full bg-primary-container px-2.5 py-0.5 text-label-small font-medium text-on-primary-container">
+              <span className="text-caption text-primary">
                 {t(locale, "songProgress.saveLinkedBadge", { count: saveCount })}
               </span>
             )}
             {localCount > 0 && (
-              <span className="rounded-shape-full bg-secondary-container px-2.5 py-0.5 text-label-small font-medium text-on-secondary-container">
+              <span className="text-caption text-muted">
                 {t(locale, "songProgress.localCountBadge", { count: localCount })}
               </span>
             )}
@@ -210,7 +209,7 @@ export default function MusicProgressView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="md3-button md3-button--outlined md3-button--small"
+              className="button button-outline button-small"
             >
               {t(locale, "songProgress.importJson")}
             </button>
@@ -218,7 +217,7 @@ export default function MusicProgressView({
               type="button"
               onClick={handleExport}
               disabled={Object.keys(effectiveEntries).length === 0}
-              className="md3-button md3-button--outlined md3-button--small"
+              className="button button-outline button-small"
             >
               {t(locale, "songProgress.exportJson")}
             </button>
@@ -226,7 +225,7 @@ export default function MusicProgressView({
               <button
                 type="button"
                 onClick={handleReset}
-                className="md3-button md3-button--text md3-button--small"
+                className="button button-flat button-small"
               >
                 {t(locale, "songProgress.resetLocal")}
               </button>
@@ -234,9 +233,8 @@ export default function MusicProgressView({
           </div>
         </div>
 
-        {/* Standard MD3 PrimaryTabs for Difficulty Switching */}
         <div className="space-y-2">
-          <div className="md3-tabs" role="tablist" aria-label={t(locale, "songProgress.difficultyLabel")}>
+          <div className="tabs" role="tablist" aria-label={t(locale, "songProgress.difficultyLabel")}>
             {MUSIC_DIFFICULTIES.map((diff) => (
               <button
                 key={diff}
@@ -244,58 +242,57 @@ export default function MusicProgressView({
                 role="tab"
                 aria-selected={difficulty === diff}
                 onClick={() => setDifficulty(diff)}
-                className="md3-tab md3-state uppercase"
+                className="tab"
               >
-                {DIFFICULTY_SHORT_LABELS[diff]} · {diff}
+                {t(locale, `music.difficultyLevels.${diff}`)}
               </button>
             ))}
           </div>
-          <p className="text-body-small text-on-surface-variant">{t(locale, "songProgress.cycleHint")}</p>
+          <p className="text-caption text-muted">{t(locale, "songProgress.cycleHint")}</p>
         </div>
 
-        {/* Cumulative Progress Metrics + 4-Segment Stacked Bar */}
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="space-y-2">
+          <div className="grid gap-1 sm:grid-cols-3 sm:gap-3">
             <MetricTile
               label={t(locale, "songProgress.cumulative.ap")}
               count={summary.allPerfect}
               total={summary.total}
               percent={percentFmt.format(summary.allPerfect / totalSafe)}
-              accentClass="border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-800 dark:text-fuchsia-300"
+              accentClass="text-fuchsia-800 dark:text-fuchsia-300"
             />
             <MetricTile
               label={t(locale, "songProgress.cumulative.fc")}
               count={summary.fullComboOrBetter}
               total={summary.total}
               percent={percentFmt.format(summary.fullComboOrBetter / totalSafe)}
-              accentClass="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+              accentClass="text-amber-800 dark:text-amber-300"
             />
             <MetricTile
               label={t(locale, "songProgress.cumulative.cleared")}
               count={summary.clearedOrBetter}
               total={summary.total}
               percent={percentFmt.format(summary.clearedOrBetter / totalSafe)}
-              accentClass="border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+              accentClass="text-emerald-800 dark:text-emerald-300"
             />
           </div>
 
           {summary.total > 0 && (
-            <div className="flex h-3 w-full overflow-hidden rounded-shape-full bg-surface-container-highest" aria-hidden="true">
+            <div className="flex h-1.5 w-full overflow-hidden bg-track" aria-hidden="true">
               {summary.allPerfect > 0 && (
                 <div
-                  className="bg-fuchsia-500 transition-all"
+                  className="bg-fuchsia-500"
                   style={{ width: `${(summary.allPerfect / totalSafe) * 100}%` }}
                 />
               )}
               {summary.fullComboOnly > 0 && (
                 <div
-                  className="bg-amber-500 transition-all"
+                  className="bg-amber-500"
                   style={{ width: `${(summary.fullComboOnly / totalSafe) * 100}%` }}
                 />
               )}
               {summary.clearedOnly > 0 && (
                 <div
-                  className="bg-emerald-500 transition-all"
+                  className="bg-emerald-500"
                   style={{ width: `${(summary.clearedOnly / totalSafe) * 100}%` }}
                 />
               )}
@@ -303,29 +300,28 @@ export default function MusicProgressView({
           )}
         </div>
 
-        {/* Collapsible Level-Constant Tier Matrix */}
         {levelBuckets.length > 0 && (
-          <details className="group rounded-shape-md border border-outline-variant/70 bg-surface-container-lowest">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-label-large text-on-surface hover:bg-surface-container-low">
+          <details className="group border-t border-divider">
+            <summary className="flex cursor-pointer list-none items-center justify-between py-2 text-label text-ink hover:bg-paper">
               <span>{t(locale, "songProgress.byLevel", { count: levelBuckets.length })}</span>
-              <Icon name="chevronDown" className="h-4 w-4 transition-transform group-open:rotate-180" />
+              <Icon name="chevronDown" className="size-4 group-open:rotate-180" />
             </summary>
-            <div className="overflow-x-auto border-t border-outline-variant/70">
-              <table className="w-full min-w-[460px] border-collapse text-right font-mono text-body-small tabular-nums">
-                <thead className="bg-surface-container text-label-medium text-on-surface-variant">
+            <div className="overflow-x-auto border-t border-divider/70">
+              <table className="w-full min-w-[460px] border-collapse text-right text-caption tabular-nums">
+                <thead className="bg-subtle text-caption text-muted">
                   <tr>
-                    <th className="px-3 py-2 text-left">{t(locale, "songProgress.levelHeader")}</th>
-                    <th className="px-3 py-2">{t(locale, "songProgress.chartsHeader")}</th>
-                    <th className="px-3 py-2">{t(locale, "songProgress.statuses.1")}</th>
-                    <th className="px-3 py-2">{t(locale, "songProgress.statuses.2")}</th>
-                    <th className="px-3 py-2">{t(locale, "songProgress.statuses.3")}</th>
+                    <th scope="col" className="px-3 py-2 text-left">{t(locale, "songProgress.levelHeader")}</th>
+                    <th scope="col" className="px-3 py-2">{t(locale, "songProgress.chartsHeader")}</th>
+                    <th scope="col" className="px-3 py-2">{t(locale, "songProgress.statuses.1")}</th>
+                    <th scope="col" className="px-3 py-2">{t(locale, "songProgress.statuses.2")}</th>
+                    <th scope="col" className="px-3 py-2">{t(locale, "songProgress.statuses.3")}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-outline-variant/50">
+                <tbody className="divide-y divide-divider/50">
                   {levelBuckets.map((bucket) => (
-                    <tr key={bucket.level} className="hover:bg-surface-container-low">
-                      <td className="px-3 py-1.5 text-left font-semibold text-on-surface">Lv.{bucket.level}</td>
-                      <td className="px-3 py-1.5 text-on-surface-variant">{bucket.total}</td>
+                    <tr key={bucket.level} className="hover:bg-paper">
+                      <td className="px-3 py-1.5 text-left font-medium text-ink">Lv.{bucket.level}</td>
+                      <td className="px-3 py-1.5 text-muted">{bucket.total}</td>
                       <td className="px-3 py-1.5 text-emerald-700 dark:text-emerald-400">{bucket.clearedOrBetter}</td>
                       <td className="px-3 py-1.5 text-amber-700 dark:text-amber-400">{bucket.fullComboOrBetter}</td>
                       <td className="px-3 py-1.5 text-fuchsia-700 dark:text-fuchsia-400">{bucket.allPerfect}</td>
@@ -338,37 +334,36 @@ export default function MusicProgressView({
         )}
       </section>
 
-      {/* Song Rows */}
       {visibleRows.length === 0 ? (
-        <div className="md3-surface p-8 text-center">
-          <p className="text-body-medium text-on-surface-variant">{t(locale, "songProgress.noChartOnDifficulty")}</p>
+        <div className="py-5 text-center">
+          <p className="text-sm text-muted">{t(locale, "songProgress.noChartOnDifficulty")}</p>
         </div>
       ) : (
-        <ul className="space-y-2">
+        <ul className="paper divide-y divide-divider">
           {visibleRows.map(({ song, diff, chart }) => {
             const title = titleOf(song);
             const currentStatus = statusOf(chart.key);
             return (
               <li
                 key={chart.key}
-                className="mn-list-card mn-list-card-row flex flex-wrap items-center justify-between gap-3 border border-outline-variant bg-surface-container-low p-2.5 sm:flex-nowrap"
+                className="grid grid-cols-1 items-center gap-2 p-2 hover:bg-paper md:grid-cols-[minmax(0,1fr)_auto]"
               >
                 <a
                   href={songHref(song, locale)}
                   onClick={onOpen}
-                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-shape-sm"
+                  className="group flex min-w-0 items-center gap-2"
                 >
                   <img
-                    className="h-12 w-12 shrink-0 rounded-shape-md border border-outline-variant bg-surface-container-highest object-cover"
+                    className="size-11 shrink-0 object-cover"
                     src={assetUrl(song.jacketUrl)}
                     alt=""
                     loading="lazy"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-[var(--md-ref-typeface-brand)] text-title-small text-on-surface group-hover:text-primary">
+                    <span className="block truncate text-label text-ink group-hover:text-primary">
                       {title}
                     </span>
-                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-label-small text-on-surface-variant">
+                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-muted">
                       {song.bandId > 0 && (
                         <img
                           className="h-4 w-auto shrink-0 object-contain"
@@ -385,35 +380,35 @@ export default function MusicProgressView({
                       )}
                     </span>
                   </span>
-                  <span className={`w-11 shrink-0 rounded border py-0.5 text-center ${DIFFICULTY_CHIP_CLASSES[difficulty]}`}>
-                    <span className="block text-[7px] font-black leading-none opacity-65">
+                  <span className={`w-8 shrink-0 text-center ${difficultyStyles[difficulty].labelColor}`}>
+                    <span className="block text-caption">
                       {DIFFICULTY_SHORT_LABELS[difficulty]}
                     </span>
-                    <span className="font-mono text-label-small font-semibold">{diff.displayLevel}</span>
+                    <span className="text-caption tabular-nums">{diff.displayLevel}</span>
                   </span>
                 </a>
 
-                <div className="flex shrink-0 items-center gap-1" role="group" aria-label={title}>
+                <div className="grid min-w-0 grid-cols-4 gap-1 md:flex md:flex-wrap" role="group" aria-label={title}>
                   {STATUSES.map((statusValue) => {
                     const active = currentStatus === statusValue;
                     const activeTone =
                       statusValue === 3
-                        ? "border-fuchsia-500 bg-fuchsia-500 text-white"
+                        ? "border-fuchsia-800 bg-fuchsia-800 text-white"
                         : statusValue === 2
-                          ? "border-amber-500 bg-amber-500 text-white"
+                          ? "border-amber-800 bg-amber-800 text-white"
                           : statusValue === 1
-                            ? "border-emerald-600 bg-emerald-600 text-white"
-                            : "border-outline bg-surface-container-high text-on-surface";
+                            ? "border-emerald-800 bg-emerald-800 text-white"
+                            : "border-primary bg-primary text-on-primary";
                     return (
                       <button
                         key={statusValue}
                         type="button"
                         aria-pressed={active}
                         onClick={() => setChartStatus(chart.key, statusValue)}
-                        className={`rounded-shape-full border px-2.5 py-1 text-label-small font-semibold transition ${
+                        className={`min-h-9 min-w-0 rounded border px-1 py-1 text-caption [overflow-wrap:anywhere] sm:px-2 ${
                           active
                             ? activeTone
-                            : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-outline hover:text-on-surface"
+                            : "border-divider bg-paper text-muted hover:border-control hover:text-ink"
                         }`}
                       >
                         {t(locale, `songProgress.statuses.${statusValue}`)}
@@ -444,10 +439,10 @@ function MetricTile({
   accentClass: string;
 }) {
   return (
-    <div className={`flex items-baseline justify-between rounded-shape-md border px-3.5 py-2.5 ${accentClass}`}>
-      <span className="text-label-medium font-semibold">{label}</span>
-      <span className="font-mono text-title-medium font-bold tabular-nums">
-        {count}/{total} <small className="text-label-small font-medium opacity-80">({percent})</small>
+    <div className={`flex flex-wrap items-baseline justify-between gap-x-2 ${accentClass}`}>
+      <span className="text-caption font-medium">{label}</span>
+      <span className="text-label tabular-nums">
+        {count}/{total} <small className="text-caption font-medium opacity-80">({percent})</small>
       </span>
     </div>
   );

@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import CardFilters, { useCardFilters } from "@/components/shared/CardFilters";
 import CardViewSwitch from "@/components/shared/CardViewSwitch";
+import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
 import MemberCardItem, { MemberCardTile } from "@/components/cards/MemberCardItem";
 import ServerScope from "@/components/shared/ServerScope";
@@ -29,7 +30,6 @@ interface Props {
   locale: AppLocale;
   initialCards: ServerFaceted<CardViewModel>[];
   servers: GameServer[];
-  /** Skill names by id (table view and skill sort). */
   skillNames: CardSkillNames;
 }
 
@@ -37,7 +37,7 @@ export default function CardsExplorer({ locale, initialCards, servers, skillName
   const memory = useListPageMemory("cards");
   const now = useNow();
   const { showSpoiler } = useSpoiler();
-  const { server, pickServer, items: cards } = useServerList(locale, servers, initialCards);
+  const { server, items: cards } = useServerList(locale, servers, initialCards);
 
   useEffect(() => {
     if (readQueryParam("tab") === "skills") {
@@ -113,13 +113,10 @@ export default function CardsExplorer({ locale, initialCards, servers, skillName
   );
 
   return (
-    <ServerScope
-      locale={locale}
-      servers={servers}
-      server={server}
-      onChange={pickServer}
-      actions={<CardViewSwitch locale={locale} value={view} onChange={setView} />}
-    >
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <CollectionToolbar locale={locale}>
+        <CardViewSwitch locale={locale} value={view} onChange={setView} />
+      </CollectionToolbar>
       <section className="min-w-0" aria-live="polite">
         {filtered.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
@@ -132,7 +129,7 @@ export default function CardsExplorer({ locale, initialCards, servers, skillName
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
             {sorted.map((card) => (
               <MemberCardItem key={card.id} card={card} locale={locale} onClick={saveCurrentState} badge={serverOnlyLabel(locale, card, servers)} />
             ))}
@@ -145,10 +142,9 @@ export default function CardsExplorer({ locale, initialCards, servers, skillName
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "cards.emptyTitle")}</h3>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "cards.emptyDescription")}</p>
-      <button type="button" onClick={onReset} className="md3-button md3-button--tonal mt-6">
+    <div className="py-6 text-center">
+      <h3 className="text-subtitle text-ink">{t(locale, "cards.emptyTitle")}</h3>
+      <button type="button" onClick={onReset} className="button button-flat mt-2">
         {t(locale, "cards.reset")}
       </button>
     </div>

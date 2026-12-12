@@ -1,34 +1,26 @@
 "use client";
 
+import CircularProgress from "@mui/material/CircularProgress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { pause as pauseSitePlayer } from "@/lib/audio/player";
 import GuessIcon from "./GuessIcon";
 
-/** 10 ms of silence: playing it tells whether the page may play sound, and a tap that plays it lets this element play later. */
 const SILENCE =
   "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
 
 export interface DailyClipPlayerProps {
   locale: AppLocale;
-  /** Object URL of the opened clip; null while it downloads or waits for its key. */
   src: string | null;
   clipSeconds: number;
   failed: boolean;
-  /** How much of the sealed clip has arrived (0-1), when its length is known. */
   loadProgress?: number | undefined;
   onRetry: () => void;
-  /** Play as soon as the clip opens (falls back to a button when the browser refuses). */
   autoPlay: boolean;
-  /**
-   * Set while the clip is downloaded but sealed. Its key starts the round timer, so this is called only once the page
-   * may play sound: right away when the browser allows it, else from the player's tap.
-   */
   onUnlock?: (() => void) | undefined;
 }
 
-/** The daily round's clip: the server cut it, so it always plays from 0; it can be replayed at will. */
 export default function DailyClipPlayer({ locale, src, clipSeconds, failed, loadProgress, onRetry, autoPlay, onUnlock }: DailyClipPlayerProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.${key}`, params);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -38,7 +30,6 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(clipSeconds);
 
-  // A new clip starts from a clean slate.
   const [prevSrc, setPrevSrc] = useState(src);
   if (prevSrc !== src) {
     setPrevSrc(src);
@@ -47,7 +38,6 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
     setBlocked(false);
   }
 
-  // Progress in tenths while playing: plenty for the label, far below the frame rate.
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => {
@@ -72,7 +62,6 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
     }
   }, []);
 
-  /** Plays the silence on this element; resolves false when the browser wants a tap first. */
   const playSilence = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio) return false;
@@ -94,7 +83,6 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
   });
   const locked = Boolean(onUnlock) && !src && !failed;
 
-  // A sealed clip opens as soon as this element may play: autoplay allowed, or an earlier tap let it.
   useEffect(() => {
     if (!locked) return;
     let cancelled = false;
@@ -135,7 +123,6 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
     return () => audio.pause();
   }, [src]);
 
-  // Autoplay refused: the button is the only way on, so give it the focus nobody else holds.
   useEffect(() => {
     if (!blocked) return;
     const focused = document.activeElement;
@@ -175,13 +162,12 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
               : "player.ready";
 
   return (
-    <section className="gm-panel gm-player" aria-label={tr("player.label")}>
+    <section className="paper gm-panel gm-player" aria-label={tr("player.label")}>
       <audio
         ref={audioRef}
         preload="auto"
         onPlay={() => {
           if (isSilence()) return;
-          // The site's music player would play over the clip.
           pauseSitePlayer();
           setPlaying(true);
           setBlocked(false);
@@ -202,12 +188,12 @@ export default function DailyClipPlayer({ locale, src, clipSeconds, failed, load
         }}
       />
       {loading ? (
-        <span className="gm-spinner" role="img" aria-label={tr("player.loading")} />
+        <CircularProgress size={32} aria-label={tr("player.loading")} />
       ) : (
         <button
           ref={buttonRef}
           type="button"
-          className={`gm-play md3-state${playing ? " is-playing" : ""}${blocked ? " is-waiting" : ""}`}
+          className={`gm-play interactive${playing ? " is-playing" : ""}`}
           onClick={onButton}
           aria-label={tr(failed ? "player.retry" : playing || position > 0 ? "player.replay" : "player.play")}
         >

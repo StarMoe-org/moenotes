@@ -7,7 +7,7 @@ import EntityPager from "@/components/shared/EntityPager";
 import RewardChip from "@/components/shared/RewardChip";
 import ScheduleBadge from "@/components/shared/ScheduleBadge";
 import ServerSchedules from "@/components/shared/ServerSchedules";
-import ServerScope, { HeadingServerSwitch } from "@/components/shared/ServerScope";
+import ServerScope from "@/components/shared/ServerScope";
 import DetailHero from "@/components/shared/DetailHero";
 import { DetailRow } from "@/components/shared/DetailRows";
 import TimesNote from "@/components/shared/TimesNote";
@@ -34,29 +34,26 @@ interface Props {
   neighbors?: DetailNeighbors | undefined;
 }
 
-const panelHeader = "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-6 py-4 sm:px-8";
-const panelTitle = "font-[var(--md-ref-typeface-brand)] text-xl text-on-surface sm:text-2xl";
+const panelHeader = "flex flex-wrap items-center justify-between gap-2 border-b border-divider px-2 py-2 sm:px-4";
+const panelTitle = "text-subtitle text-ink";
 
-/** One shop pack as the page's server sells it (docs/servers.md). */
 export default function ShopDetail({ locale, shop: faceted, servers, neighbors }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const shop = useMemo(() => faceted && moveReleaseUrls(valueForServer(faceted, server), entityServer(faceted, server)), [faceted, server]);
   // The hero carries the server switch beside the name, so the scope leaves its own out.
-  const serverSwitch = <HeadingServerSwitch locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} />;
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} hideSwitch>
+    <ServerScope locale={locale} servers={servers} server={server} entityServers={faceted?.servers ?? []}>
       <ShopDetailView
         locale={locale}
-        serverSwitch={serverSwitch}
         shop={shop}
         schedules={faceted && <ServerSchedules locale={locale} faceted={faceted} servers={servers} alwaysLabel={t(locale, "shop.alwaysOpen")} />}
       />
-      <EntityPager locale={locale} listRouteId="shop" {...neighbors} className="mt-8" />
+      <EntityPager locale={locale} listRouteId="shop" {...neighbors} className="mt-4" />
     </ServerScope>
   );
 }
 
-function ShopDetailView({ locale, shop, serverSwitch, schedules }: { locale: AppLocale; serverSwitch: ReactNode; shop: ShopDetailViewModel | null; schedules: ReactNode }) {
+function ShopDetailView({ locale, shop, schedules }: { locale: AppLocale; shop: ShopDetailViewModel | null; schedules: ReactNode }) {
   const now = useNow();
   const timeZone = useDisplayTimeZone();
   const { showSpoiler } = useSpoiler();
@@ -87,37 +84,35 @@ function ShopDetailView({ locale, shop, serverSwitch, schedules }: { locale: App
   const prices = shop.payment.kind === "money" ? orderShopPrices(shop.payment.prices, locale) : [];
 
   return (
-    <div className="w-full space-y-8">
-      <DetailHero title={shop.name} aside={serverSwitch} eyebrow={<ScheduleBadge locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />}>
-        {shop.description && <p className="mt-1 max-w-[60ch] whitespace-pre-line text-body-large text-on-surface-variant">{shop.description}</p>}
+    <div className="w-full space-y-4">
+      <DetailHero title={shop.name} eyebrow={<ScheduleBadge locale={locale} startAt={shop.startAt} endAt={shop.endAt} now={now} />}>
+        {shop.description && <p className="mt-1 max-w-[60ch] whitespace-pre-line text-sm text-muted">{shop.description}</p>}
       </DetailHero>
 
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(22rem,2fr)_3fr] lg:items-start">
-        <aside className="flex w-full flex-col gap-6 lg:sticky lg:top-24">
-          <div className="md3-surface p-4">
-            <ShopThumbnail eager className="rounded-shape-md" src={shop.thumbnailUrl} alt={shop.name} fallback={shop.name} />
-          </div>
-          <div className="md3-surface overflow-hidden">
-            <dl className="divide-y divide-outline-variant px-6">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)] lg:items-start">
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24">
+          <div className="paper overflow-hidden">
+            <ShopThumbnail eager src={shop.thumbnailUrl} alt={shop.name} fallback={shop.name} />
+            <dl className="divide-y divide-divider px-2 sm:px-4">
               {facts.map(([label, value]) => <DetailRow key={label} label={label} value={value} />)}
             </dl>
-            <TimesNote locale={locale} value={shop.startAt || shop.endAt} timeZone={timeZone} className="px-6 pb-5 text-body-small text-on-surface-variant" />
-            <div className="px-6 pb-5 empty:hidden">{schedules}</div>
+            <TimesNote locale={locale} value={shop.startAt || shop.endAt} timeZone={timeZone} className="px-2 pb-2 sm:px-4 text-caption text-muted" />
+            <div className="px-2 pb-2 sm:px-4 empty:hidden">{schedules}</div>
           </div>
         </aside>
 
-        <section className="min-w-0 flex-1 space-y-6">
-          <div className="md3-surface overflow-hidden">
+        <section className="min-w-0 flex-1 space-y-4">
+          <div className="paper overflow-hidden">
             <div className={panelHeader}><h3 className={panelTitle}>{t(locale, "shop.contents")}</h3></div>
             {shop.products.length === 0 ? (
-              <p className="p-6 text-body-medium text-on-surface-variant">{t(locale, "shop.noContents")}</p>
+              <p className="p-2 text-sm sm:px-4 text-muted">{t(locale, "shop.noContents")}</p>
             ) : (
-              <ul className="divide-y divide-dashed divide-outline-variant/60 px-4 sm:px-6">
+              <ul className="divide-y divide-divider px-2 sm:px-4">
                 {[...items, ...bonuses].map((product) => (
-                  <li key={product.id} className="flex flex-wrap items-center gap-2 py-3.5">
+                  <li key={product.id} className="flex flex-wrap items-center gap-2 py-2">
                     <RewardChip reward={product.reward} locale={locale} />
                     {product.isBonus && (
-                      <span className="rounded-full border border-primary/30 bg-secondary-container px-2 py-0.5 text-label-small text-primary">{t(locale, "shop.bonus")}</span>
+                      <span className="text-caption text-primary">{t(locale, "shop.bonus")}</span>
                     )}
                   </li>
                 ))}
@@ -126,17 +121,17 @@ function ShopDetailView({ locale, shop, serverSwitch, schedules }: { locale: App
           </div>
 
           {prices.length > 0 && (
-            <div className="md3-surface overflow-hidden">
+            <div className="paper overflow-hidden">
               <div className={panelHeader}><h3 className={panelTitle}>{t(locale, "shop.storePrices")}</h3></div>
-              <dl className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-6">
+              <dl className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 sm:p-4">
                 {prices.map((price) => (
-                  <div key={price.currency} className="rounded-shape-md border border-outline-variant bg-surface-container p-3">
-                    <dt className="text-label-medium text-on-surface-variant">{t(locale, `shop.currencies.${price.currency}`)}</dt>
-                    <dd className="mt-1 font-mono text-title-medium tabular-nums text-on-surface">{formatShopPrice(price, locale)}</dd>
+                  <div key={price.currency} className="min-w-0 [overflow-wrap:anywhere]">
+                    <dt className="text-caption text-muted">{t(locale, `shop.currencies.${price.currency}`)}</dt>
+                    <dd className="mt-1 font-mono text-subtitle tabular-nums text-ink">{formatShopPrice(price, locale)}</dd>
                   </div>
                 ))}
               </dl>
-              <p className="px-6 pb-5 text-body-small leading-6 text-on-surface-variant">{t(locale, "shop.storePricesNote")}</p>
+              <p className="px-2 pb-2 sm:px-4 text-caption leading-6 text-muted">{t(locale, "shop.storePricesNote")}</p>
             </div>
           )}
         </section>
@@ -147,9 +142,8 @@ function ShopDetailView({ locale, shop, serverSwitch, schedules }: { locale: App
 
 function NotFound({ locale }: { locale: AppLocale }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h1 className="text-headline-small text-on-surface">{t(locale, "shop.notFoundTitle")}</h1>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "shop.notFoundDescription")}</p>
+    <div className="paper p-4 text-center sm:p-6">
+      <h1 className="text-subtitle text-ink">{t(locale, "shop.notFoundTitle")}</h1>
     </div>
   );
 }

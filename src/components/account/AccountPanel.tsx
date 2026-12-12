@@ -1,25 +1,24 @@
 "use client";
 
-import SiriusLoader from "@/components/shared/SiriusLoader";
 import { useEffect, useState } from "react";
-import SaveAuthorizations from "@/components/account/SaveAuthorizations";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import GameAccounts from "@/components/account/GameAccounts";
+import SaveAuthorizations from "@/components/account/SaveAuthorizations";
 import Modal from "@/components/shared/Modal";
+import SiriusLoader from "@/components/shared/SiriusLoader";
 import { accountLoginUrl, passportAccountUrl } from "@/config/account";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import { type AccountAvatar as AvatarChoice, type AccountUser, saveAvatar } from "@/lib/account/client";
 import { accountAvatarUrl } from "@/lib/account/avatar-url";
+import { type AccountAvatar as AvatarChoice, type AccountUser, saveAvatar } from "@/lib/account/client";
 import type { PlayerRanks } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { useAccount } from "@/lib/account/use-account";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
 import { getRoutePathById } from "@/lib/route/registry";
-import SectionHeading from "@/components/shared/SectionHeading";
+import { accountButton, accountPrimary, accountSection } from "./ui-styles";
 
-/** Build time data from avatar-options.ts. */
 export interface AvatarBand {
   id: number;
   name: string;
@@ -30,18 +29,12 @@ export interface AvatarBand {
 interface Props {
   locale: AppLocale;
   bands: AvatarBand[];
-  /** Build time data from profile-cards.ts. */
   cards: ProfileCardInfo[];
-  /** Build-time player ranks, so the level is right even for a stored file without a computed rank. */
   playerRanks?: PlayerRanks | undefined;
 }
 
-import { accountSection as panel } from "./ui-styles";
-const stampButton = "md3-button md3-button--tonal";
-
 export default function AccountPanel({ locale, bands, cards, playerRanks }: Props) {
   const account = useAccount();
-  // The panel keeps its own copy: it is the only place that changes the profile.
   const [user, setUser] = useState<AccountUser | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [returnPath, setReturnPath] = useState<string>(localizePath(getRoutePathById("account"), locale));
@@ -55,58 +48,32 @@ export default function AccountPanel({ locale, bands, cards, playerRanks }: Prop
   }, [account]);
 
   if (!account) return <SiriusLoader locale={locale} compact label={t(locale, "account.loading")} />;
-
-  if (account.status === "unavailable") {
-    return (
-      <div className={panel}>
-        <p className="text-body-medium text-on-surface-variant">{t(locale, "account.unavailable")}</p>
-      </div>
-    );
-  }
-
+  if (account.status === "unavailable") return <p role="status" className={accountSection}>{t(locale, "account.unavailable")}</p>;
   if (!user) {
     return (
-      <div className={`${panel} text-center`}>
-        <p className="mb-4 text-body-medium text-on-surface-variant">{t(locale, "account.signedOutHint")}</p>
-        <a href={accountLoginUrl(locale, returnPath)} className={stampButton}>
-          {t(locale, "account.signIn")}
-        </a>
-      </div>
+      <section className={accountSection}>
+        <p className="mb-4 text-sm">{t(locale, "account.signedOutHint")}</p>
+        <a href={accountLoginUrl(locale, returnPath)} className={accountPrimary}>{t(locale, "account.signIn")}</a>
+      </section>
     );
   }
 
   const displayName = user.name ?? user.username ?? t(locale, "account.passport");
-
   return (
-    <div className="space-y-7">
-      <SectionHeading title={t(locale, "account.overviewTitle")} />
-      <div className={`${panel} flex flex-wrap items-center gap-4`}>
-        <AccountAvatar url={accountAvatarUrl(user)} name={displayName} className="h-16 w-16 rounded-shape-lg text-headline-small" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-title-large text-on-surface">{displayName}</p>
-          {user.username && <p className="truncate text-body-medium text-on-surface-variant">@{user.username}</p>}
-          <p className="mt-1 text-body-small text-on-surface-variant">{t(locale, "account.passport")}</p>
+    <div className="max-w-5xl space-y-4 [overflow-wrap:anywhere]">
+      <section aria-label={t(locale, "account.overviewTitle")} className={`${accountSection} flex flex-wrap items-center gap-4`}>
+        <AccountAvatar url={accountAvatarUrl(user)} name={displayName} className="size-14 rounded-full text-heading" />
+        <div className="min-w-0 flex-[1_1_10rem]">
+          <h2 className="text-subtitle">{displayName}</h2>
+          <p className="text-caption text-muted">
+            {user.username && `@${user.username} · `}{t(locale, "account.passport")}
+          </p>
         </div>
-        <button type="button" onClick={() => setPickerOpen(true)} className={stampButton}>
-          {t(locale, "account.changeAvatar")}
-        </button>
-      </div>
-
-      <section>
-        <SectionHeading title={t(locale, "account.gameAccountsTitle")} />
-        <div className="mt-4"><GameAccounts locale={locale} panel={panel} stampButton={stampButton} cards={cards} playerRanks={playerRanks} /></div>
+        <button type="button" onClick={() => setPickerOpen(true)} className={accountButton}>{t(locale, "account.changeAvatar")}</button>
       </section>
-
-      <section>
-        <SectionHeading title={t(locale, "account.authorizationsTitle")} />
-        <div className="mt-4"><SaveAuthorizations locale={locale} panel={panel} /></div>
-      </section>
-
-      <section>
-        <SectionHeading title={t(locale, "account.securitySectionTitle")} />
-        <div className="mt-4"><PassportSecurity locale={locale} /></div>
-      </section>
-
+      <GameAccounts locale={locale} cards={cards} playerRanks={playerRanks} />
+      <SaveAuthorizations locale={locale} />
+      <PassportSecurity locale={locale} />
       <AvatarPicker
         locale={locale}
         bands={bands}
@@ -126,44 +93,30 @@ export default function AccountPanel({ locale, bands, cards, playerRanks }: Prop
 const securityTasks = [
   { page: "password", title: "account.password", hint: "account.passwordHint" },
   { page: "email", title: "account.email", hint: "account.emailHint" },
+  { page: "security", title: "account.securityCenter", hint: "account.securityCenterHint" },
 ] as const;
 
-/**
- * Security settings belong to the passport and apply on every StarMoe site, so this only links to its Account
- * Center. The single tasks come back here when done; the security hub opens in a new tab since it has no way back.
- */
 function PassportSecurity({ locale }: { locale: AppLocale }) {
-  // Only rendered once signed in, which happens in the browser.
   const returnTo = window.location.href;
-  const row = "flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0";
-
   return (
-    <div className={panel}>
-      <h2 className="text-label-large text-on-surface">{t(locale, "account.securityTitle")}</h2>
-      <p className="mt-1 text-body-small text-on-surface-variant">{t(locale, "account.securityHint")}</p>
-      <div className="mt-4 divide-y divide-dashed divide-outline-variant/60">
-        {securityTasks.map((task) => (
-          <div key={task.page} className={row}>
-            <div className="min-w-0 flex-1">
-              <p className="text-label-large text-on-surface">{t(locale, task.title)}</p>
-              <p className="text-body-small text-on-surface-variant">{t(locale, task.hint)}</p>
+    <section className={accountSection}>
+      <h2 className="text-subtitle">{t(locale, "account.securitySectionTitle")}</h2>
+      <p className="mt-2 text-caption text-muted">{t(locale, "account.securityHint")}</p>
+      <ul className="mt-4 divide-y divide-divider border-t border-divider">
+        {securityTasks.map(({ page, title, hint }) => (
+          <li key={page} className="flex flex-wrap items-center gap-2 py-2 last:pb-0">
+            <div className="min-w-0 flex-[1_1_10rem]">
+              <p className="text-label">{t(locale, title)}</p>
+              <p className="text-caption text-muted">{t(locale, hint)}</p>
             </div>
-            <a href={passportAccountUrl(task.page, locale, returnTo)} className={stampButton}>
-              {t(locale, "account.change")}
+            <a href={passportAccountUrl(page, locale, returnTo)} target={page === "security" ? "_blank" : undefined} rel="noopener" className={accountButton}>
+              {t(locale, page === "security" ? "account.open" : "account.change")}
+              <span className="sr-only"> {t(locale, title)}</span>
             </a>
-          </div>
+          </li>
         ))}
-        <div className={row}>
-          <div className="min-w-0 flex-1">
-            <p className="text-label-large text-on-surface">{t(locale, "account.securityCenter")}</p>
-            <p className="text-body-small text-on-surface-variant">{t(locale, "account.securityCenterHint")}</p>
-          </div>
-          <a href={passportAccountUrl("security", locale, returnTo)} target="_blank" rel="noopener" className={stampButton}>
-            {t(locale, "account.open")}
-          </a>
-        </div>
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }
 
@@ -177,7 +130,6 @@ interface PickerProps {
   onSaved: (user: AccountUser) => void;
 }
 
-/** The avatar dialog: pick a character (or the passport picture back); it saves on click and closes. */
 function AvatarPicker({ locale, bands, user, displayName, open, onClose, onSaved }: PickerProps) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -200,34 +152,26 @@ function AvatarPicker({ locale, bands, user, displayName, open, onClose, onSaved
     }
   }
 
-  const tile = (active: boolean) =>
-    ` relative aspect-square overflow-hidden rounded-shape-lg border transition-transform hover:scale-[1.04] disabled:opacity-60 ${
-      active ? "border-primary ring-2 ring-primary/40" : "border-outline-variant"
-    }`;
-
   return (
     <Modal isOpen={open} onClose={onClose} title={t(locale, "account.changeAvatar")} closeLabel={t(locale, "actions.close")} size="lg">
-      <p className="mb-4 text-body-small text-on-surface-variant">{t(locale, "account.avatarHint")}</p>
-
       <button
         type="button"
         onClick={() => void choose(null)}
         disabled={saving}
         aria-pressed={selectedId === null}
-        className={`mb-5 flex items-center gap-2 rounded-shape-md border py-1.5 pl-1.5 pr-3 text-label-medium transition-colors disabled:opacity-60 ${ selectedId === null ? "border-primary/45 bg-secondary-container text-primary" : "border-outline-variant text-on-surface-variant hover:bg-surface-container-highest" }`}
+        className="interactive flex items-center gap-2 rounded border-l-2 border-transparent p-2 text-label aria-pressed:border-primary aria-pressed:bg-subtle disabled:opacity-60"
       >
-        <AccountAvatar url={user.picture} name={displayName} className="h-8 w-8 rounded-shape-sm text-body-small" />
+        <AccountAvatar url={user.picture} name={displayName} className="size-8 rounded-full text-caption" />
         {t(locale, "account.avatarDefault")}
       </button>
-
-      <div className="space-y-5">
+      <div className="mt-4 space-y-4">
         {bands.map((band) => (
-          <div key={band.id}>
-            <div className="mb-2 flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: band.color }} aria-hidden="true" />
-              <span className="text-label-medium text-on-surface-variant">{band.name}</span>
-            </div>
-            <div className="grid grid-cols-5 gap-2 sm:grid-cols-7">
+          <section key={band.id}>
+            <h3 className="mb-2 flex items-center gap-2 text-label">
+              <span className="size-2 rounded-full" style={{ backgroundColor: band.color }} aria-hidden="true" />
+              {band.name}
+            </h3>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(48px,1fr))] gap-2 sm:grid-cols-8">
               {band.characters.map((character) => (
                 <button
                   key={character.id}
@@ -236,18 +180,17 @@ function AvatarPicker({ locale, bands, user, displayName, open, onClose, onSaved
                   disabled={saving}
                   aria-pressed={selectedId === character.id}
                   title={character.name}
-                  className={tile(selectedId === character.id)}
+                  className="aspect-square overflow-hidden rounded border-2 border-transparent hover:bg-subtle aria-pressed:border-primary aria-pressed:bg-subtle disabled:opacity-60"
                 >
-                  <img src={getCharacterFaceIconUrl(character.id)} alt={character.name} loading="lazy" className="h-full w-full object-cover" />
+                  <img src={getCharacterFaceIconUrl(character.id)} alt={character.name} loading="lazy" className="size-full object-cover" />
                 </button>
               ))}
             </div>
-          </div>
+          </section>
         ))}
       </div>
-
       {saving && <SiriusLoader locale={locale} compact label={t(locale, "account.saving")} />}
-      {failed && <p className="mt-4 text-body-small text-error">{t(locale, "account.saveFailed")}</p>}
+      {failed && <p role="alert" className="mt-4 text-caption text-error">{t(locale, "account.saveFailed")}</p>}
     </Modal>
   );
 }

@@ -9,9 +9,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Tooltip from "@mui/material/Tooltip";
 import type { AppLocale } from "@/config/locales";
-import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
-import GameServerSwitch from "@/components/shared/GameServerSwitch";
 import { createSeed } from "@/lib/guess-music/random";
 import { ANSWER_MODES, CLIP_LENGTHS, MAX_STRIKES, difficultyMultiplier, type AnswerMode, type ClipSeconds } from "@/lib/guess-music/scoring";
 import {
@@ -34,20 +32,15 @@ export interface FreePlaySetupProps {
   settings: FreePlaySettings;
   preset: PresetId;
   onChange: (settings: FreePlaySettings, preset: PresetId) => void;
-  server: GameServer;
-  servers: readonly GameServer[];
-  onServerChange: (server: GameServer) => void;
   songCount: number;
-  /** Why the game cannot start, if it cannot. */
   startError: string | null;
   onStart: () => void;
   onShare: () => void;
 }
 
-/** M3 single-select segmented buttons, as MoeSekai sets them: the filled segment marks the choice, with no check. */
 function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void }) {
   return (
-    <ToggleButtonGroup exclusive value={value} onChange={(_, next: T | null) => next !== null && onChange(next)} aria-label={label} className="gm-segmented">
+    <ToggleButtonGroup exclusive size="small" value={value} onChange={(_, next: T | null) => next !== null && onChange(next)} aria-label={label} className="gm-segmented">
       {options.map((option) => (
         <ToggleButton key={option.value} value={option.value}>
           {option.label}
@@ -67,20 +60,18 @@ function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: st
   );
 }
 
-/** Free-play settings: difficulty preset and its dimensions, questions per game, server, time limit, seed and the rules. */
-export default function FreePlaySetup({ locale, settings, preset, onChange, server, servers, onServerChange, songCount, startError, onStart, onShare }: FreePlaySetupProps) {
+export default function FreePlaySetup({ locale, settings, preset, onChange, songCount, startError, onStart, onShare }: FreePlaySetupProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.setup.${key}`, params);
   const seedId = useId();
   const timeId = useId();
-  /** Any change to a difficulty dimension makes the preset custom. */
   const setDimension = (patch: Partial<FreePlaySettings>) => onChange({ ...settings, ...patch }, "custom");
   const setOther = (patch: Partial<FreePlaySettings>) => onChange({ ...settings, ...patch }, preset);
   const multiplier = difficultyMultiplier(settings);
   const seconds = (value: number) => tr("seconds", { seconds: value });
 
   return (
-    <div className="gm-stack" style={{ gap: 16 }}>
-      <section className="gm-panel gm-stack">
+    <div className="gm-stack">
+      <section className="paper gm-panel gm-stack">
         <div className="gm-between">
           <h2 className="gm-panel-title">{tr("difficulty")}</h2>
           <span className="gm-chip">
@@ -110,20 +101,13 @@ export default function FreePlaySetup({ locale, settings, preset, onChange, serv
         </Field>
       </section>
 
-      <section className="gm-panel gm-stack">
+      <section className="paper gm-panel gm-stack">
         <h2 className="gm-panel-title">{tr("match")}</h2>
-        <div className="gm-grid-2">
-          <Field label={tr("rounds")}>
-            <Segmented label={tr("rounds")} value={settings.rounds} options={ROUND_COUNTS.map((count) => ({ value: count, label: tr("roundCount", { count }) }))} onChange={(rounds) => setOther({ rounds })} />
-          </Field>
-          {servers.length > 1 && (
-            <Field label={tr("server")} hint={t(locale, `gameServer.names.${server}`)}>
-              <GameServerSwitch locale={locale} value={server} onChange={onServerChange} servers={servers} />
-            </Field>
-          )}
-        </div>
+        <Field label={tr("rounds")}>
+          <Segmented label={tr("rounds")} value={settings.rounds} options={ROUND_COUNTS.map((count) => ({ value: count, label: tr("roundCount", { count }) }))} onChange={(rounds) => setOther({ rounds })} />
+        </Field>
         <Field label={tr("timeLimit")} htmlFor={timeId}>
-          <div className="gm-row" style={{ flexWrap: "nowrap", gap: 16 }}>
+          <div className="gm-row gm-limit">
             <Slider
               min={TIME_LIMIT_MIN}
               max={TIME_LIMIT_MAX}
@@ -133,11 +117,11 @@ export default function FreePlaySetup({ locale, settings, preset, onChange, serv
               onChange={(_, value) => setOther({ timeLimit: clampTimeLimit(value) })}
               slotProps={{ input: { id: timeId } }}
             />
-            <span className="gm-label gm-num" style={{ flex: "0 0 auto", minWidth: 48, textAlign: "right" }}>{seconds(settings.timeLimit)}</span>
+            <span className="gm-label gm-num">{seconds(settings.timeLimit)}</span>
           </div>
         </Field>
         <Field label={tr("seed")} htmlFor={seedId} hint={tr("seedHint")}>
-          <div className="gm-row" style={{ flexWrap: "nowrap" }}>
+          <div className="gm-row gm-seed">
             <TextField
               id={seedId}
               fullWidth
@@ -160,8 +144,8 @@ export default function FreePlaySetup({ locale, settings, preset, onChange, serv
         </Field>
       </section>
 
-      <section className="gm-panel gm-panel-soft gm-stack" style={{ gap: 8 }}>
-        <h2 className="gm-panel-title gm-panel-title-small">{tr("rulesTitle")}</h2>
+      <details className="paper gm-panel">
+        <summary className="gm-rules-summary">{tr("rulesTitle")}</summary>
         <ul className="gm-rules">
           <li>{tr("rules.rounds", { rounds: settings.rounds })}</li>
           <li>{tr("rules.timer")}</li>
@@ -169,13 +153,13 @@ export default function FreePlaySetup({ locale, settings, preset, onChange, serv
           <li>{tr("rules.combo")}</li>
           <li>{tr("rules.seed")}</li>
         </ul>
-      </section>
+      </details>
 
-      <div className="gm-stack" style={{ gap: 8 }}>
-        <Button size="large" fullWidth onClick={onStart} disabled={Boolean(startError)} startIcon={<GuessIcon name="play" />}>
+      <div className="gm-stack">
+        <Button variant="contained" fullWidth onClick={onStart} disabled={Boolean(startError)} startIcon={<GuessIcon name="play" />}>
           {tr("start")}
         </Button>
-        <p className="gm-hint" style={{ textAlign: "center" }}>{startError ?? tr("songCount", { count: songCount })}</p>
+        <p className="gm-hint text-center" role="status">{startError ?? tr("songCount", { count: songCount })}</p>
       </div>
     </div>
   );

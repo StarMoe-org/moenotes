@@ -14,6 +14,7 @@ import BaseFilters, {
   CharacterFilter,
 } from "@/components/shared/BaseFilters";
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
+import CollectibleGrid, { useCollectibleOptions } from "@/components/collectibles/CollectibleGrid";
 import CollectibleOverlay from "@/components/collectibles/CollectibleOverlay";
 import { imageFileName } from "@/lib/collectibles/image-client";
 import { parsePositiveIntParam, useQueryOverlay } from "@/lib/overlay/use-query-overlay";
@@ -29,25 +30,23 @@ interface Props {
   initialBandNames: Array<[number, string]>;
 }
 
-// View models carry server-neutral file URLs; the list shows the page server's files.
 const COMIC_FILES = ["imageUrl"] as const;
 
 export default function ComicsExplorer({ locale, servers, initialComics, initialBandNames }: Props) {
   const memory = useListPageMemory("comics");
-  const { server, pickServer, items: serverItems } = useServerList(locale, servers, initialComics);
+  const { server, items: serverItems } = useServerList(locale, servers, initialComics);
   const { showSpoiler, now } = useSpoilerSetting();
   const visibleServerItems = useMemo(() => {
     if (showSpoiler) return serverItems;
     return serverItems.filter((comic) => !isSpoiler(comic.startAt, now));
   }, [serverItems, showSpoiler, now]);
   const comics = useServerFiles(visibleServerItems, server, COMIC_FILES);
-  
+
   const [query, setQuery] = useState("");
   const sort = useListSort("comics", locale, "date");
   const [selectedBands, setSelectedBands] = useState<number[]>([]);
   const [selectedCharacters, setSelectedCharacters] = useState<number[]>([]);
-  
-  // `?id=<comic>` deep links (search, reward chips) open the comic's overlay; see useQueryOverlay.
+
   const isListed = useCallback((id: number) => comics.some((entry) => entry.id === id), [comics]);
   const overlay = useQueryOverlay("id", { parse: parsePositiveIntParam, isShown: isListed });
   const selectedComic = useMemo(() => (overlay.value === null ? null : comics.find((entry) => entry.id === overlay.value) ?? null), [comics, overlay.value]);
@@ -63,7 +62,7 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
   useEffect(() => {
     if (!memory.state?.scrollY) return;
     const targetY = memory.state.scrollY;
-    
+
     const handle = window.requestAnimationFrame(() => {
       window.scrollTo({ top: targetY });
     });
@@ -90,34 +89,8 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
     };
   }, [saveCurrentState]);
 
-  const bands = useMemo(() => {
-    const values = new Map<number, string>();
-    comics.forEach((comic) => {
-      comic.bandIds.forEach((bandId) => {
-        values.set(bandId, t(locale, "cards.allBands"));
-      });
-    });
-    return [...values.keys()].sort((a, b) => a - b);
-  }, [comics, locale]);
-
+  const { bands, bandCharacters } = useCollectibleOptions(comics, selectedBands);
   const bandNamesMap = useMemo(() => new Map(initialBandNames), [initialBandNames]);
-
-  const bandCharacters = useMemo(() => {
-    if (selectedBands.length === 0) return [];
-    const filteredChars: { id: number; name: string }[] = [];
-    comics.forEach((comic) => {
-      comic.characterIds.forEach((charId, idx) => {
-        const isSelectedBand = comic.bandIds.some((bId) => selectedBands.includes(bId));
-        if (isSelectedBand) {
-          const name = comic.characterNames[idx] || "";
-          if (!filteredChars.some((c) => c.id === charId)) {
-            filteredChars.push({ id: charId, name });
-          }
-        }
-      });
-    });
-    return filteredChars.sort((a, b) => a.id - b.id);
-  }, [comics, selectedBands]);
 
   const filteredComics = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -139,7 +112,7 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
     const nextBands = selectedBands.includes(bandId)
       ? selectedBands.filter((id) => id !== bandId)
       : [...selectedBands, bandId];
-    
+
     setSelectedBands(nextBands);
 
     if (nextBands.length === 0) {
@@ -185,7 +158,7 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
       resetLabel={t(locale, "filter.reset")}
       expandLabel={t(locale, "filter.expand")}
     >
-      <BandFilter
+      <BandFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "cards.band")}
         bands={bands}
         selectedBands={selectedBands}
@@ -194,7 +167,7 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
         onReset={handleBandReset}
       />
 
-      <CharacterFilter
+      <CharacterFilter allLabel={t(locale, "search.kinds.all")}
         title={t(locale, "nav.items.characters")}
         characters={bandCharacters}
         selectedCharacters={selectedCharacters}
@@ -217,64 +190,44 @@ export default function ComicsExplorer({ locale, servers, initialComics, initial
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <>
-        <section className="min-w-0" aria-live="polite">
-          {filteredComics.length === 0 ? (
-            <EmptyState locale={locale} onReset={resetFilters} />
-          ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {sortedEntries.map((comic) => (
-                <button
-                  key={comic.id}
-                  type="button"
-                  onClick={() => {
-                    saveCurrentState();
-                    overlay.open(comic.id);
-                  }}
-                  className="mn-list-card group flex flex-col min-w-0 overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1 text-left"
-                  data-list-item-id={comic.id}
-                  aria-label={comic.name}
-                >
-                  <div className="aspect-[928/778] w-full flex items-center justify-center overflow-hidden bg-surface-container border-b-[1.5px] border-outline-variant">
-                    <img className="h-full w-full object-cover group-hover:scale-[1.02] transition duration-300" src={comic.imageUrl} alt={comic.name} loading="lazy" />
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col justify-between">
-                    <div>
-                      <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface">{comic.name}</h3>
-                      <p className="mt-1.5 text-label-small text-on-surface-variant">#{comic.id}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <section className="min-w-0" aria-live="polite">
+        {filteredComics.length === 0 ? (
+          <EmptyState locale={locale} onReset={resetFilters} />
+        ) : (
+          <CollectibleGrid
+            items={sortedEntries}
+            kind="comic"
+            onOpen={(id) => {
+              saveCurrentState();
+              overlay.open(id);
+            }}
+          />
+        )}
+      </section>
 
-        <CollectibleOverlay
-          locale={locale}
-          servers={servers}
-          entry={selectedComic}
-          onClose={overlay.close}
-          title={selectedComic?.name ?? ""}
-          closeLabel={t(locale, "actions.close")}
-          results={sortedEntries}
-          toImage={toImage}
-          onNavigate={overlay.open}
-          frame="wide"
-          characters={selectedComic ? selectedComic.characterIds.map((id, index) => ({ id, name: selectedComic.characterNames[index] ?? "" })) : []}
-        />
-      </>
+      <CollectibleOverlay
+        locale={locale}
+        servers={servers}
+        entry={selectedComic}
+        onClose={overlay.close}
+        title={selectedComic?.name ?? ""}
+        closeLabel={t(locale, "actions.close")}
+        results={sortedEntries}
+        toImage={toImage}
+        onNavigate={overlay.open}
+        frame="wide"
+        characters={selectedComic ? selectedComic.characterIds.map((id, index) => ({ id, name: selectedComic.characterNames[index] ?? "" })) : []}
+      />
     </ServerScope>
   );
 }
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "comics.emptyTitle")}</h3>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "comics.emptyDescription")}</p>
-      <button type="button" onClick={onReset} className="md3-button md3-button--tonal mt-6">
+    <div className="py-6 text-center">
+      <h3 className="text-subtitle">{t(locale, "comics.emptyTitle")}</h3>
+      <button type="button" onClick={onReset} className="button button-flat mt-2">
         {t(locale, "comics.reset")}
       </button>
     </div>

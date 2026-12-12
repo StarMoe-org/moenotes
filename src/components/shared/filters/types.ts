@@ -13,10 +13,7 @@ export interface CharacterOption {
 }
 
 export interface CommonFilterProps {
-  /** Optional section header title */
   title?: string;
-  /** Label for the ALL button, defaults to "ALL" */
-  allLabel?: string;
-  /** Optional extra class name for container */
+  allLabel: string;
   className?: string;
 }

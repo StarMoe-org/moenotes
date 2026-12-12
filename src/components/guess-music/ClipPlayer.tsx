@@ -1,5 +1,6 @@
 "use client";
 
+import CircularProgress from "@mui/material/CircularProgress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
@@ -9,32 +10,21 @@ import GuessIcon from "./GuessIcon";
 
 type PlayerStatus = "loading" | "blocked" | "ready" | "playing" | "ended" | "error";
 
-/** The elapsed-time label updates in tenths of a second. */
 const LABEL_STEP = 0.1;
 
 export interface ClipPlayerProps {
   locale: AppLocale;
-  /** The clip of the current round; null hides the player content. */
   clip: ClipRequest | null;
-  /** The next round's clip, preloaded once the current one is ready. */
   nextClip?: ClipRequest | null;
-  /** Start playing as soon as the clip is ready. */
   autoPlay: boolean;
-  /** Sound started (the round timer starts here). */
   onStarted: (clipStart: number) => void;
-  /** The audio could not be loaded. */
   onError: () => void;
 }
 
-/**
- * Plays exactly `clipSeconds` of a song from the clip start. Autoplays when it can and falls back to a play button;
- * the clip can be replayed at will. The audio stops when the player unmounts.
- */
 export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted, onError }: ClipPlayerProps) {
   const tr = (key: string, params?: Record<string, string | number>) => t(locale, `guessMusic.player.${key}`, params);
   const engineRef = useRef<ClipAudioEngine | null>(null);
   const clipKey = clip?.key ?? null;
-  // State belongs to one clip: a new clip reads as loading until its own state arrives.
   const [player, setPlayer] = useState<{ key: string | null; status: PlayerStatus; progress: number }>({ key: null, status: "loading", progress: 0 });
   const status: PlayerStatus = player.key === clipKey ? player.status : "loading";
   const progress = player.key === clipKey ? player.progress : 0;
@@ -51,7 +41,6 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
     });
   }, []);
 
-  // One engine per mounted player.
   useEffect(() => {
     const engine = new ClipAudioEngine();
     const currentKey = () => latest.current.clip?.key ?? null;
@@ -59,7 +48,6 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
       onPlaying: (clipStart) => {
         const key = currentKey();
         if (key === null) return;
-        // The site's music player would play over the clip.
         pauseSitePlayer();
         update(key, { status: "playing" });
         latest.current.onStarted(clipStart);
@@ -68,7 +56,6 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
         const key = currentKey();
         const seconds = latest.current.clip?.clipSeconds ?? 0;
         if (key === null || seconds <= 0) return;
-        // Tenths are plenty for the label, and keep re-renders far below the frame rate.
         const steps = seconds / LABEL_STEP;
         update(key, { progress: fraction >= 1 ? 1 : Math.floor(fraction * steps + 1e-6) / steps });
       },
@@ -118,7 +105,6 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
     };
   }, [clipKey, play, update]);
 
-  // Preload the next round once the current clip no longer competes for bandwidth.
   const nextKey = nextClip?.key ?? null;
   const nextRef = useRef(nextClip);
   useEffect(() => {
@@ -138,7 +124,6 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
     void play(clip.key);
   };
 
-  // Autoplay refused: the button is the only way on, so give it the focus nobody else holds.
   const buttonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (status !== "blocked") return;
@@ -152,14 +137,14 @@ export default function ClipPlayer({ locale, clip, nextClip, autoPlay, onStarted
   const label = status === "blocked" ? "tapToPlay" : status === "error" ? "failed" : playing ? "playing" : status === "ended" ? "ended" : status === "loading" ? "loading" : "ready";
 
   return (
-    <section className="gm-panel gm-player" aria-label={tr("label")}>
+    <section className="paper gm-panel gm-player" aria-label={tr("label")}>
       {status === "loading" ? (
-        <span className="gm-spinner" role="img" aria-label={tr("loading")} />
+        <CircularProgress size={32} aria-label={tr("loading")} />
       ) : (
         <button
           ref={buttonRef}
           type="button"
-          className={`gm-play md3-state${playing ? " is-playing" : ""}${status === "blocked" ? " is-waiting" : ""}`}
+          className={`gm-play interactive${playing ? " is-playing" : ""}`}
           onClick={handlePlay}
           disabled={status === "error"}
           aria-label={tr(status === "ended" || playing ? "replay" : "play")}

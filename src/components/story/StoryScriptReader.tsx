@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import Fade from "@mui/material/Fade";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import type { ParsedStoryScript, StoryLine, StoryVideo } from "@/lib/story/parser";
@@ -24,7 +23,6 @@ function findCharacterId(
 ): number | null {
   if (!speakerName) return null;
 
-  // 1. Try direct matching with speakerId
   if (speakerId) {
     const directMatch = characters.find(
       (c) => c.nameTextID === speakerId || c.shortNameTextID === speakerId
@@ -32,7 +30,6 @@ function findCharacterId(
     if (directMatch) return directMatch.id;
   }
 
-  // 2. Localized name comparison (short name and full name)
   const nameToCompare = speakerName.trim().toLowerCase();
   const resolveText = (id: string) => localizeMasterText(textMap.get(id), locale);
 
@@ -48,7 +45,6 @@ function findCharacterId(
     }
   }
 
-  // 3. Substring match on ID key
   if (speakerId) {
     const idToCompare = speakerId.toLowerCase();
     for (const c of characters) {
@@ -62,10 +58,8 @@ function findCharacterId(
   return null;
 }
 
-/** Timeline entries with a clip's subtitles and a chat window's messages gathered under them. */
 type StoryBlock =
   | { kind: "line"; line: number }
-  /** `telop` is the time/place card line that names the scene, shown as the scene's label instead of its own line. */
   | { kind: "background"; url: string; scene: number; name?: string; telop?: number }
   | { kind: "blank" }
   | { kind: "still"; url: string; caption?: string }
@@ -105,7 +99,6 @@ function buildBlocks(script: ParsedStoryScript): StoryBlock[] {
   return blocks;
 }
 
-/** The background each line is spoken over (undefined on a blank screen or before the first background). */
 function backgroundsOfLines(script: ParsedStoryScript): Array<string | undefined> {
   const result: Array<string | undefined> = [];
   let current: string | undefined;
@@ -117,7 +110,6 @@ function backgroundsOfLines(script: ParsedStoryScript): Array<string | undefined
   return result;
 }
 
-/** The clip's subtitle playing at `time`, as a line index. */
 function cueLineAt(lines: StoryLine[], clipLines: number[], time: number): number | undefined {
   return clipLines.find((index) => {
     const cue = lines[index]?.cue;
@@ -130,12 +122,9 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   script: ParsedStoryScript;
   characters: RawStoryCharacter[];
   texts: RawText[];
-  /** The player dock sits above page chrome, or above a modal. Only a page reader turns the page into the scene while autoplaying. */
   layer: "page" | "modal";
-  /** Renders above the script; receives the reader's controls (autoplay only while it is not running), or null when there are none. */
   renderHeader?: (controls: ReactNode) => ReactNode;
 }) {
-  // The parser writes server-neutral file URLs; the script plays the surrounding server's files.
   const { server } = useContentServerScope();
   const script = useMemo(() => moveReleaseUrls(neutralScript, server), [neutralScript, server]);
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(null);
@@ -143,13 +132,11 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const [isAutoplayMode, setIsAutoplayMode] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showBackgrounds, setShowBackgrounds] = useState(false);
-  // The clip whose playback drives the active line (its subtitles have no voice files).
   const [drivingClip, setDrivingClip] = useState<number | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRefs = useRef(new Map<number, HTMLVideoElement>());
 
-  // Refs to prevent stale closure issues in async callbacks
   const activeLineIndexRef = useRef<number | null>(null);
   const isAutoplayModeRef = useRef(false);
   const isPlayingRef = useRef(false);
@@ -172,7 +159,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   );
   const hasBackgrounds = blocks.some((block) => block.kind === "background");
 
-  // Sync state values to refs synchronously on change
   useEffect(() => {
     activeLineIndexRef.current = activeLineIndex;
   }, [activeLineIndex]);
@@ -193,7 +179,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     setShowBackgrounds(safeGetLocalStorage(SHOW_BACKGROUNDS_KEY) === "1");
   }, []);
 
-  // Clean up audio and clips on unmount
   useEffect(() => {
     const videos = videoRefs.current;
     return () => {
@@ -208,7 +193,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     };
   }, []);
 
-  // Sync playback rate
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
@@ -238,7 +222,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     activeLineIndexRef.current = null;
   };
 
-  // Autoplay advance logic
   const advanceLine = () => {
     const currentIndex = activeLineIndexRef.current;
     const currentScript = scriptRef.current;
@@ -251,7 +234,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     }
   };
 
-  // Text-only line delays (narration, chat messages, and clip subtitles whose clip cannot play)
   useEffect(() => {
     if (activeLineIndex === null || !isPlaying || !isAutoplayMode) return;
     const line = script.lines[activeLineIndex];
@@ -261,7 +243,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     const charCount = line.text.length;
     const delay = Math.max(2000, charCount * 80);
     const timer = setTimeout(() => {
-      // Only advance if we are still on this line and still in autoplay
       if (activeLineIndexRef.current === activeLineIndex && isAutoplayModeRef.current) {
         advanceLine();
       }
@@ -269,7 +250,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     return () => clearTimeout(timer);
   }, [activeLineIndex, isPlaying, isAutoplayMode, script, drivingClip]);
 
-  // Scroll active line into view; while a clip plays its subtitles, the clip stays in view instead
   useEffect(() => {
     if (activeLineIndex === null) return;
     const line = script.lines[activeLineIndex];
@@ -277,13 +257,12 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     const timer = setTimeout(() => {
       const element = document.getElementById(`story-line-${activeLineIndex}`);
       if (element) {
-        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        element.scrollIntoView({ block: "center" });
       }
     }, 100);
     return () => clearTimeout(timer);
   }, [activeLineIndex, drivingClip, script]);
 
-  // Plays a clip from a subtitle: resumes when the clip is already inside it, else seeks (the first subtitle starts the clip).
   const playClipLine = (video: HTMLVideoElement, line: StoryLine, index: number) => {
     const cue = line.cue!;
     const first = clipLines.get(line.videoId!)?.[0] === index;
@@ -292,7 +271,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     audioRef.current?.pause();
     if (drivingClipRef.current !== line.videoId) {
       stopClip();
-      video.scrollIntoView({ behavior: "smooth", block: "center" });
+      video.scrollIntoView({ block: "center" });
     }
     setDriving(line.videoId!);
     video.playbackRate = playbackRate;
@@ -385,7 +364,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       const nextIndex = (activeLineIndexRef.current ?? 0) + 1;
       const currentScript = scriptRef.current;
       if (nextIndex < currentScript.lines.length) {
-        // Natural small pause between voice clips
         setTimeout(() => {
           if (isAutoplayModeRef.current) {
             playLine(nextIndex);
@@ -403,7 +381,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const clipEvents = {
-    // The subtitle on screen becomes the active line while the clip drives playback.
     onTimeUpdate: (videoId: number, time: number) => {
       if (drivingClipRef.current !== videoId) return;
       const index = cueLineAt(scriptRef.current.lines, clipLines.get(videoId) ?? [], time);
@@ -412,7 +389,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         setActiveLineIndex(index);
       }
     },
-    // Starting a clip from its own controls stops the voice; during autoplay the clip takes over.
     onPlay: (videoId: number) => {
       if (drivingClipRef.current === videoId) return;
       audioRef.current?.pause();
@@ -461,7 +437,6 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     return urls;
   };
 
-  // While autoplaying, the page becomes the scene: the active line's background fills the viewport, faded.
   const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null;
   const immersiveBackground = immersive ? lineBackgrounds[activeLineIndex] : undefined;
   const nextBackground = immersive ? lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && url !== immersiveBackground) : undefined;
@@ -481,7 +456,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
           setIsAutoplayMode(true);
           playLine(activeLineIndex ?? 0);
         }}
-        className="md3-button md3-button--filled"
+        className="button button-primary"
       >
         <svg className="fill-current" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M8 5v14l11-7z" />
@@ -494,7 +469,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         type="button"
         aria-pressed={showBackgrounds}
         onClick={toggleBackgrounds}
-        className="md3-button md3-button--outlined"
+        className="button button-outline"
       >
         <svg className="fill-current" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20 4H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1zm-1 12.6-4.3-4.3a1 1 0 0 0-1.4 0L10 15.6l-1.3-1.3a1 1 0 0 0-1.4 0L5 16.6V6h14v10.6zM8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" />
@@ -514,14 +489,13 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     onToggle: () => handleTogglePlay(index),
   });
 
-  return <div className="group/story relative flex flex-col pb-28" data-immersive={immersive || undefined}>
+  return <div className={`relative flex min-w-0 flex-col ${isAutoplayMode ? "pb-28" : ""}`} data-immersive={immersive || undefined}>
     <audio
       ref={audioRef}
       preload="none"
       onEnded={handleAudioEnded}
     />
 
-    {/* Preload container */}
     <div className="hidden" aria-hidden="true">
       {getNextPreloadUrls(activeLineIndex).map((url) => (
         <audio key={url} src={url} preload="auto" />
@@ -529,13 +503,18 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       {nextBackground && <img src={nextBackground} alt="" />}
     </div>
 
-    {layer === "page" && <ImmersiveBackdrop active={immersive} url={immersiveBackground} />}
+    {immersiveBackground && (
+      <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
+        <img src={immersiveBackground} alt="" className="size-full object-cover" />
+        <div className="absolute inset-0 bg-page/60" />
+      </div>
+    )}
 
     {renderHeader
       ? renderHeader(controls || null)
-      : controls && <div className="mb-4 flex items-center justify-between border-b border-outline-variant pb-4">{controls}</div>}
+      : controls && <div className="mb-2 border-b border-divider pb-2">{controls}</div>}
 
-    <div className="space-y-3">{blocks.map((block, blockIndex) => {
+    <div className="divide-y divide-divider rounded-[2px] bg-paper [overflow-wrap:anywhere]">{blocks.map((block, blockIndex) => {
       switch (block.kind) {
         case "background":
           return <SceneBackground
@@ -566,46 +545,38 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         default:
           return script.lines[block.line]?.kind === "telop"
             ? <TelopLine key={`line-${block.line}`} {...lineProps(block.line)} />
-            : <LineCard key={`line-${block.line}`} {...lineProps(block.line)} />;
+            : <DialogueLine key={`line-${block.line}`} {...lineProps(block.line)} />;
       }
     })}</div>
 
-    {/* Floating Player Dock */}
     {isAutoplayMode && activeLineIndex !== null && (
-      <div className={`fixed bottom-6 left-1/2 ${layer === "modal" ? "z-[60]" : "z-[33]"} w-[92%] max-w-[480px] -translate-x-1/2 overflow-hidden rounded-shape-lg bg-surface-container-high shadow-elevation-3 transition-all duration-300`}>
-        {/* Progress Bar at top edge of the pill */}
-        <div className="h-1 w-full bg-outline-variant">
-          <div
-            className="h-full bg-primary transition-all duration-300"
-            style={{
-              width: `${((activeLineIndex + 1) / script.lines.length) * 100}%`
-            }}
-          />
+      <div
+        className={`fixed inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] mx-auto max-w-[480px] overflow-hidden rounded-[2px] bg-paper shadow-floating ${layer === "modal" ? "z-[60]" : "z-[33]"}`}
+        role="group"
+        aria-label={t(locale, "story.ui.autoplay")}
+      >
+        <div className="h-1 bg-divider" aria-hidden="true">
+          <div className="h-full bg-primary" style={{ width: `${((activeLineIndex + 1) / script.lines.length) * 100}%` }} />
         </div>
-
-        {/* Controller */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
-          {/* Left Navigation and Play */}
-          <div className="flex items-center gap-1">
-            {/* Prev Button */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 p-1">
+          <div className="flex items-center">
             <button
               type="button"
               disabled={activeLineIndex === 0}
               onClick={() => activeLineIndex > 0 && playLine(activeLineIndex - 1)}
-              className="md3-icon-button"
-              aria-label="Previous line"
+              className="icon-button"
+              aria-label={t(locale, "storyPlayer.previous")}
             >
               <svg className="fill-current" viewBox="0 0 24 24">
                 <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>
               </svg>
             </button>
 
-            {/* Big circular Play/Pause button */}
             <button
               type="button"
               onClick={handleTogglePlayState}
-              className="md3-icon-button md3-icon-button--filled"
-              aria-label={isPlaying ? "Pause autoplay" : "Start autoplay"}
+              className="icon-button button-primary"
+              aria-label={t(locale, isPlaying ? "storyPlayer.controls.pause" : "storyPlayer.controls.play")}
             >
               {isPlaying ? (
                 <svg className="fill-current" viewBox="0 0 24 24">
@@ -618,13 +589,12 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
               )}
             </button>
 
-            {/* Next Button */}
             <button
               type="button"
               disabled={activeLineIndex === script.lines.length - 1}
               onClick={() => activeLineIndex < script.lines.length - 1 && playLine(activeLineIndex + 1)}
-              className="md3-icon-button"
-              aria-label="Next line"
+              className="icon-button"
+              aria-label={t(locale, "storyPlayer.controls.next")}
             >
               <svg className="fill-current" viewBox="0 0 24 24">
                 <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
@@ -632,19 +602,16 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
             </button>
           </div>
 
-          {/* Middle dialogue status info */}
-          <div className="flex flex-col items-center justify-center text-center">
-            <span className="text-label-medium text-primary">
+          <div className="order-first flex min-w-0 basis-full flex-wrap justify-center gap-x-2 text-center sm:order-none sm:basis-auto sm:flex-col">
+            <span className="text-caption text-primary">
               {isPlaying ? t(locale, "story.ui.playing") : t(locale, "story.ui.paused")}
             </span>
-            <span className="mt-0.5 text-label-medium text-on-surface">
+            <span className="text-caption tabular-nums text-ink">
               {t(locale, "story.ui.line", { current: activeLineIndex + 1, total: script.lines.length })}
             </span>
           </div>
 
-          {/* Right speed select and exit cross */}
           <div className="flex items-center gap-1">
-            {/* Speed toggle */}
             <button
               type="button"
               onClick={() => {
@@ -655,12 +622,11 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
                   return 1;
                 });
               }}
-              className="md3-button md3-button--text md3-button--small min-w-12 tabular-nums"
+              className="button button-flat button-small min-w-12 tabular-nums"
             >
-              {playbackRate}x
+              {playbackRate}×
             </button>
 
-            {/* Close Cross */}
             <button
               type="button"
               onClick={() => {
@@ -673,8 +639,8 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
                   audioRef.current.src = "";
                 }
               }}
-              className="md3-icon-button"
-              aria-label="Close player"
+              className="icon-button"
+              aria-label={t(locale, "actions.close")}
             >
               <svg className="fill-current" viewBox="0 0 24 24">
                 <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
@@ -700,17 +666,13 @@ interface LineViewProps {
 function RichText({ line }: { line: StoryLine }) {
   if (!line.rich) return <>{line.text}</>;
   return <>{line.rich.map((run, index) => {
-    const className = [run.bold && "font-black", run.italic && "italic", run.underline && "underline", run.strike && "line-through"].filter(Boolean).join(" ");
+    const className = [run.bold && "font-medium", run.italic && "italic", run.underline && "underline", run.strike && "line-through"].filter(Boolean).join(" ");
     return <span key={index} className={className || undefined} style={run.scale ? { fontSize: `${run.scale}em`, lineHeight: 1.3 } : undefined}>
       {run.ruby ? <ruby>{run.text}<rp>(</rp><rt className="text-[0.55em]">{run.ruby}</rt><rp>)</rp></ruby> : run.text}
     </span>;
   })}</>;
 }
 
-/**
- * A dialogue line's speaker label: the game masks some speakers (？？？ before an identity is revealed) and
- * hides others (a letter or broadcast with no name), so the real name is annotated in parentheses.
- */
 function speakerLabel(line: StoryLine, locale: AppLocale): string {
   if (!line.speaker) return "";
   if (line.speakerStatus === 1) return t(locale, "story.ui.speakerMasked", { name: line.speaker });
@@ -718,37 +680,35 @@ function speakerLabel(line: StoryLine, locale: AppLocale): string {
   return line.speaker;
 }
 
-function LineCard({ index, line, characterId, isActive, isPlaying, locale, onToggle }: LineViewProps) {
+function DialogueLine({ index, line, characterId, isActive, isPlaying, locale, onToggle }: LineViewProps) {
   const assetUrl = useAssetUrl();
-  return <article
-    id={`story-line-${index}`}
-    onClick={onToggle}
-    className={`rounded-shape-md border p-4 cursor-pointer transition-colors ${ isActive ? "border-transparent bg-secondary-container group-data-[immersive]/story:bg-secondary-container/90" : "md3-state border-outline-variant bg-surface-container-low group-data-[immersive]/story:bg-surface-container-low/72" } group-data-[immersive]/story:backdrop-blur-sm`}
-  >
-    <div className="mb-1.5 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        {characterId && (
-          <img src={assetUrl(getCharacterFaceIconUrl(characterId))} alt={line.speaker} className={`h-6 w-6 rounded-full border bg-surface-container-highest object-cover transition-all ${isActive ? "border-primary scale-110" : "border-outline-variant"}`} />
-        )}
-        <strong className={`text-body-medium transition-colors duration-300 ${isActive ? "text-primary font-black" : "text-on-surface-variant font-bold"}`}>
+  return (
+    <button
+      type="button"
+      id={`story-line-${index}`}
+      onClick={onToggle}
+      aria-current={isActive ? "true" : undefined}
+      className="interactive block w-full p-2 text-left aria-[current=true]:bg-primary-light sm:px-4"
+    >
+      <span className="mb-1 flex min-h-6 items-center gap-2">
+        {characterId && <img src={assetUrl(getCharacterFaceIconUrl(characterId))} alt="" className="size-6 shrink-0 rounded-full object-cover" />}
+        <span className={`min-w-0 flex-1 text-label ${isActive ? "text-primary" : "text-muted"}`}>
           {speakerLabel(line, locale) || t(locale, "story.ui.narration")}
-        </strong>
-      </div>
-      {line.voiceUrls[0] && (
-        <VoicePlayButton
-          isPlaying={isPlaying}
-          onClick={onToggle}
-        />
-      )}
-    </div>
-    <p className={`whitespace-pre-wrap leading-7 transition-all duration-300 ${isActive ? "text-on-surface font-semibold" : "text-on-surface"}`}><RichText line={line} /></p>
-  </article>;
+        </span>
+        {line.voiceUrls[0] && (
+          <>
+            <span className="sr-only">{t(locale, isPlaying ? "storyPlayer.controls.pause" : "storyPlayer.controls.play")}</span>
+            <svg className="size-5 shrink-0 fill-current text-primary" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={isPlaying ? "M6 19h4V5H6v14zm8-14v14h4V5h-4z" : "M8 5v14l11-7z"} />
+            </svg>
+          </>
+        )}
+      </span>
+      <span className="block whitespace-pre-wrap text-base leading-6 text-ink"><RichText line={line} /></span>
+    </button>
+  );
 }
 
-/**
- * Lets an image hide itself when it fails, e.g. a still the game references but does not ship. A failure before
- * hydration fires no onError, so the ref also checks the element once it is attached.
- */
 function useImageFailed(url: string) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const onError = () => setFailedUrl(url);
@@ -758,35 +718,12 @@ function useImageFailed(url: string) {
   return [failedUrl === url, onError, ref] as const;
 }
 
-/** The page behind the reader while autoplaying: the scene's background, faded under the page color. */
-function ImmersiveBackdrop({ active, url }: { active: boolean; url: string | undefined }) {
-  // Keep the previous scene under the new one while it fades in.
-  const [scenes, setScenes] = useState<string[]>([]);
-  useEffect(() => {
-    if (url) setScenes((current) => (current.at(-1) === url ? current : [...current.slice(-1), url]));
-  }, [url]);
-  return <Fade in={active} timeout={800} mountOnEnter unmountOnExit>
-    <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
-      {scenes.map((scene) => (
-        <Fade key={scene} in appear timeout={800}>
-          <img src={scene} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover blur-[2px]" />
-        </Fade>
-      ))}
-      <div className="absolute inset-0 bg-surface/60" />
-    </div>
-  </Fade>;
-}
-
-/**
- * A scene change: a slim marker named by the scene's time/place card (or numbered), which opens into the background;
- * the background itself while backgrounds are shown. A marker that carries the card is also that line in autoplay.
- */
 function SceneBackground({ url, label, expanded, line, isActive }: { url: string; label: string; expanded: boolean; line: number | undefined; isActive: boolean }) {
   const [opened, setOpened] = useState(false);
   const [failed, onError, ref] = useImageFailed(url);
   const id = line === undefined ? undefined : `story-line-${line}`;
   if (!failed && (expanded || opened)) {
-    return <figure id={id} className={`relative overflow-hidden rounded-shape-lg border bg-surface-container-highest ${isActive ? "border-primary ring-1 ring-primary/30" : "border-outline-variant"}`}>
+    return <figure id={id} className={`relative overflow-hidden bg-track ${isActive ? "outline-2 outline-primary" : ""}`}>
       <img
         ref={ref}
         src={url}
@@ -794,46 +731,50 @@ function SceneBackground({ url, label, expanded, line, isActive }: { url: string
         loading="lazy"
         decoding="async"
         onError={onError}
-        onClick={expanded ? undefined : () => setOpened(false)}
-        className={`aspect-[3/1] w-full object-cover ${expanded ? "" : "cursor-zoom-out"}`}
+        className="aspect-[3/1] w-full object-cover"
       />
-      <figcaption className="absolute bottom-3 left-3 rounded-shape-sm bg-inverse-surface/80 px-3 py-1 text-label-medium text-inverse-on-surface">{label}</figcaption>
+      {!expanded && <button type="button" className="absolute inset-0 cursor-zoom-out" aria-label={label} aria-expanded onClick={() => setOpened(false)} />}
+      <figcaption className="pointer-events-none absolute bottom-2 left-2 rounded-[2px] bg-black/75 px-2 py-1 text-caption text-white">{label}</figcaption>
     </figure>;
   }
-  return <div id={id} className="flex items-center gap-3 py-1">
-    <span className="h-px flex-1 bg-outline-variant/60" aria-hidden="true" />
+  return <div id={id} className="flex items-center gap-2 py-1">
+    <span className="h-px flex-1 bg-divider/60" aria-hidden="true" />
     <button
       type="button"
       disabled={failed}
+      aria-expanded={false}
       onClick={() => setOpened(true)}
-      className={`md3-button md3-button--small max-w-[80%] ${isActive ? "md3-button--filled" : "md3-button--tonal"}`}
+      className={`button button-small max-w-[80%] ${isActive ? "button-primary" : "button-secondary"}`}
     >
       <svg className="fill-current" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M20 4H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1zm-1 12.6-4.3-4.3a1 1 0 0 0-1.4 0L10 15.6l-1.3-1.3a1 1 0 0 0-1.4 0L5 16.6V6h14v10.6zM8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" />
       </svg>
       <span className="truncate">{label}</span>
     </button>
-    <span className="h-px flex-1 bg-outline-variant/60" aria-hidden="true" />
+    <span className="h-px flex-1 bg-divider/60" aria-hidden="true" />
   </div>;
 }
 
-/** A time/place card that does not open a scene: centered, like the game shows it. */
 function TelopLine({ index, line, isActive, onToggle }: LineViewProps) {
-  return <p
-    id={`story-line-${index}`}
-    onClick={onToggle}
-    className={`mx-auto w-fit max-w-full cursor-pointer whitespace-pre-wrap rounded-full border px-4 py-1.5 text-center text-label-large transition-colors duration-300 ${isActive ? "border-primary bg-secondary-container text-primary" : "border-outline-variant/30 bg-surface-container-low text-on-surface-variant"}`}
-  >
-    <RichText line={line} />
-  </p>;
+  return (
+    <button
+      id={`story-line-${index}`}
+      type="button"
+      onClick={onToggle}
+      aria-current={isActive ? "true" : undefined}
+      className="interactive block min-h-10 w-full whitespace-pre-wrap p-2 text-center text-label text-muted aria-[current=true]:bg-primary-light aria-[current=true]:text-primary-text"
+    >
+      <RichText line={line} />
+    </button>
+  );
 }
 
 function SceneStill({ url, caption }: { url: string; caption: string | undefined }) {
   const [failed, onError, ref] = useImageFailed(url);
   if (failed) return null;
-  return <figure className="overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low shadow-elevation-1">
-    <img ref={ref} src={url} alt={caption ?? ""} width={1920} height={1080} loading="lazy" decoding="async" onError={onError} className="h-auto w-full bg-surface-container-highest" />
-    {caption && <figcaption className="whitespace-pre-line border-t border-outline-variant px-4 py-3 text-body-medium leading-6 text-on-surface-variant">{caption}</figcaption>}
+  return <figure className="min-w-0 overflow-hidden">
+    <img ref={ref} src={url} alt={caption ?? ""} width={1920} height={1080} loading="lazy" decoding="async" onError={onError} className="h-auto w-full bg-track" />
+    {caption && <figcaption className="whitespace-pre-line border-t border-divider p-2 text-sm sm:px-4 leading-6 text-muted">{caption}</figcaption>}
   </figure>;
 }
 
@@ -845,7 +786,6 @@ interface ClipEvents {
   register: (videoId: number, video: HTMLVideoElement | null) => void;
 }
 
-/** WebVTT for a clip's subtitles, timed from the script. */
 function clipSubtitles(lines: StoryLine[]): string {
   const time = (seconds: number) => {
     const ms = Math.round(seconds * 1000);
@@ -868,22 +808,18 @@ function ClipBlock({ video, lineIndices, lineProps, locale, events }: {
 }) {
   const [failed, setFailed] = useState(false);
   const [trackUrl, setTrackUrl] = useState<string | null>(null);
-  // The subtitle on screen, highlighted however the clip was started.
   const [onScreen, setOnScreen] = useState<number | undefined>(undefined);
-  // The player shows the subtitles; the list opens on request, or by itself when the clip cannot play.
   const [listOpen, setListOpen] = useState(false);
   const trackRef = useRef<HTMLTrackElement | null>(null);
   const items = lineIndices.map(lineProps);
   const lines = items.map((item) => item.line);
   const subtitles = clipSubtitles(lines);
 
-  // The subtitle track is a blob URL, so it only exists in the browser.
   useEffect(() => {
     if (!lines.some((line) => line.cue)) return;
     const url = URL.createObjectURL(new Blob([subtitles], { type: "text/vtt" }));
     setTrackUrl(url);
     return () => URL.revokeObjectURL(url);
-    // The WebVTT text captures everything the track depends on.
   }, [subtitles]);
 
   // A track added after load is not shown by default.
@@ -891,16 +827,16 @@ function ClipBlock({ video, lineIndices, lineProps, locale, events }: {
     if (trackUrl && trackRef.current) trackRef.current.track.mode = "showing";
   }, [trackUrl]);
 
-  return <section className="overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low shadow-elevation-1">
-    <header className="flex min-w-0 items-center gap-2 border-b border-outline-variant px-4 py-2.5">
+  return <section className="min-w-0 overflow-hidden">
+    <header className="flex min-w-0 items-center gap-2 border-b border-divider p-2 sm:px-4">
       <svg className="h-4 w-4 shrink-0 fill-current text-primary" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z" />
       </svg>
-      <span className="shrink-0 text-label-medium text-primary">{t(locale, "story.ui.clip")}</span>
-      {video.note && <span lang="ja" className="truncate text-body-small text-on-surface-variant">{video.note}</span>}
+      <span className="shrink-0 text-caption text-primary">{t(locale, "story.ui.clip")}</span>
+      {video.note && <span lang="ja" className="truncate text-caption text-muted">{video.note}</span>}
     </header>
     {failed ? (
-      <p className="grid place-items-center bg-surface-container-highest p-8 text-center text-label-large text-on-surface-variant" style={{ aspectRatio: `${video.width} / ${video.height}` }}>
+      <p className="grid place-items-center bg-track p-4 text-center text-label text-muted" style={{ aspectRatio: `${video.width} / ${video.height}` }}>
         {t(locale, "story.ui.clipUnavailable")}
       </p>
     ) : (
@@ -930,21 +866,21 @@ function ClipBlock({ video, lineIndices, lineProps, locale, events }: {
       </video>
     )}
     {items.length > 0 && !failed && (
-      <div className="flex justify-center border-t border-outline-variant p-1.5">
+      <div className="flex justify-center border-t border-divider p-1.5">
         <button
           type="button"
           aria-expanded={listOpen}
           onClick={() => setListOpen((open) => !open)}
-          className="md3-button md3-button--text md3-button--small"
+          className="button button-flat button-small"
         >
           {listOpen ? t(locale, "story.ui.hideSubtitleList") : t(locale, "story.ui.showSubtitleList", { count: items.length })}
-          <svg className={`fill-current transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+          <svg className={`fill-current ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
             <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
           </svg>
         </button>
       </div>
     )}
-    {items.length > 0 && (listOpen || failed) && <ol className="divide-y divide-outline-variant/15 border-t border-outline-variant">
+    {items.length > 0 && (listOpen || failed) && <ol className="divide-y divide-divider border-t border-divider">
       {items.map((item, position) => <ClipLine key={item.index} {...item} onScreen={onScreen === position} />)}
     </ol>}
   </section>;
@@ -952,30 +888,33 @@ function ClipBlock({ video, lineIndices, lineProps, locale, events }: {
 
 function ClipLine({ index, line, characterId, isActive, onScreen, onToggle }: LineViewProps & { onScreen: boolean }) {
   const assetUrl = useAssetUrl();
-  return <li
-    id={`story-line-${index}`}
-    onClick={onToggle}
-    className={`flex cursor-pointer items-start gap-3 px-4 py-2.5 transition-colors duration-300 ${isActive || onScreen ? "bg-primary/8" : "hover:bg-primary/3"}`}
-  >
-    {characterId
-      ? <img src={assetUrl(getCharacterFaceIconUrl(characterId))} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-full border border-outline-variant bg-surface-container-highest object-cover" />
-      : <span className="h-6 w-6 shrink-0" aria-hidden="true" />}
-    <p className="min-w-0 text-body-medium leading-6">
-      {line.speaker && <strong className={`mr-2 font-black ${isActive ? "text-primary" : "text-on-surface-variant"}`}>{line.speaker}</strong>}
-      <span className={`whitespace-pre-wrap ${isActive ? "font-semibold text-on-surface" : "text-on-surface"}`}><RichText line={line} /></span>
-    </p>
-  </li>;
+  return (
+    <li id={`story-line-${index}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-current={isActive || onScreen ? "true" : undefined}
+        className="interactive flex min-h-10 w-full items-start gap-2 p-2 text-left aria-[current=true]:bg-primary-light sm:px-4"
+      >
+        {characterId && <img src={assetUrl(getCharacterFaceIconUrl(characterId))} alt="" className="size-6 shrink-0 rounded-full object-cover" />}
+        <span className="min-w-0 whitespace-pre-wrap text-sm leading-6">
+          {line.speaker && <span className="mr-2 font-medium text-primary">{line.speaker}</span>}
+          <RichText line={line} />
+        </span>
+      </button>
+    </li>
+  );
 }
 
 function ChatBlock({ title, locale, children }: { title: string; locale: AppLocale; children: ReactNode }) {
-  return <section className="mx-auto w-full max-w-lg overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-high shadow-elevation-1">
-    <header className="flex items-center gap-2 border-b border-outline-variant bg-surface-container-low px-4 py-2.5">
+  return <section className="mx-auto w-full max-w-lg bg-subtle">
+    <header className="flex items-center gap-2 border-b border-divider bg-paper p-2 sm:px-4">
       <svg className="h-4 w-4 shrink-0 fill-current text-primary" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H8l-4 4V5a1 1 0 0 1 1-1z" />
       </svg>
-      <span className="truncate text-label-large text-on-surface">{title || t(locale, "story.ui.chat")}</span>
+      <span className="truncate text-label text-ink">{title || t(locale, "story.ui.chat")}</span>
     </header>
-    <ol className="space-y-3 p-4">{children}</ol>
+    <ol className="space-y-2 p-2">{children}</ol>
   </section>;
 }
 
@@ -983,45 +922,29 @@ function ChatBubble({ index, line, characterId, isActive, onToggle }: LineViewPr
   const outgoing = line.chat?.outgoing ?? false;
   const assetUrl = useAssetUrl();
   const avatar = assetUrl(line.chat?.iconUrl ?? (characterId ? getCharacterFaceIconUrl(characterId) : undefined)) || undefined;
-  return <li id={`story-line-${index}`} onClick={onToggle} className={`flex cursor-pointer items-end gap-2 ${outgoing ? "flex-row-reverse" : ""}`}>
-    <ChatAvatar url={avatar} name={line.speaker} />
-    <div className={`flex min-w-0 max-w-[80%] flex-col ${outgoing ? "items-end" : "items-start"}`}>
-      {!outgoing && line.speaker && <span className="mb-1 px-1 text-label-small text-on-surface-variant">{line.speaker}</span>}
-      <p className={`whitespace-pre-wrap rounded-shape-lg border px-3.5 py-2 text-body-medium leading-6 text-on-surface transition-all duration-300 ${outgoing ? "rounded-br-md bg-secondary-container" : "rounded-bl-md bg-surface-container-low"} ${isActive ? "border-primary ring-1 ring-primary/30" : "border-outline-variant"}`}>
-        <RichText line={line} />
-      </p>
-    </div>
-  </li>;
+  return (
+    <li id={`story-line-${index}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-current={isActive ? "true" : undefined}
+        className={`flex w-full items-end gap-2 text-left ${outgoing ? "flex-row-reverse" : ""}`}
+      >
+        <ChatAvatar url={avatar} name={line.speaker} />
+        <span className={`flex min-w-0 max-w-[80%] flex-col ${outgoing ? "items-end" : "items-start"}`}>
+          {!outgoing && line.speaker && <span className="mb-1 px-1 text-caption text-muted">{line.speaker}</span>}
+          <span className={`whitespace-pre-wrap rounded-[2px] p-2 text-sm leading-6 ${outgoing ? "bg-primary-light text-primary-text" : "bg-paper text-ink"} ${isActive ? "outline-2 outline-primary" : ""}`}>
+            <RichText line={line} />
+          </span>
+        </span>
+      </button>
+    </li>
+  );
 }
 
 function ChatAvatar({ url, name }: { url: string | undefined; name: string }) {
   const [failed, onError, ref] = useImageFailed(url ?? "");
-  const className = "h-8 w-8 shrink-0 rounded-full border border-outline-variant bg-surface-container-highest";
+  const className = "h-8 w-8 shrink-0 rounded-full border border-divider bg-track";
   if (url && !failed) return <img ref={ref} src={url} alt="" loading="lazy" onError={onError} className={`${className} object-cover`} />;
-  return <span className={`${className} grid place-items-center text-label-medium text-on-surface-variant`} aria-hidden="true">{Array.from(name)[0] ?? ""}</span>;
-}
-
-function VoicePlayButton({ isPlaying, onClick }: { isPlaying: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className="md3-icon-button md3-icon-button--tonal md3-icon-button--small"
-      aria-label={isPlaying ? "Pause voice" : "Play voice"}
-      aria-pressed={isPlaying}
-    >
-      {isPlaying ? (
-        <svg className="fill-current" viewBox="0 0 24 24">
-          <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-        </svg>
-      ) : (
-        <svg className="fill-current" viewBox="0 0 24 24">
-          <path d="M8 5v14l11-7z" />
-        </svg>
-      )}
-    </button>
-  );
+  return <span className={`${className} grid place-items-center text-caption text-muted`} aria-hidden="true">{Array.from(name)[0] ?? ""}</span>;
 }

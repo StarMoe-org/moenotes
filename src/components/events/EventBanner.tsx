@@ -14,7 +14,6 @@ interface Props {
   className?: string;
 }
 
-/** An event's 7:3 artwork: its event/chapter banner, or else its top-screen art / logo scene. */
 export default function EventBanner({ event, alt, eager = false, className = "" }: Props) {
   if (event.bannerUrl || (!event.backgroundUrl && !event.logoUrl)) {
     return <BannerImage src={event.bannerUrl} alt={alt} fallback={event.name} eager={eager} className={className} />;
@@ -22,7 +21,6 @@ export default function EventBanner({ event, alt, eager = false, className = "" 
   return <EventScene event={event} alt={alt} eager={eager} className={`aspect-[7/3] ${className}`} />;
 }
 
-/** The event's top-screen art (4:3, its characters on the left) with the logo over the right side. */
 export function EventScene({ event, alt, eager = false, className = "" }: Props) {
   const assetUrl = useAssetUrl();
   const background = assetUrl(event.backgroundUrl);
@@ -33,8 +31,8 @@ export function EventScene({ event, alt, eager = false, className = "" }: Props)
   const hasLogo = Boolean(logo) && !failed.has(logo);
 
   return (
-    <div className={`relative overflow-hidden bg-surface-container-highest ${className}`.trim()}>
-      {hasBackground ? (
+    <div className={`relative overflow-hidden bg-track ${className}`.trim()}>
+      {hasBackground && (
         <img
           className="absolute inset-0 h-full w-full object-cover object-[30%_35%]"
           src={background}
@@ -44,13 +42,10 @@ export function EventScene({ event, alt, eager = false, className = "" }: Props)
           decoding="async"
           onError={() => fail(background)}
         />
-      ) : (
-        <div className="md3-placeholder absolute inset-0" aria-hidden="true" />
       )}
-      {hasBackground && <div className="absolute inset-y-0 right-0 w-3/5 bg-gradient-to-l from-black/30 to-transparent" aria-hidden="true" />}
       {hasLogo ? (
         <img
-          className="absolute right-[4%] top-1/2 w-[42%] max-w-[30rem] -translate-y-1/2 object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.35)]"
+          className="absolute inset-y-0 right-[4%] h-full w-[42%] max-w-[30rem] object-contain"
           src={logo}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
@@ -58,7 +53,7 @@ export function EventScene({ event, alt, eager = false, className = "" }: Props)
           onError={() => fail(logo)}
         />
       ) : (
-        <span className={`absolute right-[5%] top-1/2 line-clamp-3 max-w-[45%] -translate-y-1/2 text-right text-title-large sm:text-headline-small ${hasBackground ? "text-white drop-shadow" : "text-on-surface"}`}>{event.name}</span>
+        <span className={`absolute bottom-2 right-2 line-clamp-3 max-w-[60%] rounded-[2px] px-2 py-1 text-right text-label sm:text-subtitle ${hasBackground ? "bg-black/75 text-white" : "text-ink"}`}>{event.name}</span>
       )}
     </div>
   );

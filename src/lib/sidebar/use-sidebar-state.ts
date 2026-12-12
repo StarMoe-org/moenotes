@@ -1,6 +1,3 @@
-/**
- * React hook for sidebar state — useSyncExternalStore wrapper around sidebar-store.
- */
 import { useSyncExternalStore, useCallback } from "react";
 import {
   getSidebarOpen,
@@ -9,10 +6,6 @@ import {
   subscribeSidebarState,
 } from "./sidebar-store";
 
-/**
- * Hook to access and control desktop sidebar open state.
- * Returns [open, toggle, setOpen] tuple.
- */
 export function useSidebarState(): readonly [
   open: boolean,
   toggle: () => void,
@@ -21,7 +14,7 @@ export function useSidebarState(): readonly [
   const open = useSyncExternalStore<boolean>(
     subscribeSidebarState,
     getSidebarOpen,
-    getSidebarOpen, // SSR snapshot
+    () => true,
   );
 
   const handleToggle = useCallback(() => {

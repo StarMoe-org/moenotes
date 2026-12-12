@@ -23,8 +23,8 @@ export function LevelControl({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <span id={labelId} className="text-title-small text-on-surface-variant">{t(locale, "cards.growth.level")}</span>
-        <span className="text-label-large tabular-nums text-on-surface">{t(locale, "cards.growth.levelValue", { level, limit })}</span>
+        <span id={labelId} className="text-label text-muted">{t(locale, "cards.growth.level")}</span>
+        <span className="text-label tabular-nums text-ink">{t(locale, "cards.growth.levelValue", { level, limit })}</span>
       </div>
       <div className="flex items-center gap-2.5">
         <RoundButton label={t(locale, "cards.growth.decrease")} disabled={level <= 1} onClick={() => update(level - 1)}>
@@ -37,8 +37,8 @@ export function LevelControl({
           value={level}
           onChange={(event) => update(Number(event.target.value))}
           aria-labelledby={labelId}
-          className="md3-range min-w-0 flex-1"
-          style={{ "--md3-range-progress": `${progress}%` } as React.CSSProperties}
+          className="range min-w-0 flex-1"
+          style={{ "--range-progress": `${progress}%` } as React.CSSProperties}
         />
         <RoundButton label={t(locale, "cards.growth.increase")} disabled={level >= limit} onClick={() => update(level + 1)}>
           <path strokeLinecap="round" d="M12 5v14M5 12h14" />
@@ -47,7 +47,7 @@ export function LevelControl({
           type="button"
           disabled={level >= limit}
           onClick={() => update(limit)}
-          className="md3-button md3-button--text"
+          className="button button-flat"
         >
           {t(locale, "cards.growth.max")}
         </button>
@@ -56,7 +56,6 @@ export function LevelControl({
   );
 }
 
-/** Segmented step picker (training, awaken, skill level): the shared LevelSwitch. */
 export function StepControl({
   label,
   value,
@@ -73,7 +72,6 @@ export function StepControl({
   return <LevelSwitch label={label} value={value} options={options} formatOption={formatOption} onChange={onChange} />;
 }
 
-/** Unknown observations remain nullable; an unverified level ceiling never creates a Max action. */
 export function ObservedLevelControl({ locale, value, onChange, label, limit }: {
   locale: AppLocale; value: number | null; onChange: (value: number | null) => void; label?: string | undefined; limit?: number | undefined;
 }) {

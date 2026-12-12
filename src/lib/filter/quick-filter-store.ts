@@ -43,11 +43,14 @@ function readSessionPreference(): UserPreference {
   return memoryPreference;
 }
 
+export function filterDrawerState(preference: boolean | null, docked: boolean, wide: boolean, hasFilters: boolean) {
+  const isOpen = hasFilters && (preference ?? wide);
+  return { isOpen, isDocked: docked };
+}
+
 function updateSnapshot(): QuickFilterStoreState {
-  const pref = readSessionPreference();
-  const isDocked = currentIsDocked;
   const hasFilters = currentFilterContent !== null;
-  const isOpen = pref !== null ? pref : currentOpensDocked;
+  const { isOpen, isDocked } = filterDrawerState(readSessionPreference(), currentIsDocked, currentOpensDocked, hasFilters);
 
   if (
     cachedSnapshot.filterContent === currentFilterContent &&
@@ -113,22 +116,11 @@ function subscribe(callback: () => void) {
 
 function syncDocumentFilterState() {
   if (typeof document === "undefined") return;
-  const pref = readSessionPreference();
-  const open = pref !== null ? pref : currentOpensDocked;
-  const hasFilters = currentFilterContent !== null;
-  const isDockedOpen = Boolean(open && currentIsDocked && hasFilters);
-
-  const root = document.documentElement;
-  // The docked filter sheet's width becomes --mn-filter-offset (src/styles/tokens.css).
-  root.dataset.filterDrawer = isDockedOpen ? "open" : "closed";
-  // The filter button hides while the sheet is open, modal or docked; the head script sets the same before paint
-  // (src/lib/filter/bootstrap.ts), so the button is not shown only to disappear when an open sheet comes back.
-  root.dataset.filterOpen = open ? "true" : "false";
+  const { isOpen, isDocked } = cachedSnapshot;
+  document.documentElement.dataset.filterDrawer = isOpen && isDocked ? "open" : "closed";
 }
 
 export function registerFilters(title: string, content: ReactNode) {
-  // A page can register no sheet (the main story has chapters, not filters). Its title must not linger in the store:
-  // the next page's button would show it until that page registers its own.
   currentFilterContent = content ?? null;
   currentFilterTitle = content == null ? "" : title;
   updateSnapshot();
@@ -158,9 +150,7 @@ export function toggleFilterDrawer() {
   writeSessionPreference(!currentOpen);
 }
 
-// The sheet docks beside the content from 1024px, but opens by itself only from 1600px: next to the 17rem navigation
-// drawer its 20rem would leave a narrower window too little room for the list. Until the reader opens or closes it,
-// the sheet follows the width.
+// Leave room for the results when both drawers are docked.
 if (typeof window !== "undefined") {
   const docks = window.matchMedia("(min-width: 1024px)");
   const opensDocked = window.matchMedia("(min-width: 1600px)");
@@ -208,10 +198,6 @@ export function useQuickFilterState(): QuickFilterStoreState & {
   );
 }
 
-/**
- * Register filter content from an explorer page.
- * Automatically unregisters when unmounted.
- */
 export function useQuickFilter(title: string, content: ReactNode, deps: React.DependencyList = []) {
   useEffect(() => {
     registerFilters(title, content);

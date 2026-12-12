@@ -6,7 +6,6 @@ import type { GameServer } from "@/config/game-api";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
-import GameServerSwitch from "@/components/shared/GameServerSwitch";
 import NewsCategoryBadge from "@/components/news/NewsCategoryBadge";
 import {
   NEWS_CATEGORIES,
@@ -33,9 +32,8 @@ type Load =
 
 type Filter = "all" | NewsCategory;
 
-/** In-game announcements of one server, from rankd; `?server=` picks the server so links can name one. */
 export default function NewsExplorer({ locale }: Props) {
-  const [server, setServer] = useGameServer(locale, () => {
+  const server = useGameServer(locale, () => {
     const requested = new URLSearchParams(window.location.search).get("server");
     return isGameServer(requested) ? requested : null;
   });
@@ -64,13 +62,15 @@ export default function NewsExplorer({ locale }: Props) {
     return () => controller.abort();
   }, [server, attempt]);
 
-  const pickServer = (next: GameServer) => {
-    setServer(next);
+  useEffect(() => {
+    if (!server) return;
     setFilter("all");
     const url = new URL(window.location.href);
-    url.searchParams.set("server", next);
-    window.history.replaceState(window.history.state, "", url);
-  };
+    if (url.searchParams.has("server") && url.searchParams.get("server") !== server) {
+      url.searchParams.set("server", server);
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [server]);
 
   const items = load.state === "ready" ? load.items : [];
   const counts = useMemo(() => {
@@ -82,45 +82,42 @@ export default function NewsExplorer({ locale }: Props) {
   const detailPath = localizePath(getRoutePathById("news-detail"), locale);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <GameServerSwitch locale={locale} value={server} onChange={pickServer} />
-        {load.state === "ready" && load.fetchedAt !== null && (
-          <span className="text-label-small text-on-surface-variant">
-            {t(locale, "news.checkedAgo", { time: formatAge(load.fetchedAt, load.serverTime ?? load.fetchedAt, locale) })}
-          </span>
-        )}
-      </div>
+    <div className="space-y-4">
+      {load.state === "ready" && load.fetchedAt !== null && (
+        <p className="text-caption text-muted">
+          {t(locale, "news.checkedAgo", { time: formatAge(load.fetchedAt, load.serverTime ?? load.fetchedAt, locale) })}
+        </p>
+      )}
 
       {load.state === "ready" && items.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t(locale, "news.categoryLabel")}>
+        <div className="tabs" role="group" aria-label={t(locale, "news.categoryLabel")}>
           {(["all", ...NEWS_CATEGORIES] as const).filter((key) => key === "all" || counts.has(key)).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setFilter(key)}
               aria-pressed={filter === key}
-              className={`rounded-full border px-3 py-1 text-label-medium transition ${ filter === key ? "border-primary bg-secondary-container text-primary" : "border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface" }`}
+              className="tab"
             >
               {t(locale, `news.category.${key}`)}
-              <span className="ml-1.5 font-mono opacity-70">{key === "all" ? items.length : counts.get(key)}</span>
+              <span className="ml-2 font-mono opacity-70">{key === "all" ? items.length : counts.get(key)}</span>
             </button>
           ))}
         </div>
       )}
 
       {load.state === "loading" && (
-        <SiriusLoader locale={locale} label={t(locale, "news.loading")} className="md3-surface min-h-72" />
+        <SiriusLoader locale={locale} label={t(locale, "news.loading")} className="paper min-h-40" />
       )}
 
       {load.state === "error" && (
-        <div className="md3-surface p-8 text-center" role="alert">
-          <p className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, `news.errors.${load.kind}`)}</p>
-          <p className="mx-auto mt-2 max-w-lg text-body-medium leading-7 text-on-surface-variant">{t(locale, `news.errors.${load.kind}Hint`)}</p>
+        <div className="paper p-4 text-center" role="alert">
+          <p className="text-subtitle text-ink">{t(locale, `news.errors.${load.kind}`)}</p>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-7 text-muted">{t(locale, `news.errors.${load.kind}Hint`)}</p>
           <button
             type="button"
             onClick={() => setAttempt((value) => value + 1)}
-            className="md3-button md3-button--filled mt-5"
+            className="button button-primary mt-4"
           >
             {t(locale, "news.retry")}
           </button>
@@ -128,11 +125,11 @@ export default function NewsExplorer({ locale }: Props) {
       )}
 
       {load.state === "ready" && items.length === 0 && (
-        <div className="md3-surface p-8 text-center text-label-large text-on-surface-variant">{t(locale, "news.empty")}</div>
+        <div className="paper p-4 text-center text-label text-muted">{t(locale, "news.empty")}</div>
       )}
 
       {server && shown.length > 0 && (
-        <ul className="grid gap-3">
+        <ul className="paper divide-y divide-divider">
           {shown.map((item) => (
             <li key={item.id}>
               <NewsListItem
@@ -155,10 +152,10 @@ function NewsListItem({ locale, server, item, href, updated }: { locale: AppLoca
   const end = parseGameSeconds(item.endAt);
   const [bannerFailed, setBannerFailed] = useState(false);
   return (
-    <a href={href} className="md3-surface group flex gap-4 overflow-hidden p-3 transition sm:p-4">
+    <a href={href} className="interactive group flex min-w-0 items-center gap-2 p-2 sm:gap-4 sm:px-4">
       {item.bannerUrl && !bannerFailed && (
         <img
-          className="hidden aspect-[2/1] w-44 shrink-0 rounded-shape-md border border-outline-variant object-cover sm:block"
+          className="aspect-[2/1] w-20 shrink-0 rounded-[2px] object-cover sm:w-36"
           src={item.bannerUrl}
           alt=""
           loading="lazy"
@@ -166,16 +163,16 @@ function NewsListItem({ locale, server, item, href, updated }: { locale: AppLoca
           onError={() => setBannerFailed(true)}
         />
       )}
-      <div className="min-w-0 flex-1 space-y-2">
+      <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <NewsCategoryBadge locale={locale} category={newsCategory(item.category)} />
           {updated && (
-            <span className="rounded-full bg-category1-container px-2 py-0.5 text-label-small text-on-surface-variant">{t(locale, "news.updated")}</span>
+            <span className="text-caption text-primary">{t(locale, "news.updated")}</span>
           )}
         </div>
-        <p className="text-label-large leading-6 text-on-surface group-hover:text-primary sm:text-title-medium">{item.title}</p>
+        <p className="text-label text-ink [overflow-wrap:anywhere] group-hover:text-primary">{item.title}</p>
         {start !== null && (
-          <p className="text-label-small text-on-surface-variant">
+          <p className="text-caption text-muted">
             {formatServerSchedule(start, end, server, locale)}
           </p>
         )}

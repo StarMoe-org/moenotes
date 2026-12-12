@@ -5,14 +5,12 @@ import { rovingStep } from "@/components/shared/PrimaryTabs";
 import { DEFAULT_ACCENT } from "@/config/settings";
 import { getBandSmallIconWhiteUrl, getCharacterFaceIconUrl } from "@/lib/cards/assets";
 import type { ThemeBandColor } from "@/lib/masterdata/build-settings";
-import { MD3_DEFAULT_SEED } from "@/lib/md3/scheme";
+import { DEFAULT_BLUE } from "@/lib/theme/palette";
 
 export interface AccentChoice {
   id: string;
   value: string;
-  /** Full accessible label (e.g. "MyGO!!!!! · Chihaya Anon"). */
   label: string;
-  /** Concise label shown in section headers (e.g. "Chihaya Anon"). */
   displayLabel: string;
   color: string;
   icon?: string | undefined;
@@ -48,7 +46,7 @@ export function buildAccentCatalogue({
     value: DEFAULT_ACCENT,
     label: defaultLabel,
     displayLabel: defaultLabel,
-    color: MD3_DEFAULT_SEED,
+    color: DEFAULT_BLUE,
   };
 
   const rows: AccentBandRow[] = bands.map((band) => {
@@ -102,17 +100,12 @@ export interface AccentColorPickerProps {
   ringOffsetClass?: string | undefined;
 }
 
-/**
- * Material 3 theme seed picker offering the default MoeNotes blue, every band's main color (with its white emblem),
- * and every playable character's main color (with their face portrait on their color), arranged as one compact row
- * per band (`[Band | 5 Members]`) with full roving-tabindex radio navigation.
- */
 export default function AccentColorPicker({
   label,
   catalogue,
   value,
   onChange,
-  ringOffsetClass = "ring-offset-surface-container-low",
+  ringOffsetClass = "ring-offset-paper",
 }: AccentColorPickerProps) {
   const { defaultChoice, rows, allChoices } = catalogue;
   const normalizedValue = normalizeChoiceValue(value);
@@ -159,15 +152,15 @@ export default function AccentColorPicker({
           title={defaultChoice.label}
           tabIndex={defaultSelected || selectedIndex < 0 ? 0 : -1}
           onClick={() => onChange(defaultChoice.value)}
-          className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border pl-2 pr-3.5 text-label-large transition-colors duration-200 ease-standard ${
+          className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded border pl-2 pr-3.5 text-label transition-colors duration-200 ease-out ${
             defaultSelected
-              ? "border-primary bg-secondary-container text-on-secondary-container ring-[2px] ring-primary/35"
-              : "border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container"
+              ? "border-primary bg-primary-light text-primary-text"
+              : "border-divider bg-paper text-ink hover:bg-subtle"
           }`}
         >
           <span
             aria-hidden="true"
-            className="h-5 w-5 shrink-0 rounded-full border border-outline-variant/60"
+            className="h-5 w-5 shrink-0 rounded-full border border-divider/60"
             style={{ backgroundColor: defaultChoice.color }}
           />
           <span>{defaultChoice.displayLabel}</span>
@@ -189,7 +182,7 @@ export default function AccentColorPicker({
               />
               {row.characters.length > 0 && (
                 <>
-                  <span aria-hidden="true" className="h-6 w-px shrink-0 bg-outline-variant/80" />
+                  <span aria-hidden="true" className="h-6 w-px shrink-0 bg-divider/80" />
                   <div className="flex flex-wrap items-center gap-1.5 min-[380px]:gap-2 sm:gap-2.5">
                     {row.characters.map((character, idx) => {
                       const choiceIndex = charIndices[idx]!;
@@ -238,10 +231,10 @@ function SwatchRadio({
       tabIndex={tabIndex}
       onClick={() => onSelect(choice.value)}
       // 50%, not a full radius: a radius far past what shows cannot be interpolated into the selected corners.
-      className={` relative grid h-9 w-9 shrink-0 cursor-pointer place-items-center overflow-hidden border-2 transition-[border-radius] duration-300 ease-standard min-[380px]:h-10 min-[380px]:w-10 sm:h-11 sm:w-11 ${
+      className={` relative grid h-9 w-9 shrink-0 cursor-pointer place-items-center overflow-hidden border-2 transition-[border-radius] duration-300 ease-out min-[380px]:h-10 min-[380px]:w-10 sm:h-11 sm:w-11 ${
         selected
-          ? `rounded-shape-lg ring-[3px] ring-primary ring-offset-2 ${ringOffsetClass}`
-          : "rounded-[50%] hover:rounded-shape-lg"
+          ? `rounded ring-[3px] ring-primary ring-offset-2 ${ringOffsetClass}`
+          : "rounded-[50%] hover:rounded"
       }`}
       style={{ backgroundColor: choice.color, borderColor: choice.color }}
     >

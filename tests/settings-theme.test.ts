@@ -4,9 +4,9 @@ import { runInNewContext } from "node:vm";
 import { storageKeys } from "../src/config/storage";
 import { accentCache, ACCENT_CACHE_VERSION } from "../src/lib/settings/accent";
 import { buildNavGroupBootstrapScript, buildSidebarScrollBootstrapScript, buildThemeBootstrapScript } from "../src/lib/settings/apply-theme";
-import { contrastRatio, MD3_ROLES, roleToKebab } from "../src/lib/md3/roles";
-import { MD3_DEFAULT_SEED, md3Schemes } from "../src/lib/md3/scheme";
-import { buildMd3ColorsCss } from "../src/lib/md3/tokens-css";
+import { contrastRatio, cssName } from "../src/lib/theme/roles";
+import { DEFAULT_BLUE, colorSchemes, colorNames } from "../src/lib/theme/palette";
+import { themeStyles } from "../src/lib/theme/theme-vars";
 import { normalizeSettings, parseSettingsJson } from "../src/lib/settings/schema";
 
 describe("settings", () => {
@@ -23,9 +23,7 @@ describe("settings", () => {
   });
 });
 
-describe("material 3 schemes from band and character colors", () => {
-  // MasterBand.mainColorCode of the five bands and MasterCharacter.mainColorCode of all 25 playable characters
-  // (TW/JP/EN/KR 2026-11), the default seed, plus a very light and a very dark color.
+describe("site colors", () => {
   const bandSeeds = ["#3388BB", "#881144", "#FF7788", "#AA22EE", "#FFAA33"];
   const characterSeeds = [
     // MyGO!!!!!
@@ -39,53 +37,42 @@ describe("material 3 schemes from band and character colors", () => {
     // Ikka Dumb Rock!
     "#FF7700", "#22CCFF", "#448888", "#FF55AA", "#9999FF",
   ];
-  const seeds = [MD3_DEFAULT_SEED, ...bandSeeds, ...characterSeeds, "#FFFF00", "#101010"];
-  // Content / container pairs that carry text: M3 guarantees 4.5:1 for each at standard contrast.
+  const seeds = [DEFAULT_BLUE, ...bandSeeds, ...characterSeeds, "#FFFF00", "#101010", "#000000", "#FFFFFF"];
   const textPairs = [
-    ["onPrimary", "primary"],
-    ["onPrimaryContainer", "primaryContainer"],
-    ["onSecondaryContainer", "secondaryContainer"],
-    ["onTertiaryContainer", "tertiaryContainer"],
-    ["onErrorContainer", "errorContainer"],
-    ["onSurface", "surface"],
-    ["onSurface", "surfaceContainerHighest"],
-    ["onSurfaceVariant", "surfaceContainerHighest"],
-    ["inverseOnSurface", "inverseSurface"],
-    ["onSuccessContainer", "successContainer"],
-    ["onWarningContainer", "warningContainer"],
-    ["onCategory1Container", "category1Container"],
-    ["onCategory5Container", "category5Container"],
-    ["primary", "surfaceContainerLow"],
-    ["error", "surface"],
-    ["success", "surface"],
+    ["onBar", "bar"], ["ink", "page"], ["ink", "paper"], ["muted", "track"], ["inverseInk", "inverse"],
+    ["inverseLink", "inverse"], ["primary", "track"], ["primary", "paper"], ["error", "page"],
+    ...["primary", "secondary", "tertiary", "error", "success", "warning", "category1", "category2", "category3", "category4", "category5"].flatMap(name => [
+      [`${name}Text`, `${name}Light`] as const,
+      [`on${name[0]!.toUpperCase()}${name.slice(1)}`, name] as const,
+    ]),
   ] as const;
 
   test("every scheme carries every role as a hex color", () => {
     for (const seed of seeds) {
-      const schemes = md3Schemes(seed)!;
+      const schemes = colorSchemes(seed)!;
       for (const theme of ["light", "dark"] as const) {
-        for (const role of MD3_ROLES) expect(schemes[theme][role]).toMatch(/^#[0-9a-f]{6}$/);
+        for (const role of colorNames) expect(schemes[theme][role]).toMatch(/^#[0-9a-f]{6}$/);
       }
     }
   });
 
   test("text stays readable on its container in both themes", () => {
     for (const seed of seeds) {
-      const schemes = md3Schemes(seed)!;
+      const schemes = colorSchemes(seed)!;
       for (const theme of ["light", "dark"] as const) {
         const colors = schemes[theme];
         for (const [content, container] of textPairs) {
           expect(contrastRatio(colors[content]!, colors[container]!)).toBeGreaterThanOrEqual(4.5);
         }
-        // Outlines of controls and focus indicators: 3:1 against the surface.
-        expect(contrastRatio(colors.outline!, colors.surface!)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(colors.control!, colors.page!)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(colors.control!, colors.paper!)).toBeGreaterThanOrEqual(3);
       }
     }
   });
 
   test("rejects what is not a color", () => {
-    expect(md3Schemes("default")).toBeNull();
-    expect(md3Schemes("#12345")).toBeNull();
+    expect(colorSchemes("default")).toBeNull();
+    expect(colorSchemes("#12345")).toBeNull();
     expect(accentCache("red")).toBeNull();
   });
 
@@ -96,14 +83,17 @@ describe("material 3 schemes from band and character colors", () => {
     expect(cache.light.primary).not.toBe(cache.dark.primary);
     const script = buildThemeBootstrapScript();
     expect(script).toContain(`cached.version === ${ACCENT_CACHE_VERSION}`);
-    for (const role of MD3_ROLES) expect(script).toContain(`"${role}"`);
+    for (const role of colorNames) expect(script).toContain(`"${role}"`);
     expect(() => new Function(script)).not.toThrow();
   });
 
-  test("the committed default scheme stylesheet is the generator's output", () => {
-    const committed = readFileSync(new URL("../src/styles/md3/colors.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-    expect(committed).toBe(buildMd3ColorsCss());
-    for (const role of MD3_ROLES) expect(committed).toContain(`--md-sys-color-${roleToKebab(role)}:`);
+  test("the first paint includes the same color variables as custom accents", () => {
+    const css = themeStyles();
+    const schemes = colorSchemes(DEFAULT_BLUE)!;
+    for (const role of colorNames) {
+      expect(css).toContain(`${cssName(role)}:${schemes.light[role]}`);
+      expect(css).toContain(`${cssName(role)}:${schemes.dark[role]}`);
+    }
   });
 });
 
@@ -231,7 +221,7 @@ describe("critical inline scripts opt out of Rocket Loader", () => {
   // fold and scroll setup into a visible flip after the server markup has already painted.
   test("theme, navigation and drawer scroll scripts stay synchronous", () => {
     const files: Array<[string, string[]]> = [
-      ["../src/app/layout.tsx", ["mediaQueryCompatScript", "themeScript", "navGroupScript", "accountScript", "filterScript"]],
+      ["../src/app/layout.tsx", ["mediaQueryCompatScript", "themeScript", "navGroupScript", "accountScript"]],
       ["../src/components/shell/AppShell.tsx", ["sidebarScrollScript"]],
     ];
     for (const [path, variables] of files) {

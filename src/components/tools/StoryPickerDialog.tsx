@@ -10,7 +10,6 @@ import { getStoryPlayerArtworkUrl, STORY_SECTIONS, type StoryPlayerEntry, type S
 
 interface StoryPickerDialogProps {
   locale: AppLocale;
-  /** The site's episodes in the story pages' order. */
   entries: readonly StoryPlayerEntry[];
   open: boolean;
   onClose: () => void;
@@ -20,19 +19,13 @@ interface StoryPickerDialogProps {
 
 type OtherCategory = StoryPlayerEntry["category"];
 
-/**
- * The episode picker: the story pages' three lists (main story by chapter, bond stories by pair, the other talks by
- * spot or cast) with each episode's banner and title, a search over all of them, and the current episode marked.
- */
 export default function StoryPickerDialog({ locale, entries, open, onClose, currentId, onSelect }: StoryPickerDialogProps) {
-  // Lives outside the modal body, so the tab and the search survive closing and reopening.
   const [section, setSection] = useState<StorySection>("main");
   const [query, setQuery] = useState("");
   const [others, setOthers] = useState<OtherCategory[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
   const current = useMemo(() => entries.find((entry) => entry.advId === currentId) ?? null, [entries, currentId]);
 
-  // Opening shows the current episode's list (only then: the tabs are the viewer's afterwards).
   useEffect(() => {
     if (open && current) setSection(current.section);
   }, [open]);
@@ -53,7 +46,6 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
 
   useEffect(() => {
     if (!open || currentId === null) return;
-    // After the panel has mounted: bring the current episode into view.
     const frame = requestAnimationFrame(() => {
       listRef.current?.querySelector(`[data-adv-id="${currentId}"]`)?.scrollIntoView({ block: "center" });
     });
@@ -67,9 +59,9 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
 
   return (
     <Modal isOpen={open} onClose={onClose} title={t(locale, "storyPlayer.chooseStory")} closeLabel={t(locale, "actions.close")} size="xl">
-      <div className="space-y-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <div role="tablist" aria-label={t(locale, "storyPlayer.sections")} className="flex min-w-0 shrink-0 gap-1 overflow-x-auto rounded-full border border-outline-variant bg-surface-container p-1 [scrollbar-width:none]">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" aria-label={t(locale, "storyPlayer.sections")} className="tabs min-w-0">
             {STORY_SECTIONS.map((key) => (
               <button
                 key={key}
@@ -77,16 +69,16 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
                 role="tab"
                 aria-selected={section === key}
                 onClick={() => setSection(key)}
-                className={`inline-flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-label-medium transition sm:px-4 sm:text-label-large ${ section === key ? "bg-primary text-white " : "text-on-surface-variant hover:text-on-surface" }`}
+                className="tab"
               >
                 {t(locale, `story.categories.${key}`)}
-                <span className={`font-mono text-label-small ${section === key ? "text-white/80" : "text-on-surface-variant"}`}>{counts[key]}</span>
+                <span className="text-caption tabular-nums">{counts[key]}</span>
               </button>
             ))}
           </div>
-          <label className="relative min-w-0 flex-1">
+          <label className="relative min-w-0 flex-1 basis-48">
             <span className="sr-only">{t(locale, "filter.search")}</span>
-            <svg className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <svg className="pointer-events-none absolute inset-y-0 left-2 my-auto size-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
             </svg>
             <input
@@ -94,14 +86,14 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t(locale, "storyPlayer.searchPlaceholder")}
-              className="w-full min-w-0 rounded-full border border-outline-variant bg-surface-container py-2 pl-11 pr-4 text-body-medium text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-primary/20"
+              className="text-field h-10 pl-8"
             />
           </label>
         </div>
 
         {section === "other" && otherCategories.length > 1 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label={t(locale, "storyPlayer.categoryTitle")}>
-            <FilterButton active={others.length === 0} onClick={() => setOthers([])}>ALL</FilterButton>
+            <FilterButton active={others.length === 0} onClick={() => setOthers([])}>{t(locale, "search.kinds.all")}</FilterButton>
             {otherCategories.map((category) => (
               <FilterButton
                 key={category}
@@ -114,15 +106,15 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
           </div>
         )}
 
-        <div ref={listRef} role="tabpanel" aria-label={t(locale, `story.categories.${section}`)} className="space-y-4">
+        <div ref={listRef} role="tabpanel" aria-label={t(locale, `story.categories.${section}`)} className="space-y-2">
           {groups.length === 0 ? (
-            <div className="rounded-shape-lg border border-dashed border-outline-variant bg-surface-container-low p-8 text-center">
-              <p className="text-label-large text-on-surface-variant">{t(locale, "storyPlayer.noMatches")}</p>
+            <div className="p-4 text-center">
+              <p className="text-label text-muted">{t(locale, "storyPlayer.noMatches")}</p>
               {(query || others.length > 0) && (
                 <button
                   type="button"
                   onClick={() => { setQuery(""); setOthers([]); }}
-                  className="md3-button md3-button--outlined md3-button--small mt-3"
+                  className="button button-outline button-small mt-3"
                 >
                   {t(locale, "filter.reset")}
                 </button>
@@ -146,11 +138,6 @@ interface Group {
   entries: StoryPlayerEntry[];
 }
 
-/**
- * The episodes of each group, in the order the groups first appear (the entries come in the story pages' order): a
- * chapter or a bond pair; the other talks by type, as the story pages' other list shows them. Every group is listed
- * once (its key is the list's React key).
- */
 function groupEntries(entries: readonly StoryPlayerEntry[]): Group[] {
   const groups = new Map<string, Group>();
   for (const entry of entries) {
@@ -167,7 +154,6 @@ function groupEntries(entries: readonly StoryPlayerEntry[]): Group[] {
 
 function EpisodeGroup({ locale, group, currentId, onPick }: { locale: AppLocale; group: Group; currentId: number | null; onPick: (advId: number) => void }) {
   const title = group.title || categoryLabel(locale, group.entries[0]?.category ?? "other");
-  // A chapter's main, another and extra episodes each number from 1: listed as separate runs, as on the story pages.
   const runs = group.section === "main" || group.section === "event"
     ? (["main", "another", "extra"] as const)
       .map((kind) => ({ kind, entries: group.entries.filter((entry) => (entry.episodeKind ?? "main") === kind) }))
@@ -176,23 +162,23 @@ function EpisodeGroup({ locale, group, currentId, onPick }: { locale: AppLocale;
   const imageUrl = getStoryPlayerArtworkUrl(group.image, locale, group.entries[0]!.assetServer);
 
   return (
-    <section className="overflow-hidden rounded-shape-lg border border-outline-variant bg-surface-container-low">
-      <header className="flex items-center gap-3 border-b-[1.5px] border-outline-variant px-4 py-3">
-        {imageUrl && <HidingImage src={imageUrl} className="aspect-[3/1] w-28 shrink-0 rounded-shape-md border border-outline-variant bg-surface-container-highest object-cover sm:w-36" />}
+    <section className="min-w-0">
+      <header className="flex items-center gap-2 border-b border-divider bg-subtle p-2">
+        {imageUrl && <HidingImage src={imageUrl} className="aspect-[3/1] w-28 shrink-0 rounded-[2px] border border-divider bg-track object-cover sm:w-36" />}
         <div className="min-w-0">
-          {group.subtitle && <p className="truncate text-label-medium text-primary">{group.subtitle}</p>}
-          <h3 className="line-clamp-2 text-label-large text-on-surface sm:text-title-medium">{title}</h3>
+          {group.subtitle && <p className="truncate text-caption text-primary">{group.subtitle}</p>}
+          <h3 className="line-clamp-2 text-label text-ink sm:text-subtitle">{title}</h3>
         </div>
       </header>
-      <div className="space-y-3 bg-surface-container p-3 sm:p-4">
+      <div className="space-y-2">
         {runs.map((run) => (
           <div key={run.kind}>
             {run.kind !== "main" && (
-              <h4 className="mb-2 text-label-medium text-on-surface-variant">
+              <h4 className="mb-2 text-caption text-muted">
                 {t(locale, run.kind === "another" ? "story.ui.anotherStories" : "story.ui.extraStories")}
               </h4>
             )}
-            <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-2">
               {run.entries.map((entry) => (
                 <li key={entry.advId}>
                   <EpisodeOption locale={locale} entry={entry} current={entry.advId === currentId} onPick={() => onPick(entry.advId)} />
@@ -208,7 +194,6 @@ function EpisodeGroup({ locale, group, currentId, onPick }: { locale: AppLocale;
 
 function EpisodeOption({ locale, entry, current, onPick }: { locale: AppLocale; entry: StoryPlayerEntry; current: boolean; onPick: () => void }) {
   const imageUrl = getStoryPlayerArtworkUrl(entry.image, locale, entry.assetServer);
-  // The other talks are listed by type: their spot or cast names them (the site's own episodes, their id).
   const label = entry.section === "other"
     ? entry.category === "other" ? `ADV ${entry.advId}` : entry.groupTitle
     : entry.episodeLabel;
@@ -218,17 +203,17 @@ function EpisodeOption({ locale, entry, current, onPick }: { locale: AppLocale; 
       onClick={onPick}
       data-adv-id={entry.advId}
       aria-current={current ? "true" : undefined}
-      className={`group flex h-full w-full min-w-0 items-center gap-3 rounded-shape-lg border bg-surface-container-low p-2 text-left transition hover:shadow-elevation-1 ${ current ? "border-primary ring-2 ring-primary" : "border-outline-variant" } ${imageUrl ? "" : "px-3"}`}
+      className={`interactive group flex h-full min-h-12 w-full min-w-0 items-center gap-2 border-b border-divider p-2 text-left ${current ? "bg-primary-light text-primary-text" : ""}`}
     >
-      {imageUrl && <HidingImage src={imageUrl} className="h-14 w-24 shrink-0 rounded-shape-md bg-surface-container-highest object-cover" />}
+      {imageUrl && <HidingImage src={imageUrl} className="h-12 w-20 shrink-0 rounded-[2px] bg-track object-cover" />}
       <span className="min-w-0 flex-1">
         {(label || current) && (
-          <span className="flex min-w-0 items-center gap-1.5 text-label-small text-primary">
-            {label && <span className="truncate">{label}{entry.episodeNote && <span className="ml-1.5 font-bold text-on-surface-variant">{entry.episodeNote}</span>}</span>}
-            {current && <span className="shrink-0 rounded-full bg-primary px-1.5 py-px text-label-small text-white">{t(locale, "storyPlayer.playing")}</span>}
+          <span className="flex min-w-0 items-center gap-1.5 text-caption text-primary">
+            {label && <span className="truncate">{label}{entry.episodeNote && <span className="ml-1.5 font-medium text-muted">{entry.episodeNote}</span>}</span>}
+            {current && <span className="shrink-0 text-caption text-primary">{t(locale, "storyPlayer.playing")}</span>}
           </span>
         )}
-        <span className={`mt-0.5 line-clamp-2 text-label-large ${current ? "text-primary" : "text-on-surface group-hover:text-primary"}`}>
+        <span className={`mt-0.5 line-clamp-2 text-label ${current ? "text-primary" : "text-ink group-hover:text-primary"}`}>
           {entry.title || `ADV ${entry.advId}`}
         </span>
       </span>
@@ -236,7 +221,6 @@ function EpisodeOption({ locale, entry, current, onPick }: { locale: AppLocale; 
   );
 }
 
-/** An artwork that leaves the layout when it cannot be loaded (some banners are missing from the asset server). */
 function HidingImage({ src, className }: { src: string; className: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;

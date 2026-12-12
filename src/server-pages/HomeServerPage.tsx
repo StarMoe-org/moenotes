@@ -1,4 +1,5 @@
 import HomeAnnouncement from "@/components/home/HomeAnnouncement";
+import HomeBlog from "@/components/home/HomeBlog";
 import HomeCarousel from "@/components/home/HomeCarousel";
 import HomeHighlights from "@/components/home/HomeHighlights";
 import HomeLayoutEditor from "@/components/home/HomeLayoutEditor";
@@ -10,18 +11,20 @@ import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
 import { feedbackCallLocale, getFeedbackCall } from "@/i18n/announcements/feedback-call";
 import { localizePath } from "@/i18n/routing";
+import { getHomeBlogFeed } from "@/lib/home/blog";
 import { getBuildCards, getBuildHomeData, getBuildMusic, getBuildSupportCards } from "@/lib/masterdata/build-data";
 import { getBuildServers } from "@/lib/masterdata/build-servers";
 import { getNavChildren, getNavigationGroups } from "@/lib/route/registry";
 import { pickFacet, valueForServer } from "@/lib/servers/facets";
 
 export default async function HomeServerPage({ locale }: { locale: AppLocale }) {
-  const [data, servers, music, cards, supportCards] = await Promise.all([
+  const [data, servers, music, cards, supportCards, blog] = await Promise.all([
     getBuildHomeData(locale),
     getBuildServers(),
     getBuildMusic(locale),
     getBuildCards(locale),
     getBuildSupportCards(locale),
+    getHomeBlogFeed(),
   ]);
 
   const slides = pickFacet(data, ["slides"]);
@@ -39,64 +42,55 @@ export default async function HomeServerPage({ locale }: { locale: AppLocale }) 
     supportCards: serversOf(supportCards, listed("latestSupportCards")),
   };
 
-  const shortcuts = getNavigationGroups().flatMap((group) => {
+  return (
+    <>
+      <h1 className="sr-only">{t(locale, "home.heading")}</h1>
+      <HomeLayoutEditor
+        locale={locale}
+        servers={servers}
+        announcement={<HomeAnnouncement call={getFeedbackCall(locale)} lang={HTML_LANG[feedbackCallLocale(locale)]} />}
+        modules={{
+          now: (
+            <section aria-labelledby="home-now">
+              <SectionHeading id="home-now" title={t(locale, "home.now")} />
+              <HomeCarousel locale={locale} home={slides} />
+            </section>
+          ),
+          event: <HomeHighlights locale={locale} home={highlights} module="event" />,
+          birthdays: <HomeHighlights locale={locale} home={highlights} module="birthdays" />,
+          rewards: <HomeUpdates locale={locale} home={updates} module="rewards" />,
+          blog: blog && <HomeBlog locale={locale} feed={blog} />,
+          music: <HomeUpdates locale={locale} home={updates} module="music" availability={availability} />,
+          cards: <HomeUpdates locale={locale} home={updates} module="cards" availability={availability} />,
+          shortcuts: <Shortcuts locale={locale} />,
+        }}
+      />
+    </>
+  );
+}
+
+function Shortcuts({ locale }: { locale: AppLocale }) {
+  const routes = getNavigationGroups().flatMap((group) => {
     const children = getNavChildren(group);
     return children.length > 0 ? children : [group];
   });
 
   return (
-    <div className="pb-4">
-      <h1 className="sr-only">{t(locale, "home.heading")}</h1>
-      <HomeAnnouncement call={getFeedbackCall(locale)} lang={HTML_LANG[feedbackCallLocale(locale)]} />
-      <div className="mb-2 flex justify-end">
-        <HomeLayoutEditor locale={locale} />
-      </div>
-
-      <div className="flex flex-col gap-10" data-density-section="">
-        <section data-home-module="now" aria-labelledby="home-now">
-          <SectionHeading id="home-now" title={t(locale, "home.now")} />
-          <HomeCarousel locale={locale} home={slides} servers={servers} />
-        </section>
-
-        <div data-home-module="event">
-          <HomeHighlights locale={locale} home={highlights} servers={servers} module="event" />
-        </div>
-
-        <div data-home-module="birthdays">
-          <HomeHighlights locale={locale} home={highlights} servers={servers} module="birthdays" />
-        </div>
-
-        <div data-home-module="rewards">
-          <HomeUpdates locale={locale} home={updates} servers={servers} module="rewards" />
-        </div>
-
-        <div data-home-module="music">
-          <HomeUpdates locale={locale} home={updates} servers={servers} module="music" availability={availability} />
-        </div>
-
-        <div data-home-module="cards">
-          <HomeUpdates locale={locale} home={updates} servers={servers} module="cards" availability={availability} />
-        </div>
-
-        <nav data-home-module="shortcuts" aria-labelledby="home-shortcuts">
-          <SectionHeading id="home-shortcuts" title={t(locale, "home.shortcuts")} />
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
-            {shortcuts.map((route) => (
-              <li key={route.id} className="min-w-0">
-                <a
-                  href={localizePath(route.path, locale)}
-                  className="md3-state flex min-h-14 min-w-0 items-center gap-3 rounded-shape-md bg-surface-container-low px-3 text-label-large text-on-surface"
-                >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-secondary-container text-on-secondary-container">
-                    <RouteGlyph icon={route.nav && route.nav.icon ? route.nav.icon : "sparkles"} routeId={route.id} className="h-4 w-4" />
-                  </span>
-                  <span className="truncate">{t(locale, route.labelKey)}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </div>
-    </div>
+    <nav aria-labelledby="home-shortcuts">
+      <SectionHeading id="home-shortcuts" title={t(locale, "home.shortcuts")} />
+      <ul className="paper grid grid-cols-2 gap-px p-1 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+        {routes.map((route) => (
+          <li key={route.id} className="min-w-0">
+            <a
+              href={localizePath(route.path, locale)}
+              className="interactive flex min-h-12 min-w-0 items-center gap-3 px-3 py-2 text-sm text-ink hover:text-primary"
+            >
+              <RouteGlyph icon={route.nav && route.nav.icon ? route.nav.icon : "sparkles"} routeId={route.id} className="h-5 w-5 shrink-0 text-primary" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t(locale, route.labelKey)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

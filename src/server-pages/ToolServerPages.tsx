@@ -89,19 +89,13 @@ export function DeckGuideServerPage({ locale }: { locale: AppLocale }) {
   const badge = (
     <a
       href={localizePath(getRoutePathById("deck"), locale)}
-      className="rounded-full border border-outline-variant px-2 py-0.5 text-body-small text-on-surface-variant"
+      className="button button-flat"
     >
       {t(locale, "deckWorkspace.title")}
     </a>
   );
   return (
-    <PageHeader
-      locale={locale}
-      titleKey="deckWorkspace.deckGuide.title"
-      descriptionKey="deckWorkspace.deckGuide.description"
-      showDescription={false}
-      titleBadge={badge}
-    >
+    <PageHeader locale={locale} titleKey="deckWorkspace.deckGuide.title" titleBadge={badge}>
       <div className="mn-cd">
         <div className="mn-cd-main">
           <DeckEngineNotice locale={locale} />
@@ -119,7 +113,7 @@ export async function DesignSystemServerPage({ locale }: { locale: AppLocale }) 
 
 export function AssetViewerServerPage({ locale }: { locale: AppLocale }) {
   return (
-    <PageHeader locale={locale} titleKey="seo.assetViewer.title" descriptionKey="seo.assetViewer.description">
+    <PageHeader locale={locale} titleKey="nav.items.assetViewer">
       <AssetViewer locale={locale} />
     </PageHeader>
   );
@@ -128,7 +122,7 @@ export function AssetViewerServerPage({ locale }: { locale: AppLocale }) {
 export async function ChartPreview3DServerPage({ locale }: { locale: AppLocale }) {
   const songs = await getBuildMusic(locale);
   return (
-    <PageHeader locale={locale} titleKey="seo.chartPreview.title" descriptionKey="seo.chartPreview.description">
+    <PageHeader locale={locale} titleKey="nav.items.chartPreview">
       <ChartPreview3D locale={locale} songs={songs} />
     </PageHeader>
   );
@@ -158,7 +152,7 @@ export async function Live2DViewerServerPage({ locale }: { locale: AppLocale }) 
     return safe ? [{ id: safe.id, name: safe.name, servers: safe.servers }] : [];
   }).sort((a, b) => a.id - b.id);
   return (
-    <PageHeader locale={locale} titleKey="seo.live2dViewer.title" descriptionKey="seo.live2dViewer.description">
+    <PageHeader locale={locale} titleKey="nav.items.live2dViewer">
       <Live2DViewer locale={locale} servers={servers} characters={pickerCharacters} bands={pickerBands} />
     </PageHeader>
   );
@@ -194,7 +188,7 @@ export async function StoryPlayerServerPage({ locale }: { locale: AppLocale }) {
   }));
 
   return (
-    <PageHeader locale={locale} titleKey="seo.storyPlayer.title" descriptionKey="seo.storyPlayer.description">
+    <PageHeader locale={locale} titleKey="nav.items.storyPlayer">
       <StoryPlayerTool locale={locale} stories={stories} />
     </PageHeader>
   );
@@ -203,7 +197,7 @@ export async function StoryPlayerServerPage({ locale }: { locale: AppLocale }) {
 export async function GuessMusicServerPage({ locale }: { locale: AppLocale }) {
   const [songs, servers] = await Promise.all([getBuildGuessSongs(locale), getBuildServers()]);
   return (
-    <PageHeader locale={locale} titleKey="seo.guessMusic.title" descriptionKey="seo.guessMusic.description">
+    <PageHeader locale={locale} titleKey="nav.items.guessMusic">
       <GuessMusicTool locale={locale} songs={songs} servers={servers} />
     </PageHeader>
   );
@@ -212,7 +206,7 @@ export async function GuessMusicServerPage({ locale }: { locale: AppLocale }) {
 export async function MusicRankingServerPage({ locale }: { locale: AppLocale }) {
   const [songs, deckCards] = await Promise.all([getBuildMusic(locale), getBuildDeckCardLookup(locale)]);
   return (
-    <PageHeader locale={locale} titleKey="seo.musicRanking.title" descriptionKey="seo.musicRanking.description">
+    <PageHeader locale={locale} titleKey="nav.items.musicRanking">
       <MusicRankingTool locale={locale} songs={songs} deckCards={deckCards} />
     </PageHeader>
   );
@@ -221,32 +215,16 @@ export async function MusicRankingServerPage({ locale }: { locale: AppLocale }) 
 export async function SongPuzzleServerPage({ locale }: { locale: AppLocale }) {
   const songs = await getBuildMusic(locale);
   return (
-    <PageHeader locale={locale} titleKey="seo.songPuzzle.title" descriptionKey="seo.songPuzzle.description">
+    <PageHeader locale={locale} titleKey="nav.items.songPuzzle">
       <SongPuzzleTool locale={locale} songs={songs} />
     </PageHeader>
   );
 }
 
-export function ChartDataServerPage({ locale, localizedPathname }: { locale: AppLocale; localizedPathname: string }) {
-  const guide = getChartDataGuide(locale);
-  const badge = (
-    <a
-      href={`${localizedPathname}?v=guide`}
-      className="rounded-full border border-outline-variant px-2 py-0.5 text-body-small text-on-surface-variant"
-      title={t(locale, "chartData.betaHint")}
-    >
-      {t(locale, "chartData.beta")}
-    </a>
-  );
+export function ChartDataServerPage({ locale }: { locale: AppLocale }) {
   return (
-    <PageHeader
-      locale={locale}
-      titleKey="seo.chartData.title"
-      descriptionKey="seo.chartData.description"
-      showDescription={false}
-      titleBadge={badge}
-    >
-      <ChartDataTool locale={locale} guide={guide} />
+    <PageHeader locale={locale} titleKey="nav.items.chartData">
+      <ChartDataTool locale={locale} guide={getChartDataGuide(locale)} />
     </PageHeader>
   );
 }
@@ -265,7 +243,7 @@ export async function EventTrackerServerPage({ locale }: { locale: AppLocale }) 
     ]),
   );
   return (
-    <PageHeader locale={locale} titleKey="seo.eventTracker.title" descriptionKey="seo.eventTracker.description">
+    <PageHeader locale={locale} titleKey="nav.items.eventTracker">
       <EventTracker locale={locale} events={events} songs={songs} deckCards={deckCards} servers={servers} />
     </PageHeader>
   );
@@ -273,7 +251,7 @@ export async function EventTrackerServerPage({ locale }: { locale: AppLocale }) 
 
 export function NewsServerPage({ locale }: { locale: AppLocale }) {
   return (
-    <PageHeader locale={locale} titleKey="seo.news.title" descriptionKey="seo.news.description">
+    <PageHeader locale={locale} titleKey="nav.items.news">
       <NewsExplorer locale={locale} />
     </PageHeader>
   );
@@ -281,7 +259,7 @@ export function NewsServerPage({ locale }: { locale: AppLocale }) {
 
 export function NewsDetailServerPage({ locale }: { locale: AppLocale }) {
   return (
-    <PageHeader locale={locale} titleKey="seo.newsDetail.title" descriptionKey="seo.newsDetail.description">
+    <PageHeader locale={locale} titleKey="news.detailTitle">
       <NewsDetail locale={locale} />
     </PageHeader>
   );
@@ -290,14 +268,12 @@ export function NewsDetailServerPage({ locale }: { locale: AppLocale }) {
 export function SearchServerPage({
   locale,
   titleKey,
-  descriptionKey,
 }: {
   locale: AppLocale;
   titleKey: string;
-  descriptionKey: string;
 }) {
   return (
-    <PageHeader locale={locale} titleKey={titleKey} descriptionKey={descriptionKey}>
+    <PageHeader locale={locale} titleKey={titleKey}>
       <SearchPage locale={locale} />
     </PageHeader>
   );

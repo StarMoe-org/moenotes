@@ -5,6 +5,7 @@ import { getChartDataGuide } from "@/i18n/guides/chart-data";
 import { getDeckGuide } from "@/i18n/guides/deck";
 import { getLegalTexts } from "@/i18n/legal";
 import { localizePath } from "@/i18n/routing";
+import { getBlogFeed } from "@/lib/home/blog";
 import { MISSION_CATEGORY_KEYS } from "@/lib/missions/data";
 import { CARD_RARITY_LABELS, CARD_TYPE_LABELS } from "@/lib/seo/entity-seo";
 import {
@@ -1060,15 +1061,21 @@ async function renderComponentMarkdown(
       return out.join("\n");
     }
 
+    case "blog": {
+      const feed = await getBlogFeed();
+      const out = [`# ${defaultTitle}`, ""];
+      if (!feed?.posts.length) out.push(t(locale, feed ? "blog.empty" : "blog.unavailable"));
+      for (const post of feed?.posts ?? []) {
+        out.push(`## ${mdCell(post.title)}`, "", `${post.published.slice(0, 10)} · <${post.url}>`, "");
+        if (post.body) out.push(post.body, "");
+      }
+      return out.join("\n");
+    }
     case "about": {
       return [
         `# ${defaultTitle}`,
         "",
-        `Hi, ${t(locale, "about.teamIntro").replace(/<[^>]+>/g, "")}`,
-        "",
-        t(locale, "about.paragraph1").replace(/<[^>]+>/g, ""),
-        "",
-        t(locale, "about.paragraph2").replace(/<[^>]+>/g, ""),
+        t(locale, "about.introduction"),
         "",
         `- Repository: ${siteConfig.repository ?? ""}`,
         `- Developer: ${siteConfig.developerUrl}`,

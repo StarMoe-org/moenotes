@@ -5,7 +5,6 @@ import Dialog from "@mui/material/Dialog";
 import IconButton from "@mui/material/IconButton";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { Icon } from "@/components/shared/icons";
-import { withMd3 } from "@/components/md3/Md3Provider";
 import type { AppLocale } from "@/config/locales";
 import { localizePath } from "@/i18n/routing";
 import { t } from "@/i18n";
@@ -30,10 +29,6 @@ interface PaletteRow {
   href: `/${string}`;
 }
 
-/**
- * Search everything (Ctrl/⌘ K): a Material 3 search view in a dialog, full screen on phones. The input is a combobox
- * driving a grouped listbox; arrows move, Enter opens, Escape closes.
- */
 function CommandPalette({ locale }: CommandPaletteProps) {
   const { isOpen, close } = useOverlay("command");
   const { showSpoiler, now } = useSpoilerSetting();
@@ -73,7 +68,6 @@ function CommandPalette({ locale }: CommandPaletteProps) {
     return () => { cancelled = true; };
   }, [isOpen, q, query, locale, showSpoiler, now]);
 
-  // Group content rows by kind, ordered; pages form their own leading group.
   const groups = useMemo(() => {
     const out: Array<{ kind: string; labelKey: string | null; rows: PaletteRow[] }> = [];
     if (filteredStatic.length > 0) out.push({ kind: "page", labelKey: q ? "search.kinds.page" : null, rows: filteredStatic });
@@ -146,8 +140,8 @@ function CommandPalette({ locale }: CommandPaletteProps) {
       }}
     >
       <h2 id={titleId} className="sr-only">{t(locale, "shell.openCommandPalette")}</h2>
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-outline-variant pl-4 pr-2 sm:h-16">
-        <Icon name="search" className="h-6 w-6 shrink-0 text-on-surface-variant" />
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-divider pl-4 pr-2 sm:h-16">
+        <Icon name="search" className="h-6 w-6 shrink-0 text-muted" />
         <input
           ref={inputRef}
           autoFocus
@@ -156,7 +150,7 @@ function CommandPalette({ locale }: CommandPaletteProps) {
           onKeyDown={handleKeyDown}
           placeholder={t(locale, "shell.commandPlaceholder")}
           aria-label={t(locale, "shell.commandPlaceholder")}
-          className="h-full min-w-0 flex-1 bg-transparent px-3 text-body-large text-on-surface outline-none placeholder:text-on-surface-variant"
+          className="h-full min-w-0 flex-1 bg-transparent px-3 text-base text-ink outline-none placeholder:text-muted"
           role="combobox"
           aria-autocomplete="list"
           aria-expanded="true"
@@ -170,12 +164,12 @@ function CommandPalette({ locale }: CommandPaletteProps) {
       <div id={`${baseId}-listbox`} className="min-h-0 flex-1 overflow-y-auto py-2" role="listbox" aria-label={t(locale, "shell.commandPlaceholder")}>
         {flat.length === 0 ? (
           q ? (
-            <a href={`${searchPagePath}?q=${encodeURIComponent(query.trim())}`} className="md3-state mx-2 flex h-14 items-center gap-4 rounded-full px-4 text-label-large text-primary" onClick={close}>
+            <a href={`${searchPagePath}?q=${encodeURIComponent(query.trim())}`} className="interactive mx-2 flex h-14 items-center gap-4 px-4 text-label text-primary" onClick={close}>
               <Icon name="arrowForward" />
               {t(locale, "search.viewAllResults")}
             </a>
           ) : (
-            <p className="px-6 py-10 text-center text-body-medium text-on-surface-variant">{t(locale, "shell.noCommandResults")}</p>
+            <p className="px-6 py-10 text-center text-sm text-muted">{t(locale, "shell.noCommandResults")}</p>
           )
         ) : (
           groups.map((group) => {
@@ -183,7 +177,7 @@ function CommandPalette({ locale }: CommandPaletteProps) {
             rowOffset += group.rows.length;
             return (
               <div key={group.kind} role="group" aria-label={group.labelKey ? t(locale, group.labelKey) : undefined}>
-                {group.labelKey ? <p className="px-6 pb-1 pt-3 text-title-small text-on-surface-variant">{t(locale, group.labelKey)}</p> : null}
+                {group.labelKey ? <p className="px-6 pb-1 pt-3 text-label text-muted">{t(locale, group.labelKey)}</p> : null}
                 {group.rows.map((item, index) => {
                   const flatIndex = start + index;
                   const active = flatIndex === activeIndex;
@@ -195,13 +189,13 @@ function CommandPalette({ locale }: CommandPaletteProps) {
                       href={item.href}
                       role="option"
                       aria-selected={active}
-                      className={`mn-command-option md3-state mx-2 flex min-h-14 items-center gap-4 rounded-full px-4 py-2 ${active ? "bg-secondary-container text-on-secondary-container" : "text-on-surface"}`}
+                      className={`mn-command-option interactive mx-2 flex min-h-14 items-center gap-4 px-4 py-2 ${active ? "bg-primary-light text-primary-text" : "text-ink"}`}
                       onMouseEnter={() => setActiveIndex(flatIndex)}
                       onClick={close}
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body-large">{item.label}</span>
-                        <span className={`block truncate text-body-small ${active ? "text-on-secondary-container" : "text-on-surface-variant"}`}>{item.href}</span>
+                        <span className="block truncate text-base">{item.label}</span>
+                        <span className={`block truncate text-caption ${active ? "text-primary-text" : "text-muted"}`}>{item.href}</span>
                       </span>
                     </a>
                   );
@@ -215,4 +209,4 @@ function CommandPalette({ locale }: CommandPaletteProps) {
   );
 }
 
-export default withMd3(CommandPalette);
+export default CommandPalette;

@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import ServerScope, { HeadingServerSwitch } from "@/components/shared/ServerScope";
+import ServerScope from "@/components/shared/ServerScope";
 import DetailHero from "@/components/shared/DetailHero";
 import { DetailRow } from "@/components/shared/DetailRows";
 import ServerSchedules from "@/components/shared/ServerSchedules";
@@ -32,21 +32,18 @@ interface Props {
   servers: GameServer[];
 }
 
-const panelHeader = "flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-6 py-4 sm:px-8";
-const panelTitle = "font-[var(--md-ref-typeface-brand)] text-xl text-on-surface sm:text-2xl";
-const backLink = "md3-button md3-button--tonal";
+const panelHeader = "flex flex-wrap items-center justify-between gap-2 border-b border-divider px-2 py-2 sm:px-4";
+const panelTitle = "text-subtitle text-ink";
+const backLink = "button button-secondary";
 
-/** The shop as the page's server has it (docs/servers.md). */
 export default function ExchangeDetail({ locale, exchange: faceted, servers }: Props) {
-  const [server, pickServer] = useContentServer(locale, servers);
+  const server = useContentServer(locale, servers);
   const exchange = useMemo(() => faceted && moveReleaseUrls(valueForServer(faceted, server), entityServer(faceted, server)), [faceted, server]);
   // The hero carries the server switch beside the name, so the scope leaves its own out.
-  const serverSwitch = <HeadingServerSwitch locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} />;
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer} entityServers={faceted?.servers ?? []} hideSwitch>
+    <ServerScope locale={locale} servers={servers} server={server} entityServers={faceted?.servers ?? []}>
       <ExchangeDetailView
         locale={locale}
-        serverSwitch={serverSwitch}
         exchange={exchange}
         schedules={faceted && <ServerSchedules locale={locale} faceted={faceted} servers={servers} alwaysLabel={t(locale, "exchange.alwaysOpen")} />}
       />
@@ -54,7 +51,7 @@ export default function ExchangeDetail({ locale, exchange: faceted, servers }: P
   );
 }
 
-function ExchangeDetailView({ locale, exchange, serverSwitch, schedules }: { locale: AppLocale; serverSwitch: ReactNode; exchange: ExchangeDetailViewModel | null; schedules: ReactNode }) {
+function ExchangeDetailView({ locale, exchange, schedules }: { locale: AppLocale; exchange: ExchangeDetailViewModel | null; schedules: ReactNode }) {
   const now = useNow();
   const timeZone = useDisplayTimeZone();
   const { showSpoiler } = useSpoiler();
@@ -80,25 +77,22 @@ function ExchangeDetailView({ locale, exchange, serverSwitch, schedules }: { loc
   }
 
   return (
-    <div className="w-full space-y-8">
-      <DetailHero title={exchange.name} aside={serverSwitch} eyebrow={<ScheduleBadge locale={locale} startAt={exchange.startAt} endAt={exchange.endAt} now={now} />} />
+    <div className="w-full space-y-4">
+      <DetailHero title={exchange.name} eyebrow={<ScheduleBadge locale={locale} startAt={exchange.startAt} endAt={exchange.endAt} now={now} />} />
 
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(22rem,2fr)_3fr] lg:items-start">
-        <aside className="flex w-full flex-col gap-6 lg:sticky lg:top-24">
-          {/* The shop banners are 420×180: kept at most at their own width rather than blown up across the column. */}
-          <div className="md3-surface p-4">
-            <BannerImage eager className="mx-auto max-w-[420px] rounded-shape-md border border-outline-variant" src={exchange.bannerUrl} alt={exchange.name} fallback={exchange.name} />
-          </div>
-          <div className="md3-surface overflow-hidden">
-            <dl className="divide-y divide-outline-variant px-6">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)] lg:items-start">
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24">
+          <div className="paper overflow-hidden">
+            <BannerImage eager className="mx-auto max-w-[420px]" src={exchange.bannerUrl} alt={exchange.name} fallback={exchange.name} />
+            <dl className="divide-y divide-divider px-2 sm:px-4">
               {facts.map(([label, value]) => <DetailRow key={label} label={label} value={value} />)}
             </dl>
-            <TimesNote locale={locale} value={exchange.startAt || exchange.endAt} timeZone={timeZone} className="px-6 pb-5 text-body-small text-on-surface-variant" />
-            <div className="px-6 pb-5 empty:hidden">{schedules}</div>
+            <TimesNote locale={locale} value={exchange.startAt || exchange.endAt} timeZone={timeZone} className="px-2 pb-2 sm:px-4 text-caption text-muted" />
+            <div className="px-2 pb-2 sm:px-4 empty:hidden">{schedules}</div>
           </div>
         </aside>
 
-        <section className="min-w-0 flex-1 space-y-6">
+        <section className="min-w-0 flex-1 space-y-4">
           <ProductPanel locale={locale} exchange={exchange} timeZone={timeZone} />
           <div className="flex justify-start">
             <a href={localizePath(getRoutePathById("exchange"), locale)} className={backLink}>{t(locale, "exchange.detail.backToList")}</a>
@@ -117,18 +111,18 @@ function ProductPanel({ locale, exchange, timeZone }: { locale: AppLocale; excha
   const products = exchange.products.filter((product) => filter === "all" || (filter === "limited") === (product.limitCount > 0));
   const filters: ProductFilter[] = ["all", "limited", "unlimited"];
   return (
-    <div className="md3-surface overflow-hidden">
+    <div className="paper overflow-hidden">
       <div className={panelHeader}>
         <h3 className={panelTitle}>{t(locale, "exchange.detail.products")}</h3>
         {hasBoth && (
-          <div className="flex max-w-full flex-wrap gap-1 rounded-full border border-outline-variant bg-surface-container-high p-1" role="group" aria-label={t(locale, "exchange.detail.productFilter")}>
+          <div className="toggle-group" role="group" aria-label={t(locale, "exchange.detail.productFilter")}>
             {filters.map((option) => (
               <button
                 key={option}
                 type="button"
                 onClick={() => setFilter(option)}
                 aria-pressed={filter === option}
-                className={`rounded-full px-3 py-1 text-label-medium transition ${filter === option ? "bg-secondary-container text-primary" : "text-on-surface-variant hover:bg-surface-container-highest"}`}
+                className="toggle-button"
               >
                 {t(locale, `exchange.detail.filters.${option}`)}
               </button>
@@ -136,7 +130,7 @@ function ProductPanel({ locale, exchange, timeZone }: { locale: AppLocale; excha
           </div>
         )}
       </div>
-      <ol className="divide-y divide-dashed divide-outline-variant/60 px-4 sm:px-6">
+      <ol className="divide-y divide-divider px-2 sm:px-4">
         {products.map((product) => (
           <ProductRow key={product.id} locale={locale} product={product} currency={exchange.currency} timeZone={timeZone} />
         ))}
@@ -152,24 +146,24 @@ function ProductRow({ locale, product, currency, timeZone }: { locale: AppLocale
   const start = formatMasterDate(product.startAt, locale, true, timeZone);
   const end = formatMasterDate(product.endAt, locale, true, timeZone);
   return (
-    <li className="grid gap-3 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+    <li className="grid gap-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <RewardChip reward={product.reward} locale={locale} />
         {product.isRecommended && (
-          <span className="rounded-full border border-primary/30 bg-primary px-2 py-0.5 text-label-small text-on-primary">
+          <span className="rounded-[2px] border border-primary/30 bg-primary px-2 py-0.5 text-caption text-on-primary">
             {t(locale, "exchange.product.recommended")}
           </span>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-small sm:flex-col sm:items-end sm:gap-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption sm:flex-col sm:items-end sm:gap-1">
         <Price locale={locale} currency={currency} amount={product.price} />
-        <span className="font-medium text-on-surface-variant">{limit}</span>
+        <span className="font-medium text-muted">{limit}</span>
         {product.priceSteps.length > 0 && (
-          <span className="font-medium tabular-nums text-on-surface-variant">
+          <span className="font-medium tabular-nums text-muted">
             {product.priceSteps.map((step) => t(locale, "exchange.detail.priceStep", { from: step.from, price: step.price.toLocaleString(locale) })).join(" · ")}
           </span>
         )}
-        {(start || end) && <span className="tabular-nums text-label-small text-on-surface-variant">{[start, end].filter(Boolean).join(" – ")}</span>}
+        {(start || end) && <span className="tabular-nums text-caption text-muted">{[start, end].filter(Boolean).join(" – ")}</span>}
       </div>
     </li>
   );
@@ -196,7 +190,7 @@ function CurrencyLabel({ locale, currency }: { locale: AppLocale; currency: Exch
 
 function Price({ locale, currency, amount }: { locale: AppLocale; currency: ExchangeCurrency; amount: number }) {
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-label-large tabular-nums text-primary" title={currency.name || undefined}>
+    <span className="inline-flex items-center gap-1 font-mono text-label tabular-nums text-primary" title={currency.name || undefined}>
       <CurrencyIcon currency={currency} />
       {amount.toLocaleString(locale)}
     </span>
@@ -210,10 +204,9 @@ function RelationLink({ locale, relation }: { locale: AppLocale; relation: NonNu
 
 function NotFound({ locale }: { locale: AppLocale }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h1 className="text-headline-small text-on-surface">{t(locale, "exchange.detail.notFoundTitle")}</h1>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "exchange.detail.notFoundDescription")}</p>
-      <a href={localizePath(getRoutePathById("exchange"), locale)} className={`${backLink} mt-6`}>{t(locale, "exchange.detail.backToList")}</a>
+    <div className="paper p-4 text-center sm:p-6">
+      <h1 className="text-subtitle text-ink">{t(locale, "exchange.detail.notFoundTitle")}</h1>
+      <a href={localizePath(getRoutePathById("exchange"), locale)} className={`${backLink} mt-4`}>{t(locale, "exchange.detail.backToList")}</a>
     </div>
   );
 }

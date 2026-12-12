@@ -8,20 +8,12 @@ import type { GameServer } from "@/config/servers";
 interface Props {
   server: GameServer;
   profileId: string | null | undefined;
-  /** Number of namecard images available. */
   images: number;
-  /** Player name for alt text. */
   playerName: string;
-  /** Small thumbnail for ranking list, or full size for detail view. */
   variant?: "thumbnail" | "full";
-  /** Use ranking API endpoint (public, cached) instead of account API (requires auth). */
   useRankingApi?: boolean;
 }
 
-/**
- * Displays the first available namecard image from a player's profile card.
- * Used in ranking lists to show player identity beyond just their name.
- */
 export default function PlayerNamecard({ server, profileId, images, playerName, variant = "thumbnail", useRankingApi = false }: Props) {
   const [failed, setFailed] = useState(false);
 
@@ -30,9 +22,10 @@ export default function PlayerNamecard({ server, profileId, images, playerName, 
   }
 
   const isThumbnail = variant === "thumbnail";
+  // Ranking pages start at 1, account pages at 0.
   const cardUrl = useRankingApi
-    ? rankingProfileCardUrl(server, profileId, 1)  // Ranking API uses 1-based page index
-    : playerCardPath(server, profileId, 0, false);  // Account API uses 0-based index
+    ? rankingProfileCardUrl(server, profileId, 1)
+    : playerCardPath(server, profileId, 0, false);
 
   return (
     <img
@@ -42,8 +35,8 @@ export default function PlayerNamecard({ server, profileId, images, playerName, 
       onError={() => setFailed(true)}
       className={
         isThumbnail
-          ? "h-8 w-14 shrink-0 rounded border border-outline-variant/50 bg-surface-container-highest object-cover"
-          : "aspect-[1224/688] w-full rounded-shape-md border border-outline-variant bg-surface-container-highest object-cover"
+          ? "h-7 w-12 shrink-0 rounded bg-track object-cover"
+          : "aspect-[1224/688] w-full rounded bg-track object-cover"
       }
     />
   );

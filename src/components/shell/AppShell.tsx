@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import AppShellClient from "@/components/shell/AppShellClient";
-import BackgroundPattern from "@/components/shell/BackgroundPattern";
 import BrowserNotice from "@/components/shell/BrowserNotice";
-import { DEFAULT_LOCALE, HTML_LANG, type AppLocale } from "@/config/locales";
-import { feedbackCallLocale, getFeedbackCall } from "@/i18n/announcements/feedback-call";
+import { DEFAULT_LOCALE, type AppLocale } from "@/config/locales";
 import { getBuildThemeBandsByLocale } from "@/lib/masterdata/build-data";
 import { buildSidebarScrollBootstrapScript } from "@/lib/settings/apply-theme";
 import type { BreadcrumbDetail } from "@/types/route";
@@ -19,13 +17,10 @@ export default async function AppShell({ locale, pathname, breadcrumbDetail, chi
   const sidebarScrollScript = buildSidebarScrollBootstrapScript();
   const themeBandsByLocale = await getBuildThemeBandsByLocale();
   const defaultThemeBands = themeBandsByLocale[DEFAULT_LOCALE] ?? [];
-  const announcement = getFeedbackCall(locale);
-  const announcementLang = HTML_LANG[feedbackCallLocale(locale)];
 
   return (
     <>
       <BrowserNotice locale={locale} />
-      <BackgroundPattern />
       <AppShellClient
         initialLocale={locale}
         initialPathname={pathname}
@@ -35,8 +30,6 @@ export default async function AppShell({ locale, pathname, breadcrumbDetail, chi
         }
         themeBandsByLocale={themeBandsByLocale}
         defaultThemeBands={defaultThemeBands}
-        announcement={announcement}
-        announcementLang={announcementLang}
       >
         {children}
       </AppShellClient>

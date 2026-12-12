@@ -9,7 +9,6 @@ const allowedStorageFiles = new Set([
   "src/lib/storage/safe-storage.ts",
   "src/lib/settings/apply-theme.ts",
   "src/lib/account/bootstrap.ts",
-  "src/lib/filter/bootstrap.ts",
   "src/lib/browser/browser-notice.ts",
 ]);
 
@@ -91,7 +90,7 @@ const allowedPinyinFiles = new Set([
   "src/lib/masterdata/build-guess-music.ts",
 ]);
 
-const scannedExtensions = new Set([".ts", ".tsx", ".astro"]);
+const scannedExtensions = new Set([".ts", ".tsx", ".css"]);
 const errors = [];
 
 function walk(dir) {
@@ -115,6 +114,14 @@ function toRepoPath(file) {
 function checkFile(file) {
   const repoPath = toRepoPath(file);
   const source = readFileSync(file, "utf8");
+  if (repoPath.startsWith("src/styles/") || repoPath.startsWith("src/components/") || repoPath.startsWith("src/server-pages/")) {
+    const decoration = source.match(/\b(?:backdrop-blur[\w-]*|(?:group-)?hover:-?(?:scale|translate)-[\w-]+|glass(?:-selected)?)\b|backdrop-filter\s*:\s*blur\(/);
+    if (decoration) errors.push(`${repoPath}: remove decorative effect ${decoration[0]}`);
+  }
+  if (repoPath.endsWith(".css")) {
+    if (repoPath.startsWith("src/styles/")) checkLegacyTokens(repoPath, source);
+    return;
+  }
 
   if (!allowedPinyinFiles.has(repoPath)) {
     if (/["']pinyin-pro["']/.test(source)) {
@@ -150,27 +157,17 @@ function checkFile(file) {
   checkLegacyTokens(repoPath, source);
 }
 
-/**
- * The pre-Material-3 color, shadow and font tokens (--mn-accent, --mn-paper, --mn-shadow-stamp, …) and their
- * surface classes are retired: colors are M3 roles (--md-sys-color-* / bg-surface-container-low, text-primary, …).
- * Layout and data variables (--mn-layout-*, --mn-sidebar-offset, --mn-filter-*, --mn-density-*, --mn-cache-*,
- * chart data's --mn-cd-*) stay.
- */
 const LEGACY_TOKEN = /--mn-(?:bg|paper|glass(?:-[a-z]+)?|surface(?:-strong)?|cream-deep|text(?:-muted)?|ink-soft|border|accent(?:-deep|-soft)?|rose|danger|mint(?:-deep|-soft)?|pink(?:-soft)?|cyan|amber|peach|yellow|orbit-[a-z]+|shadow(?:-stamp(?:-sm|-lg)?)?|panel-fill|overlay-shadow|radius-[a-z]+|dot-ink)\b/;
 const LEGACY_CLASS = /(?:^|[\s"'`])(?:mn-paper|mn-glass|mn-card|mn-sticker|mn-stamp(?:-press(?:-lg)?)?|mn-focus|mn-system-section|mn-segmented|mn-stripes-cream|mn-texture-orbit|mn-orbit-[a-z]+)(?=[\s"'`])/;
 
 function checkLegacyTokens(repoPath, source) {
-  const token = source.match(LEGACY_TOKEN);
-  if (token) errors.push(`${repoPath}: legacy token ${token[0]}; use the Material 3 roles (--md-sys-color-*, Tailwind bg-surface-* / text-on-*).`);
+  if (repoPath.startsWith("src/i18n/messages/") && !/\/(?:en-US|zh-CN|zh-TW|ja-JP|ko-KR)\.ts$/.test(repoPath)) return;
+  const token = source.match(LEGACY_TOKEN) ?? source.match(/--md-(?:sys|ref)-[\w-]+|\b(?:with)?[Mm][Dd][13](?=[A-Z_/-]|\b)/);
+  if (token) errors.push(`${repoPath}: outdated theme reference ${token[0]}. Use a descriptive name.`);
   const cls = source.match(LEGACY_CLASS);
-  if (cls) errors.push(`${repoPath}: legacy class ${cls[0].trim()}; use the Material 3 primitives (md3-surface, md3-state, md3-segmented, …).`);
+  if (cls) errors.push(`${repoPath}: use the shared controls instead of ${cls[0].trim()}.`);
 }
 
-/**
- * Material 3 components come from MUI through path imports (`@mui/material/Button`), which keep every island's
- * bundle to the components it renders; the barrel (`@mui/material`) and `@mui/icons-material` are not used (the
- * site keeps its own line icons).
- */
 function checkMuiImports(repoPath, source) {
   if (/from\s+["']@mui\/material["']/.test(source)) {
     errors.push(`${repoPath}: import MUI components by path (@mui/material/Button), not from the @mui/material barrel.`);

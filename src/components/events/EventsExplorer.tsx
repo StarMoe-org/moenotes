@@ -2,14 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppLocale } from "@/config/locales";
-import { orderServers, type GameServer } from "@/config/servers";
+import type { GameServer } from "@/config/servers";
 import EventBanner from "@/components/events/EventBanner";
 import ArenaOverviewPanel from "@/components/events/ArenaOverviewPanel";
 import ServerScope from "@/components/shared/ServerScope";
-import ServerFlag from "@/components/shared/ServerFlag";
 import BaseFilters, { BandFilter, FilterButton, FilterSection, toggleArrayItem } from "@/components/shared/BaseFilters";
 import ScheduleBadge from "@/components/shared/ScheduleBadge";
-import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import type { ArenaCatalogViewModel } from "@/lib/arena/data";
@@ -46,7 +44,7 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
   const now = useNow();
   const { showSpoiler } = useSpoiler();
   const timeZone = useDisplayTimeZone();
-  const { server, pickServer, items: events } = useServerList(locale, servers, initialEvents);
+  const { server, items: events } = useServerList(locale, servers, initialEvents);
   const [tab, setTab] = useState<EventExplorerTab>("events");
   const [query, setQuery] = useState("");
   const sort = useListSort("event-list", locale, "date,endingSoon");
@@ -69,9 +67,6 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
   };
 
   const statuses: ScheduleStatus[] = useMemo(() => (showSpoiler ? ALL_STATUSES : ["ongoing", "ended"]), [showSpoiler]);
-
-  // Servers that have held events, for a server that has not yet.
-  const eventServers = useMemo(() => orderServers(initialEvents.flatMap((event) => event.servers)).filter((entry) => servers.includes(entry)), [initialEvents, servers]);
 
   useEffect(() => {
     const remembered = parseRememberedFilters(memory.state?.filtersHash);
@@ -155,7 +150,7 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
     >
       <FilterSection title={t(locale, "events.status")}>
         <div className="flex flex-wrap gap-2">
-          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>ALL</FilterButton>
+          <FilterButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])}>{t(locale, "search.kinds.all")}</FilterButton>
           {statuses.map((status) => (
             <FilterButton key={status} active={selectedStatuses.includes(status)} onClick={() => setSelectedStatuses((current) => toggleArrayItem(current, status))}>
               {t(locale, `schedule.${status}`)}
@@ -165,7 +160,7 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
       </FilterSection>
 
       {eventBands.length > 0 && (
-        <BandFilter
+        <BandFilter allLabel={t(locale, "search.kinds.all")}
           title={t(locale, "events.band")}
           bands={eventBands}
           selectedBands={selectedBands}
@@ -219,7 +214,7 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
         </FilterSection>
       )}
       {arenaLeagueBands.length > 0 && (
-        <BandFilter
+        <BandFilter allLabel={t(locale, "search.kinds.all")}
           title={t(locale, "events.band")}
           bands={arenaLeagueBands}
           selectedBands={arenaBands}
@@ -253,28 +248,28 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
   );
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <div className="md3-tabs mb-4" role="tablist" aria-label={t(locale, "arenaOverview.tabsLabel")}>
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <div className="tabs mb-4" role="tablist" aria-label={t(locale, "arenaOverview.tabsLabel")}>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "events"}
           onClick={() => pickTab("events")}
-          className="md3-tab md3-state"
+          className="tab"
         >
           {t(locale, "arenaOverview.tabEvents")}
-          <span className="ml-1.5 text-label-small tabular-nums opacity-70">{events.length}</span>
+          <span className="ml-1.5 text-caption tabular-nums opacity-70">{events.length}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "arena"}
           onClick={() => pickTab("arena")}
-          className="md3-tab md3-state"
+          className="tab"
         >
           {t(locale, "arenaOverview.tabArena")}
           {arenaSeasonCount > 0 && (
-            <span className="ml-1.5 text-label-small tabular-nums opacity-70">{arenaSeasonCount}</span>
+            <span className="ml-1.5 text-caption tabular-nums opacity-70">{arenaSeasonCount}</span>
           )}
         </button>
       </div>
@@ -290,11 +285,11 @@ export default function EventsExplorer({ locale, servers, initialEvents, bands, 
             selectedBandIds={arenaBands}
           />
         ) : events.length === 0 ? (
-          <NoEventsOnServer locale={locale} server={server} eventServers={eventServers} onPick={pickServer} />
+          <p role="status" className="py-6 text-center text-muted">{t(locale, "events.noneOnServer", { server: t(locale, `gameServer.names.${server}`) })}</p>
         ) : filteredEvents.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 5xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
             {sortedEvents.map((event) => (
               <EventCard key={event.id} event={event} locale={locale} now={now} timeZone={timeZone} onClick={saveCurrentState} />
             ))}
@@ -310,24 +305,23 @@ function EventCard({ event, locale, now, timeZone, onClick }: { event: EventView
     <a
       href={localizePath(eventPath(event.id), locale)}
       onClick={onClick}
-      className="mn-list-card group flex min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card group flex min-w-0 flex-col overflow-hidden hover:bg-subtle"
       data-list-item-id={event.id}
       aria-label={t(locale, "events.openDetail", { name: event.name })}
     >
-      <div className="relative border-b border-outline-variant">
+      <div className="relative border-b border-divider">
         <EventBanner event={event} alt="" />
         <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
-          <ScheduleBadge locale={locale} startAt={event.startAt} endAt={event.endAt} now={now} countdown />
+          <ScheduleBadge locale={locale} startAt={event.startAt} endAt={event.endAt} now={now} />
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex flex-1 flex-col gap-2 p-2">
         <div className="min-w-0">
-          <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface transition-colors group-hover:text-primary">{event.name}</h3>
-          <p className="mt-1 truncate text-body-small tabular-nums text-on-surface-variant">{formatScheduleRange(event.startAt, event.endAt, locale, timeZone)}</p>
-          <ScheduleCountdown locale={locale} startAt={event.startAt} endAt={event.endAt} now={now} className="mt-1" />
+          <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{event.name}</h3>
+          <p className="mt-1 text-caption tabular-nums text-muted">{formatScheduleRange(event.startAt, event.endAt, locale, timeZone)}</p>
         </div>
         {event.characters.length > 0 && (
-          <div className="mt-auto border-t border-dashed border-on-surface-variant/40 pt-2">
+          <div className="mt-auto border-t border-divider pt-2">
             <Faces characters={event.characters} label={t(locale, "events.bonus")} />
           </div>
         )}
@@ -341,53 +335,28 @@ function Faces({ characters, label }: { characters: EventCharacter[]; label: str
   const shown = characters.slice(0, 8);
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="shrink-0 text-label-small text-primary">{label}</span>
-      <span className="flex items-center" title={characters.map((character) => character.name).join(" / ")}>
+      <span className="shrink-0 text-caption text-primary">{label}</span>
+      <span className="flex min-w-0 flex-wrap items-center" title={characters.map((character) => character.name).join(" / ")}>
         {shown.map((character) => (
           <img
             key={character.id}
-            className="-ml-1.5 h-7 w-7 rounded-full border-2 border-surface-container-low bg-surface-container-highest object-cover first:ml-0"
+            className="size-6 rounded-full object-cover"
             src={assetUrl(getCharacterFaceIconUrl(character.id))}
             alt={character.name}
             loading="lazy"
           />
         ))}
-        {characters.length > shown.length && <span className="ml-1 text-label-small text-on-surface-variant">+{characters.length - shown.length}</span>}
+        {characters.length > shown.length && <span className="ml-1 text-caption text-muted">+{characters.length - shown.length}</span>}
       </span>
     </span>
   );
 }
 
-/** The reader's server has held no event yet; offer the servers that have. */
-function NoEventsOnServer({ locale, server, eventServers, onPick }: { locale: AppLocale; server: GameServer; eventServers: GameServer[]; onPick: (server: GameServer) => void }) {
-  return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "events.noneOnServer", { server: t(locale, `gameServer.names.${server}`) })}</h2>
-      {eventServers.length > 0 && (
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          {eventServers.map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              onClick={() => onPick(entry)}
-              className="md3-button md3-button--tonal"
-            >
-              <ServerFlag server={entry} className="h-5 w-5" />
-              {t(locale, "events.showServer", { server: t(locale, `gameServer.names.${entry}`) })}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h2 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "events.emptyTitle")}</h2>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "events.emptyDescription")}</p>
-      <button type="button" onClick={onReset} className="md3-button md3-button--tonal mt-6">
+    <div className="paper p-4 text-center sm:p-6">
+      <h2 className="text-subtitle text-ink">{t(locale, "events.emptyTitle")}</h2>
+      <button type="button" onClick={onReset} className="button button-secondary mt-4">
         {t(locale, "events.reset")}
       </button>
     </div>

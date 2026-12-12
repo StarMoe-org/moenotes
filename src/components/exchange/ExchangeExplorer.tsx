@@ -23,9 +23,8 @@ interface Props {
   servers: GameServer[];
 }
 
-/** The shops by category; each shop's products are on its own page (`/events/exchange/:id`). */
 export default function ExchangeExplorer({ locale, servers, initialCategories }: Props) {
-  const { server, pickServer, items: categories } = useServerList(locale, servers, initialCategories);
+  const { server, items: categories } = useServerList(locale, servers, initialCategories);
   const timeZone = useDisplayTimeZone();
   const now = useNow();
   const { showSpoiler } = useSpoiler();
@@ -46,18 +45,18 @@ export default function ExchangeExplorer({ locale, servers, initialCategories }:
   const active = activeId === null ? visibleCategories : visibleCategories.filter((category) => category.id === activeId);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
-      <nav aria-label={t(locale, "exchange.categories")} className="mn-scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+    <ServerScope locale={locale} servers={servers} server={server}>
+      <nav aria-label={t(locale, "exchange.categories")} className="tabs">
         <CategoryTab active={activeId === null} onClick={() => setActiveId(null)} label={t(locale, "exchange.categories")} />
         {categories.map((category) => (
           <CategoryTab key={category.id} active={activeId === category.id} onClick={() => setActiveId(category.id)} label={category.name} />
         ))}
       </nav>
-      <div className="mt-5 space-y-10">
+      <div className="mt-4 space-y-4">
         {active.map((category) => (
           <section key={category.id} aria-labelledby={`exchange-category-${category.id}`}>
             <CategoryHeading category={category} note={serverOnly(category)} />
-            <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
+            <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
               {category.exchanges.map((exchange) => (
                 <li key={exchange.id} className="min-w-0">
                   <ExchangeCard exchange={exchange} locale={locale} timeZone={timeZone} now={now} />
@@ -66,8 +65,8 @@ export default function ExchangeExplorer({ locale, servers, initialCategories }:
             </ul>
           </section>
         ))}
-        {categories.length === 0 ? (
-          <p className="md3-surface p-8 text-center text-body-medium text-on-surface-variant">{t(locale, "exchange.pageDescription")}</p>
+        {active.length === 0 ? (
+          <p className="paper p-4 text-center text-sm text-muted">{t(locale, "search.noResults")}</p>
         ) : null}
       </div>
     </ServerScope>
@@ -80,19 +79,18 @@ function CategoryTab({ active, onClick, label }: { active: boolean; onClick: () 
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`md3-state shrink-0 rounded-full border px-4 py-2 text-label-medium transition sm:text-label-large ${ active ? "border-primary bg-primary text-on-primary shadow-elevation-1" : "border-outline-variant bg-surface-container-low text-on-surface hover:border-primary/50" }`}
+      className="tab"
     >
       {label}
     </button>
   );
 }
 
-/** The category's portrait tile (the game's entry card) beside its name. */
 function CategoryHeading({ category, note }: { category: ExchangeCategoryViewModel; note: string | undefined }) {
   const iconUrl = useAssetUrl()(category.iconUrl);
   const [failed, setFailed] = useState(false);
   return (
-    <div className="flex items-end gap-3">
+    <div className="flex items-center gap-2">
       {iconUrl && !failed ? (
         <img
           src={iconUrl}
@@ -100,19 +98,18 @@ function CategoryHeading({ category, note }: { category: ExchangeCategoryViewMod
           width={356}
           height={446}
           loading="lazy"
-          className="h-16 w-auto shrink-0 rounded-shape-sm border border-outline-variant/40 object-contain sm:h-20"
+          className="h-10 w-auto shrink-0 rounded-[2px] object-contain sm:h-12"
           onError={() => setFailed(true)}
         />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id={`exchange-category-${category.id}`} className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface sm:text-headline-small">{category.name}</h2>
-        {note ? <span className="text-label-medium text-on-surface-variant">{note}</span> : null}
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+        <h2 id={`exchange-category-${category.id}`} className="text-subtitle text-ink">{category.name}</h2>
+        {note ? <span className="text-caption text-muted">{note}</span> : null}
       </div>
     </div>
   );
 }
 
-/** One shop: banner (or its name on a plain tile), status, currency, product count and window; links to its page. */
 function ExchangeCard({ exchange, locale, timeZone, now }: { exchange: ExchangeSummaryViewModel; locale: AppLocale; timeZone: string | null; now: number | null }) {
   const currencyUrl = useAssetUrl()(exchange.currency.imageUrl);
   const [currencyFailed, setCurrencyFailed] = useState(false);
@@ -120,24 +117,24 @@ function ExchangeCard({ exchange, locale, timeZone, now }: { exchange: ExchangeS
   return (
     <a
       href={localizePath(exchangePath(exchange.id), locale)}
-      className="mn-list-card group flex h-full min-w-0 flex-col overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card group flex h-full min-w-0 flex-col overflow-hidden hover:bg-subtle"
       data-list-item-id={exchange.id}
       aria-label={t(locale, "exchange.openDetail", { name: exchange.name })}
     >
-      <div className="relative border-b border-outline-variant">
+      <div className="relative border-b border-divider">
         <BannerImage src={exchange.bannerUrl} alt="" fallback={exchange.name} />
         <div className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-1.5">
           <ScheduleBadge locale={locale} startAt={exchange.startAt} endAt={exchange.endAt} now={now} />
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-3 sm:p-4">
-        <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface transition-colors group-hover:text-primary">{exchange.name}</h3>
-        <p className="truncate text-body-small tabular-nums text-on-surface-variant">{schedule}</p>
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1.5 text-body-small text-on-surface-variant">
+      <div className="flex flex-1 flex-col gap-1 p-2">
+        <h3 className="line-clamp-2 text-label leading-5 text-ink group-hover:text-primary">{exchange.name}</h3>
+        <p className="text-caption tabular-nums text-muted">{schedule}</p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1.5 text-caption text-muted">
           {exchange.currency.name ? (
             <span className="inline-flex min-w-0 items-center gap-1">
               {currencyUrl && !currencyFailed ? <img src={currencyUrl} alt="" loading="lazy" className="h-4 w-4 shrink-0 object-contain" onError={() => setCurrencyFailed(true)} /> : null}
-              <span className="truncate font-bold text-on-surface">{exchange.currency.name}</span>
+              <span className="truncate font-medium text-ink">{exchange.currency.name}</span>
             </span>
           ) : <span />}
           <span className="shrink-0">{t(locale, "exchange.productCount", { count: exchange.productCount })}</span>

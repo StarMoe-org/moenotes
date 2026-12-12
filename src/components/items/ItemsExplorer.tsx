@@ -30,7 +30,7 @@ const displayGroups = [0, 1, 2, 3];
 
 export default function ItemsExplorer({ locale, servers, initialItems }: Props) {
   const memory = useListPageMemory("items");
-  const { server, pickServer, items: items } = useServerList(locale, servers, initialItems);
+  const { server, items } = useServerList(locale, servers, initialItems);
   const [query, setQuery] = useState("");
   const sort = useListSort("items", locale, "");
   const [selectedGroups, setSelectedGroups] = useState<number[]>([]);
@@ -114,12 +114,12 @@ export default function ItemsExplorer({ locale, servers, initialItems }: Props) 
               <button
                 ref={ref as React.Ref<HTMLButtonElement>}
                 type="button"
-                className="md3-state flex w-full items-center justify-between rounded-full bg-surface-container-high px-5 py-2.5 text-label-large text-on-surface cursor-pointer"
+                className="interactive flex min-h-10 w-full items-center justify-between gap-2 rounded border border-divider px-3 py-1.5 text-left text-sm"
                 onClick={onClick}
                 {...aria}
               >
                 {selectedGroups.length === 0 ? t(locale, "items.allGroups") : t(locale, `items.groups.${selectedGroups[0]}`)}
-                <svg className="h-4 w-4 shrink-0 text-on-surface-variant" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg className="h-4 w-4 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="m6 9 6 6 6-6" />
                 </svg>
               </button>
@@ -131,7 +131,7 @@ export default function ItemsExplorer({ locale, servers, initialItems }: Props) 
                   type="button"
                   role="menuitemradio"
                   aria-checked={selectedGroups.length === 0}
-                  className="md3-menu-item md3-state"
+                  className="menu-item"
                   onClick={() => {
                     setSelectedGroups([]);
                     closePopover();
@@ -145,7 +145,7 @@ export default function ItemsExplorer({ locale, servers, initialItems }: Props) 
                     type="button"
                     role="menuitemradio"
                     aria-checked={selectedGroups.includes(value)}
-                    className="md3-menu-item md3-state"
+                    className="menu-item"
                     onClick={() => {
                       setSelectedGroups([value]);
                       closePopover();
@@ -174,14 +174,14 @@ export default function ItemsExplorer({ locale, servers, initialItems }: Props) 
   ]);
 
   return (
-    <ServerScope locale={locale} servers={servers} server={server} onChange={pickServer}>
+    <ServerScope locale={locale} servers={servers} server={server}>
       <section className="min-w-0" aria-live="polite">
         {filteredItems.length === 0 ? (
           <EmptyState locale={locale} onReset={resetFilters} />
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-7 5xl:grid-cols-8">
             {sortedEntries.map((item) => (
-              <ItemCardItem key={item.id} item={item} locale={locale} onOpen={saveCurrentState} />
+              <ItemCard key={item.id} item={item} locale={locale} onOpen={saveCurrentState} />
             ))}
           </div>
         )}
@@ -190,48 +190,44 @@ export default function ItemsExplorer({ locale, servers, initialItems }: Props) 
   );
 }
 
-function ItemCardItem({ item, locale, onOpen }: { item: ItemViewModel; locale: AppLocale; onOpen: () => void }) {
+function ItemCard({ item, locale, onOpen }: { item: ItemViewModel; locale: AppLocale; onOpen: () => void }) {
   const [failed, setFailed] = useState(false);
   const source = useAssetUrl()(getItemIconUrl(item.imagePath, locale));
 
-  const handleImageError = () => {
-    setFailed(true);
-  };
-
   return (
     <a
-      className="mn-list-card group flex flex-col min-w-0 overflow-hidden border border-outline-variant bg-surface-container-low shadow-elevation-1 transition hover:shadow-elevation-1"
+      className="list-card flex min-w-0 flex-col overflow-hidden"
       href={localizePath(entityLinkPath({ routeId: "items", detailId: item.id }), locale)}
       onClick={onOpen}
       data-list-item-id={item.id}
     >
-      <div className="relative aspect-square overflow-hidden bg-surface-container-highest flex items-center justify-center p-4">
+      <div className="grid h-24 place-items-center bg-paper p-2 sm:h-28">
         {!failed ? (
           <img
-            className="h-full w-full object-contain max-h-20 max-w-20 transition group-hover:scale-105"
+            className="size-20 object-contain"
             src={source}
             alt={item.name}
             loading="lazy"
-            onError={handleImageError}
+            onError={() => setFailed(true)}
           />
         ) : (
-          <div className="grid h-full place-items-center text-center text-label-medium text-on-surface-variant">
+          <div className="grid h-full place-items-center text-center text-caption text-muted">
             {item.name}
           </div>
         )}
       </div>
-      <div className="flex flex-col flex-1 min-w-0 p-3 sm:p-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-2 sm:p-3">
         <div className="min-w-0">
-          <h3 className="line-clamp-2 text-label-large leading-5 text-on-surface" title={item.name}>
+          <h3 className="line-clamp-2 text-label [overflow-wrap:anywhere]" title={item.name}>
             {item.name}
           </h3>
-          <p className="mt-1.5 line-clamp-3 text-body-small text-on-surface-variant min-h-[3rem]" title={item.desc}>
+          <p className="mt-0.5 line-clamp-3 text-caption text-muted [overflow-wrap:anywhere]" title={item.desc}>
             {item.desc}
           </p>
         </div>
-        <div className="mt-auto pt-2 flex items-center justify-between gap-2 border-t border-dashed border-on-surface-variant/30 text-label-small text-on-surface-variant/80">
-          <span>ID #{item.id}</span>
-          <span className="bg-surface-container-highest px-2.5 py-0.5 rounded-full border border-outline-variant text-label-small">
+        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 border-t border-divider pt-1.5 text-caption tabular-nums text-muted">
+          <span>#{item.id}</span>
+          <span>
             {t(locale, `items.groups.${item.group}`)}
           </span>
         </div>
@@ -242,13 +238,12 @@ function ItemCardItem({ item, locale, onOpen }: { item: ItemViewModel; locale: A
 
 function EmptyState({ locale, onReset }: { locale: AppLocale; onReset: () => void }) {
   return (
-    <div className="md3-surface p-8 text-center sm:p-12">
-      <h3 className="font-[var(--md-ref-typeface-brand)] text-headline-small text-on-surface">{t(locale, "items.emptyTitle")}</h3>
-      <p className="mx-auto mt-3 max-w-xl text-body-medium leading-7 text-on-surface-variant">{t(locale, "items.emptyDescription")}</p>
+    <div className="py-6 text-center">
+      <h3 className="text-subtitle text-ink">{t(locale, "items.emptyTitle")}</h3>
       <button
         type="button"
         onClick={onReset}
-        className="md3-button md3-button--tonal mt-6"
+        className="button button-flat mt-2"
       >
         {t(locale, "items.reset")}
       </button>
