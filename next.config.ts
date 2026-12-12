@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { NextConfig } from "next";
 import { buildPublicEnv } from "./src/config/public-env";
 
@@ -48,6 +47,11 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.e2b.app", "localhost", "127.0.0.1"],
   env: publicEnv,
   turbopack: {
+    rules: {
+      "moenotes-wasm.mjs": {
+        loaders: ["./src/lib/build/chart-wasm-loader.cjs"],
+      },
+    },
     resolveAlias: {
       "node:fs": { browser: BROWSER_EMPTY_SHIM },
       "node:path": { browser: BROWSER_EMPTY_SHIM },
@@ -61,31 +65,6 @@ const nextConfig: NextConfig = {
       crypto: { browser: BROWSER_EMPTY_SHIM },
       "@/lib/route/masterdata-params": { browser: BROWSER_EMPTY_SHIM },
     },
-  },
-  webpack(config, { isServer, webpack }) {
-    if (!isServer) {
-      // Strip `node:` URI scheme for Emscripten's dead-code `if (ENVIRONMENT_IS_NODE)` guards in browser/worker bundles,
-      // and keep server-only MasterData staticParams loaders out of client navigation chunks.
-      config.plugins.push(
-        new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => {
-          resource.request = resource.request.replace(/^node:/, "");
-        }),
-      );
-      config.resolve.fallback = {
-        ...config.resolve.fallback,
-        fs: false,
-        path: false,
-        url: false,
-        module: false,
-        crypto: false,
-      };
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        [path.resolve(process.cwd(), "src/lib/route/masterdata-params.ts")]: false,
-        [path.resolve(process.cwd(), "src/lib/route/masterdata-params")]: false,
-      };
-    }
-    return config;
   },
   async headers() {
     if (process.env.NODE_ENV === "production") return [];
