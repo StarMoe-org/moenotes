@@ -588,7 +588,7 @@ export default function ProfileMakerTool({
               disabled={!canUndo}
               title={strings.undo}
               aria-label={strings.undo}
-              className="button button-outline button-small px-2 text-xs"
+              className="button button-outline button-small px-1.5 text-xs @[460px]:px-2"
             >
               <Icon name="arrowBack" className="h-4 w-4" strokeWidth={1.75} />
               <span className="hidden xl:inline">{strings.undo}</span>
@@ -600,7 +600,7 @@ export default function ProfileMakerTool({
               disabled={!canRedo}
               title={strings.redo}
               aria-label={strings.redo}
-              className="button button-outline button-small px-2 text-xs"
+              className="button button-outline button-small px-1.5 text-xs @[460px]:px-2"
             >
               <Icon name="arrowForward" className="h-4 w-4" strokeWidth={1.75} />
               <span className="hidden xl:inline">{strings.redo}</span>
@@ -752,7 +752,18 @@ export default function ProfileMakerTool({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 @[1000px]:ml-auto">
+        <div className="flex shrink-0 items-center gap-1 @[460px]:gap-1.5 @[1000px]:ml-auto">
+          {/* Quick tap-to-fit zoom indicator (< 1000px container, keeps canvas handles unobstructed) */}
+          <button
+            type="button"
+            onClick={handleZoomFit}
+            title={strings.zoomFit}
+            aria-label={`${zoomPercent}% ${strings.zoomFit}`}
+            className="button button-outline button-small px-1.5 text-[11px] text-muted @[1000px]:hidden"
+          >
+            {`${zoomPercent}%`}
+          </button>
+
           {/* Secondary actions overflow menu (< 1000px container) */}
           <Popover
             align="end"
@@ -950,7 +961,6 @@ export default function ProfileMakerTool({
             actions={actions}
             setViewport={setViewport}
             onViewportSizeChange={handleViewportSizeChange}
-            onZoomFit={handleZoomFit}
             strings={strings}
           />
         </div>

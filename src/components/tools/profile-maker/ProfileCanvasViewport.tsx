@@ -98,11 +98,14 @@ type GestureState =
       startClientY: number;
       initPanX: number;
       initPanY: number;
+      dragStarted?: boolean | undefined;
     }
   | {
       kind: "move";
       pointerId: number;
       layerId: string;
+      startClientX: number;
+      startClientY: number;
       startCanvasX: number;
       startCanvasY: number;
       initX: number;
@@ -110,6 +113,7 @@ type GestureState =
       baseSnapshot: ProfileEditorSnapshot;
       preservedPatch?: Partial<ProfileLayer> | undefined;
       latestPatch: Partial<ProfileLayer> | null;
+      dragStarted?: boolean | undefined;
     }
   | {
       kind: "pinch-layer";
@@ -147,7 +151,6 @@ export interface ProfileCanvasViewportProps {
   actions: ProfileEditorActions;
   setViewport: (patch: ProfileViewportPatch) => void;
   onViewportSizeChange?: (size: { width: number; height: number }) => void;
-  onZoomFit?: () => void;
   strings: ProfileMakerStrings;
 }
 
@@ -161,7 +164,6 @@ export default function ProfileCanvasViewport({
   actions,
   setViewport,
   onViewportSizeChange,
-  onZoomFit,
   strings,
 }: ProfileCanvasViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -584,6 +586,8 @@ export default function ProfileCanvasViewport({
       kind: "move",
       pointerId: event.pointerId,
       layerId: hit.id,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
       startCanvasX: canvasPt.x,
       startCanvasY: canvasPt.y,
       initX: hit.x,
@@ -609,11 +613,26 @@ export default function ProfileCanvasViewport({
     if (gesture.kind === "pan" && gesture.pointerId === event.pointerId) {
       const dx = event.clientX - gesture.startClientX;
       const dy = event.clientY - gesture.startClientY;
+      if (!gesture.dragStarted) {
+        if (Math.hypot(dx, dy) < 3) return;
+        gesture.dragStarted = true;
+      }
       setViewport(clampPan(gesture.initPanX + dx, gesture.initPanY + dy, viewport.zoom));
       return;
     }
 
     if (gesture.kind === "move" && gesture.pointerId === event.pointerId) {
+      if (!gesture.dragStarted) {
+        if (
+          Math.hypot(
+            event.clientX - gesture.startClientX,
+            event.clientY - gesture.startClientY,
+          ) < 3
+        ) {
+          return;
+        }
+        gesture.dragStarted = true;
+      }
       const cur = stageToCanvas(event.clientX, event.clientY);
       const dx = cur.x - gesture.startCanvasX;
       const dy = cur.y - gesture.startCanvasY;
@@ -724,6 +743,8 @@ export default function ProfileCanvasViewport({
             kind: "move",
             pointerId: remainingId,
             layerId: gesture.layerId,
+            startClientX: remainingPt.x,
+            startClientY: remainingPt.y,
             startCanvasX: remainingCanvas.x,
             startCanvasY: remainingCanvas.y,
             initX: currentLayer.x,
@@ -731,6 +752,7 @@ export default function ProfileCanvasViewport({
             baseSnapshot: gesture.baseSnapshot,
             preservedPatch: gesture.latestPatch ?? undefined,
             latestPatch: gesture.latestPatch,
+            dragStarted: true,
           };
           return;
         }
@@ -783,7 +805,7 @@ export default function ProfileCanvasViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
-      className={`transparency-grid relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-hidden border border-divider select-none touch-none ${
+      className={`transparency-grid relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-clip border border-divider select-none touch-none ${
         spacePressed || isPreviewMode ? "cursor-grab" : "cursor-default"
       }`}
     >
@@ -797,18 +819,6 @@ export default function ProfileCanvasViewport({
         <div className="pointer-events-none absolute top-2 right-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs text-muted">
           {strings.cornerMaskIndicator}
         </div>
-      )}
-
-      {!isPreviewMode && onZoomFit && (
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={onZoomFit}
-          aria-label={strings.zoomFit}
-          className="pointer-events-auto absolute right-2 bottom-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-1 text-[11px] font-medium text-ink shadow-sm lg:hidden"
-        >
-          {`${Math.round(viewport.zoom * 100)}% · ${strings.zoomFit}`}
-        </button>
       )}
 
       <div

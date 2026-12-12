@@ -228,7 +228,7 @@ export default memo(function AssetPickerPanel({
               role="tab"
               aria-selected={isSelected}
               onClick={() => setActiveCategory(category)}
-              className={`min-h-[28px] truncate rounded-[2px] border px-1 py-0.5 text-center text-[11px] font-medium transition-colors lg:min-h-[32px] lg:px-1.5 lg:py-1 lg:text-xs ${
+              className={`min-h-[34px] truncate rounded-[2px] border px-1 py-0.5 text-center text-[11px] font-medium transition-colors lg:min-h-[32px] lg:px-1.5 lg:py-1 lg:text-xs ${
                 isSelected
                   ? "border-primary bg-primary text-on-primary"
                   : "border-divider bg-paper text-muted hover:border-control hover:text-ink"
