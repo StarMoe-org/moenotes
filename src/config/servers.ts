@@ -11,6 +11,16 @@ export type GameServer = typeof GAME_SERVERS[number];
 export const ASSET_LANGUAGES = ["zh-Hans", "zh-Hant", "ja", "en", "ko"] as const;
 export type AssetLanguage = typeof ASSET_LANGUAGES[number];
 
+/** Public image routes. The upstream catalog and the story player keep their own language codes. */
+export const ASSET_LOCALE_ROUTES = {
+  "zh-cn": { server: "tw", language: "zh-Hans" },
+  "zh-tw": { server: "tw", language: "zh-Hant" },
+  "en-us": { server: "en", language: "en" },
+  "ko-kr": { server: "kr", language: "ko" },
+  "ja-jp": { server: "jp", language: "ja" },
+} as const satisfies Record<string, { server: GameServer; language: AssetLanguage }>;
+export type AssetLocale = keyof typeof ASSET_LOCALE_ROUTES;
+
 export interface GameServerProfile {
   /** Entry of the metadata service's `current_version.json`, and the data repository's directory. */
   masterdataRegion: string;

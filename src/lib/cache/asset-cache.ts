@@ -195,11 +195,14 @@ function schedulePruneAssetCache(): void {
 async function touchAssetCache(key: string, lastAccessedAt: number): Promise<void> {
   try {
     const db = await openCacheDb();
-    const entry = await requestToPromise<AssetCacheEntry | undefined>(db.transaction(STORE_ASSETS, "readonly").objectStore(STORE_ASSETS).get(key));
-    if (!entry) return;
-
+    // A delayed touch must not bring back an entry deleted by a fallback response.
     const transaction = db.transaction(STORE_ASSETS, "readwrite");
-    transaction.objectStore(STORE_ASSETS).put({ ...entry, lastAccessedAt });
+    const store = transaction.objectStore(STORE_ASSETS);
+    const request = store.get(key);
+    request.onsuccess = () => {
+      const entry: AssetCacheEntry | undefined = request.result;
+      if (entry) store.put({ ...entry, lastAccessedAt });
+    };
     await waitForTransaction(transaction);
   } catch {
     // Ignore best-effort access time updates.

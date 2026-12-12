@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { getAssetUrl, getAudioAssetUrl, getImageAssetUrl } from "../src/lib/assets/url";
-import { assetLanguage } from "../src/lib/assets/release";
+import { assetLanguage, moveReleaseUrls, serverAssetUrl } from "../src/lib/assets/release";
+import { getSkillIconUrl } from "../src/lib/cards/assets";
+import { GAME_SERVERS } from "../src/config/servers";
 import { getCostumeIconUrl } from "../src/lib/assets/costume";
 import { getVoiceAudioUrl } from "../src/lib/assets/voice";
 import { getStoryBackgroundUrl, getStoryBgmUrl, getStoryScriptTableUrl, getStoryStillUrl, getStoryVoiceUrl } from "../src/lib/story/assets";
@@ -16,6 +18,33 @@ test("release files are addressed by asset path, not by ID", () => {
   expect(getAssetUrl({ path: "Cri/Sound/MusicScore/A_AveMujica.wav" })).toBe("");
 });
 
+test("card details and skill icons share one asset region", () => {
+  const icon = getSkillIconUrl("icon_skill_parameter_mujica_1");
+  const skill = moveReleaseUrls({ iconUrl: icon }, "en");
+  const key = "Character/Skill/icon_skill_parameter_mujica_1/icon_skill_parameter_mujica_1.webp";
+  expect(skill.iconUrl).toBe(`${api}/en/zh-Hans/${key}`);
+  expect(serverAssetUrl(skill.iconUrl, "en")).toBe(skill.iconUrl);
+  expect(serverAssetUrl(`${api}/en/en/zh-Hans/${key}`, "en")).toBe(skill.iconUrl);
+  expect(moveReleaseUrls([skill], "en")).toEqual([skill]);
+});
+
+test("English is both a valid region and a valid language", () => {
+  const key = "Band/3/band_logo/band_logo.webp?v=2#image";
+  const english = `${api}/en/${key}`;
+  expect(serverAssetUrl(english, "en")).toBe(`${api}/en/en/${key}`);
+  expect(serverAssetUrl(english, "jp")).toBe(`${api}/jp/ja/${key}`);
+  expect(serverAssetUrl(english, "kr")).toBe(`${api}/kr/en/${key}`);
+  expect(serverAssetUrl(english, "tw")).toBe(english);
+  for (const server of GAME_SERVERS) {
+    for (const locale of ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"] as const) {
+      const url = serverAssetUrl(getImageAssetUrl("Band/3/band_logo", locale), server);
+      expect(serverAssetUrl(url, server)).toBe(url);
+    }
+    for (const path of ["/assets/icon.png", "https://example.org/en/zh-Hans/x.webp", `${api}/browse`, `${api}/en/zh-Hant/${key}`, `${api}/jp/ja/${key}`]) {
+      expect(serverAssetUrl(path, server)).toBe(path);
+    }
+  }
+});
 test("audio requests resolve a cue sheet's published m4a", () => {
   expect(getAssetUrl({ type: "audio", path: "A_Abracadabra" })).toBe(`${api}/zh-Hans/Cri/Sound/A_Abracadabra/A_Abracadabra.m4a`);
   expect(getAssetUrl({ type: "audio", path: "Cri/Sound/MusicScore/A_AveMujica.acb", locale: "ja-JP" }))

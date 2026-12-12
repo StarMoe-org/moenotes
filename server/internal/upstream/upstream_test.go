@@ -31,6 +31,17 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
+func TestDescribePublicationRepair(t *testing.T) {
+	var manifest AssetManifest
+	if err := json.Unmarshal([]byte(`{"regions":{"jp":{"resource_version":"v1","master_version":"m1","locales":{"ja":{"snapshot":"a"}},"publication_revision":2},"tw":{"publication_revision":0}}}`), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	data, err := Describe(&manifest)
+	if err != nil || data.Fingerprint != "jp:v1:m1:ja=a:r2;tw:::" || data.Label != "jp@v1 tw@?" {
+		t.Fatalf("repair fingerprint: %+v, %v", data, err)
+	}
+}
+
 func TestBuildKeyMatchesTheWorkflowCheck(t *testing.T) {
 	// scripts/build-site-release.ts checks: sha256(`${revision}\n${fingerprint}\n${commit}`).slice(0, 16).
 	sum := sha256.Sum256([]byte("0123456789abcdef\ntw:1\n" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))

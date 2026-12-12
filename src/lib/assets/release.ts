@@ -1,37 +1,35 @@
 import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
-import { ASSET_LANGUAGES as SERVER_ASSET_LANGUAGES, GAME_SERVER_PROFILES, GAME_SERVERS, type AssetLanguage, type GameServer } from "@/config/servers";
+import { ASSET_LANGUAGES as SERVER_ASSET_LANGUAGES, ASSET_LOCALE_ROUTES, GAME_SERVER_PROFILES, GAME_SERVERS, type AssetLanguage, type AssetLocale, type GameServer } from "@/config/servers";
 import { masterTextFieldOrder, type MasterTextField } from "@/lib/masterdata/localize-text";
 
-// Asset-server language codes for the MasterText columns: a locale reads assets in its first text language.
-const assetLanguageByField: Readonly<Record<MasterTextField, AssetLanguage>> = {
-  simplifiedChinese: "zh-Hans",
-  traditionalChinese: "zh-Hant",
-  japanese: "ja",
-  english: "en",
-  korean: "ko",
+const assetLocaleByField: Readonly<Record<MasterTextField, AssetLocale>> = {
+  simplifiedChinese: "zh-cn",
+  traditionalChinese: "zh-tw",
+  japanese: "ja-jp",
+  english: "en-us",
+  korean: "ko-kr",
 };
+
+export function assetLocale(locale: AppLocale): AssetLocale {
+  return assetLocaleByField[masterTextFieldOrder(locale)[0]!];
+}
 
 export const ASSET_LANGUAGES: readonly AssetLanguage[] = SERVER_ASSET_LANGUAGES;
 
 export function assetLanguage(locale: AppLocale): AssetLanguage {
-  return assetLanguageByField[masterTextFieldOrder(locale)[0]!];
+  return ASSET_LOCALE_ROUTES[assetLocale(locale)].language;
 }
 
 /** Every asset-server language code in the locale's text fallback order (the order localizeMasterText reads). */
 export function assetLanguageOrder(locale: AppLocale): AssetLanguage[] {
-  return masterTextFieldOrder(locale).map((field) => assetLanguageByField[field]);
+  return masterTextFieldOrder(locale).map((field) => ASSET_LOCALE_ROUTES[assetLocaleByField[field]].language);
 }
 
-/**
- * Published file by asset path: `/{language}/{key}/{label}.{ext}`. The service maps the path onto the newest
- * export of the key, so new exports appear without rebuilding the site; unexported paths answer 404.
- *
- * The path names the service's default region (`assetConfig.region`, the primary server's). View models keep this
- * server-neutral form, and pages move it to the server they show with serverAssetUrl.
- */
+/** Ordinary image paths use the locale's source. Keep scores, scripts and media tied to their original catalog. */
 export function releaseFileUrl(key: string, fileName: string, locale: AppLocale): string {
-  const segments = [assetLanguage(locale), ...key.split("/"), fileName].map(encodeURIComponent);
+  const prefix = assetConfig.localePaths && /\.(webp|png)$/i.test(fileName) ? assetLocale(locale) : assetLanguage(locale);
+  const segments = [prefix, ...key.split("/"), fileName].map(encodeURIComponent);
   return `${assetConfig.api}/${segments.join("/")}`;
 }
 
@@ -41,17 +39,36 @@ function regionPrefix(server: GameServer): string {
   return region === assetConfig.region ? "" : `/${encodeURIComponent(region)}`;
 }
 
-/**
- * The same file in `server`'s catalog: `/{region}/{language}/{key}/…`. A language the region does not publish
- * becomes its first one (the JP catalog is Japanese only). Other URLs are returned unchanged.
- */
+function isAssetLanguage(value: string | undefined): value is AssetLanguage {
+  return ASSET_LANGUAGES.includes(value as AssetLanguage);
+}
+
 export function serverAssetUrl(url: string, server: GameServer): string {
   const root = `${assetConfig.api}/`;
   if (!url.startsWith(root)) return url;
   const rest = url.slice(root.length);
   const slash = rest.indexOf("/");
-  const language = rest.slice(0, slash) as AssetLanguage;
-  if (slash < 0 || !ASSET_LANGUAGES.includes(language)) return url;
+  const language = rest.slice(0, slash);
+  if (slash < 0) return url;
+  if (Object.hasOwn(ASSET_LOCALE_ROUTES, language)) {
+    const source = ASSET_LOCALE_ROUTES[language as AssetLocale];
+    if (source.server === server) return url;
+    if (server === "jp") return `${root}ja-jp${rest.slice(slash)}`;
+    // An explicit server override must keep its own catalog, even when the UI language differs.
+    return `${assetConfig.api}${regionPrefix(server)}/${source.language}${rest.slice(slash)}`;
+  }
+  if (!isAssetLanguage(language)) return url;
+
+  // `en` is both a region and a language. Keep the language after the region exactly once.
+  if (serverOfAssetRegion(language)) {
+    const parts = rest.split("/");
+    if (isAssetLanguage(parts[1])) {
+      let index = 1;
+      while (parts[index] === language && isAssetLanguage(parts[index + 1])) index++;
+      return index === 1 ? url : `${root}${language}/${parts.slice(index).join("/")}`;
+    }
+  }
+
   const { assetLanguages } = GAME_SERVER_PROFILES[server];
   const published = assetLanguages.includes(language) ? language : assetLanguages[0]!;
   return `${assetConfig.api}${regionPrefix(server)}/${published}${rest.slice(slash)}`;
@@ -65,7 +82,7 @@ export function serverOfAssetRegion(region: string | undefined): GameServer | un
 /** Whether serverAssetUrl changes nothing for `server` (the default region publishing every language). */
 function isDefaultCatalog(server: GameServer): boolean {
   const profile = GAME_SERVER_PROFILES[server];
-  return profile.assetRegion === assetConfig.region && ASSET_LANGUAGES.every((language) => profile.assetLanguages.includes(language));
+  return !assetConfig.localePaths && profile.assetRegion === assetConfig.region && ASSET_LANGUAGES.every((language) => profile.assetLanguages.includes(language));
 }
 
 /** A fetch that requests release URLs from `server`'s catalog (story tables of a server's ADV). */
@@ -88,7 +105,7 @@ export function moveReleaseUrls<T>(value: T, server: GameServer): T {
 
 /** Every path prefix under which the service publishes files (`{api}/{language}`, `{api}/{region}/{language}`). */
 export function releaseFilePrefixes(): string[] {
-  const prefixes = new Set<string>();
+  const prefixes = new Set(Object.keys(ASSET_LOCALE_ROUTES).map((locale) => `${assetConfig.api}/${locale}`));
   for (const server of GAME_SERVERS) {
     for (const language of GAME_SERVER_PROFILES[server].assetLanguages) prefixes.add(`${assetConfig.api}${regionPrefix(server)}/${language}`);
   }

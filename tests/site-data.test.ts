@@ -16,6 +16,16 @@ describe("site data identity (shared with the Go server)", () => {
     expect(() => describeData({})).toThrow("no released region");
   });
 
+  test("a repair changes the fingerprint without renaming the source version", () => {
+    const jp = { resource_version: "v1", master_version: "m1", locales: { ja: { snapshot: "a" } } };
+    const original = describeData({ regions: { jp, tw: {} } });
+    const repaired = describeData({ regions: { jp: { ...jp, publication_revision: 2 }, tw: { publication_revision: 0 } } });
+    expect(repaired).toEqual({ fingerprint: "jp:v1:m1:ja=a:r2;tw:::", label: original.label });
+    expect(repaired.fingerprint).not.toBe(original.fingerprint);
+    expect(describeData({ regions: { jp: { ...jp, publication_revision: 0 }, tw: {} } })).toEqual(original);
+    expect(() => describeData({ regions: { jp: { ...jp, publication_revision: -1 } } })).toThrow("publication_revision");
+  });
+
   test("export lag only counts released regions and tracked metadata", async () => {
     const masterdata = async () => ({ regions: { "hk-tw-mo": { version: "m2" }, jp: { version: "j1" } } });
     const behind: AssetManifest = { regions: { tw: { master_version: "m1", metadata_region: "hk-tw-mo" } } };

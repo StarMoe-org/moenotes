@@ -2,6 +2,7 @@ import { assetConfig } from "@/config/assets";
 import { buildEnv } from "@/config/build-env";
 import { cacheConfig } from "@/config/cache";
 import { masterdataConfig } from "@/config/masterdata";
+import { preventsAssetStorage } from "@/lib/cache/response-policy";
 
 /**
  * fetch() for build-time and SSR requests to our own services (MasterData tables, story tables, version manifests).
@@ -131,6 +132,7 @@ export async function buildFetch(input: Request | string | URL, init?: BuildFetc
     });
     // If disk fetch cache is enabled and this was a forced refresh of a regular table (not current_version.json),
     // update the disk cache with the fresh bytes so subsequent normal reads see the latest payload.
+    if (preventsAssetStorage(response)) return response;
     const cacheDir = buildEnv("MOENOTES_FETCH_CACHE_DIR");
     if (!isVersionEndpoint && cacheDir && response.ok && (restInit.method ?? "GET").toUpperCase() === "GET") {
       const etag = response.headers.get("etag");
@@ -167,7 +169,7 @@ export async function buildFetch(input: Request | string | URL, init?: BuildFetc
     state.stats.revalidated += 1;
     return new Response(cached.body, { status: 200, headers: contentTypeHeaders(cached.meta.contentType) });
   }
-  if (!response.ok) return response;
+  if (!response.ok || preventsAssetStorage(response)) return response;
 
   const etag = response.headers.get("etag");
   const lastModified = response.headers.get("last-modified");

@@ -19,6 +19,8 @@ export const assetConfig = {
    * src/lib/assets/release.ts and docs/release-assets.md) and the bundle browser API.
    */
   api: assetApi,
+  /** Opt in only after the asset origin has the five locale routes. */
+  localePaths: process.env.PUBLIC_ASSET_LOCALE_PATHS === "true",
   /**
    * Build-time origin of the same service, e.g. its k3s Service address (`MOENOTES_ASSET_INTERNAL`). The build
    * and the deploy server fetch through it; pages still link to `api`. See docs/deployment.md.

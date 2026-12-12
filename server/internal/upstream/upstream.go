@@ -35,6 +35,8 @@ type AssetManifest struct {
 type AssetRegion struct {
 	ResourceVersion *string `json:"resource_version"`
 	MasterVersion   *string `json:"master_version"`
+	// A repair can change published files without changing the source snapshot.
+	PublicationRevision uint32 `json:"publication_revision,omitempty"`
 	// The metadata service region the release was exported from; "" opts out of version tracking.
 	MetadataRegion *string                   `json:"metadata_region"`
 	Locales        map[string]LocaleSnapshot `json:"locales"`
@@ -89,7 +91,11 @@ func Describe(manifest *AssetManifest) (DataVersion, error) {
 		for _, locale := range sortedKeys(region.Locales) {
 			locales = append(locales, locale+"="+str(region.Locales[locale].Snapshot))
 		}
-		fingerprints = append(fingerprints, fmt.Sprintf("%s:%s:%s:%s", name, str(region.ResourceVersion), str(region.MasterVersion), strings.Join(locales, ",")))
+		fingerprint := fmt.Sprintf("%s:%s:%s:%s", name, str(region.ResourceVersion), str(region.MasterVersion), strings.Join(locales, ","))
+		if region.PublicationRevision != 0 {
+			fingerprint += fmt.Sprintf(":r%d", region.PublicationRevision)
+		}
+		fingerprints = append(fingerprints, fingerprint)
 		label := "?"
 		if region.ResourceVersion != nil {
 			label = *region.ResourceVersion

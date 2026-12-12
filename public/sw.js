@@ -82,6 +82,10 @@ async function serve(event, key) {
 async function fetchAndKeep(cache, key, event) {
   const response = await fetch(key, { mode: "cors", credentials: "omit", cache: "no-cache" });
   const type = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+  if (response.headers.has("x-asset-fallback") || /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get("cache-control") || "")) {
+    if (response.ok || response.status === 404) await cache.delete(key).catch(() => {});
+    return response;
+  }
   if (response.status !== 200 || !type.startsWith("image/")) return response;
   const blob = await response.blob();
   const kept = new Response(blob, {

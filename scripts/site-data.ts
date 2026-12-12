@@ -18,6 +18,7 @@ export interface AssetManifest {
 interface AssetRegion {
   resource_version?: string;
   master_version?: string;
+  publication_revision?: number;
   /** The metadata service region this release was exported from; "" opts out of version tracking. */
   metadata_region?: string;
   locales?: Record<string, { snapshot?: string }>;
@@ -48,7 +49,10 @@ export function describeData(manifest: AssetManifest): DataVersion {
   if (!regions.length) throw new Error("the asset manifest lists no released region");
   const fingerprint = regions.map(([name, region]) => {
     const locales = sortedEntries(region.locales).map(([locale, entry]) => `${locale}=${entry.snapshot ?? ""}`);
-    return `${name}:${region.resource_version ?? ""}:${region.master_version ?? ""}:${locales.join(",")}`;
+    const revision = region.publication_revision ?? 0;
+    if (!Number.isInteger(revision) || revision < 0 || revision > 0xffffffff) throw new Error(`Invalid publication_revision for ${name}`);
+    const source = `${name}:${region.resource_version ?? ""}:${region.master_version ?? ""}:${locales.join(",")}`;
+    return revision ? `${source}:r${revision}` : source;
   }).join(";");
   const label = regions.map(([name, region]) => `${name}@${region.resource_version ?? "?"}`).join(" ");
   return { fingerprint, label };

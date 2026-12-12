@@ -1,7 +1,8 @@
 import { releaseFilePrefixes } from "@/lib/assets/release";
 import { cacheConfig } from "@/config/cache";
 import { storageKeys } from "@/config/storage";
-import { getAssetCache, setAssetCache, type AssetCacheEntry } from "@/lib/cache/asset-cache";
+import { deleteAssetCache, getAssetCache, setAssetCache, type AssetCacheEntry } from "@/lib/cache/asset-cache";
+import { preventsAssetStorage } from "@/lib/cache/response-policy";
 import { safeGetLocalStorage } from "@/lib/storage/safe-storage";
 
 export type CachedFetchInput = Parameters<typeof globalThis.fetch>[0];
@@ -105,6 +106,10 @@ async function fetchAndCacheAsset(
   try {
     const response = await fetcher(request);
 
+    if (preventsAssetStorage(response)) {
+      if (response.ok || response.status === 404) await deleteAssetCache(cacheKey);
+      return response;
+    }
     if (response.status >= 500 && options.allowStaleOnError !== false) {
       const stale = await getAssetCache(cacheKey, { allowStale: true });
       if (stale) return createAssetCacheResponse(stale, "stale");
