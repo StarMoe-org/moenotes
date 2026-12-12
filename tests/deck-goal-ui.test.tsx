@@ -169,6 +169,44 @@ test("deck workspace uses the default server without a page selector", () => {
   expect(html).toContain('data-testid="deck-workspace"');
 });
 
+test("deck workspace hides challenge goals when the held event has no challenge songs", () => {
+  const baseEvent = {
+    id: 8,
+    name: "Mission Event",
+    startAt: "2000/01/01 00:00:00+08:00",
+    endAt: "2099/02/03 12:59:59+08:00",
+    itemId: 73,
+  };
+  const withoutChallenge = renderToStaticMarkup(
+    <DeckWorkspace
+      locale="en-US"
+      page="deck"
+      servers={["tw"]}
+      members={[]}
+      snaps={[]}
+      songs={[]}
+      deckEvents={[{ server: "tw", events: [{ ...baseEvent, challengeMusics: [] }] }]}
+    />,
+  );
+  expect(withoutChallenge).toContain(t("en-US", "deckWorkspace.goals.eventRewards"));
+  expect(withoutChallenge).not.toContain(t("en-US", "deckWorkspace.goals.challenge"));
+  expect(withoutChallenge).not.toContain(t("en-US", "deckWorkspace.goals.challengeSkip"));
+
+  const withChallenge = renderToStaticMarkup(
+    <DeckWorkspace
+      locale="en-US"
+      page="deck"
+      servers={["tw"]}
+      members={[]}
+      snaps={[]}
+      songs={[]}
+      deckEvents={[{ server: "tw", events: [{ ...baseEvent, challengeMusics: [{ id: 1, musicId: 100 }] }] }]}
+    />,
+  );
+  expect(withChallenge).toContain(t("en-US", "deckWorkspace.goals.challenge"));
+  expect(withChallenge).toContain(t("en-US", "deckWorkspace.goals.challengeSkip"));
+});
+
 test("event badge results explain exact-grade rewards using the result metric", () => {
   const noop = () => {};
   for (const metric of ["eventItems", "eventPoints", "challengePoints"]) {

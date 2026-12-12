@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computes, computesGoal, defaultDeckGoalInput, effectiveAggregation, goalGap, heldEvent, jstTicks, parseCapabilities, recommendationRequest, type DeckEvent, type DeckGoalInput } from "../src/lib/deck/goals";
+import { computes, computesGoal, defaultDeckGoalInput, effectiveAggregation, eventHasChallengeSongs, goalGap, heldEvent, isGoalAvailableForEvent, isVenueAvailableForEvent, jstTicks, parseCapabilities, reconcileGoalForEvent, recommendationRequest, type DeckEvent, type DeckGoalInput } from "../src/lib/deck/goals";
 import { challengeRateRequest, mixableRewards, rewardLayoutOf, usesChallengeRate, usesEventItemRewards } from "../src/lib/deck/goals";
 import { defaultRewardPlan, rewardLayout, rewardLevels, rewardShares, statedTerms, withFirstTieBreak, withMainReward, withRewardRate, withRewardRole,
   type EventReward, type RewardPlan, type RewardRole } from "../src/lib/deck/reward-mix";
@@ -496,5 +496,29 @@ describe("reward plan", () => {
     expect(computes(capable, rated)).toBe(true);
     expect(computes(parseCapabilities(JSON.stringify({ ...raw, combinedMetric, goals: kinds.filter(kind => kind !== "challengeLive") }))!, rated)).toBe(false);
     expect(computes(parseCapabilities(JSON.stringify({ ...raw, combinedMetric, metrics: { ...raw.metrics, challengeLive: ["eventPoints"] } }))!, rated)).toBe(false);
+  });
+
+  test("challenge goals, venues and reconciliations require at least one challenge song on the event", () => {
+    const emptyEvent: DeckEvent = { ...event, id: 8, challengeMusics: [] };
+    expect(eventHasChallengeSongs(event)).toBe(true);
+    expect(eventHasChallengeSongs(emptyEvent)).toBe(false);
+    expect(eventHasChallengeSongs(null)).toBe(false);
+    expect(isGoalAvailableForEvent("challenge", event)).toBe(true);
+    expect(isGoalAvailableForEvent("challengeSkip", event)).toBe(true);
+    expect(isGoalAvailableForEvent("challenge", emptyEvent)).toBe(false);
+    expect(isGoalAvailableForEvent("challengeSkip", emptyEvent)).toBe(false);
+    expect(isGoalAvailableForEvent("eventPoints", emptyEvent)).toBe(true);
+    expect(isVenueAvailableForEvent("challengeLive", event)).toBe(true);
+    expect(isVenueAvailableForEvent("challengeSkip", event)).toBe(true);
+    expect(isVenueAvailableForEvent("challengeLive", emptyEvent)).toBe(false);
+    expect(isVenueAvailableForEvent("challengeSkip", emptyEvent)).toBe(false);
+    expect(isVenueAvailableForEvent("freeLive", emptyEvent)).toBe(true);
+    expect(reconcileGoalForEvent({ goal: "challenge", venue: "freeLive" }, emptyEvent)).toEqual({ goal: "eventPoints", venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "challengeSkip", venue: "freeLive" }, emptyEvent)).toEqual({ goal: "eventPoints", venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "eventPoints", venue: "challengeLive" }, emptyEvent)).toEqual({ venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "eventItems", venue: "challengeSkip" }, emptyEvent)).toEqual({ venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "eventPoints", venue: "freeLive" }, emptyEvent)).toBeNull();
+    expect(reconcileGoalForEvent({ goal: "challenge", venue: "freeLive" }, event)).toBeNull();
+    expect(reconcileGoalForEvent({ goal: "challenge", venue: "freeLive" }, null)).toBeNull();
   });
 });

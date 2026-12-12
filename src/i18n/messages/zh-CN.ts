@@ -673,6 +673,7 @@ export const zhCN = {
     "comingSoon": "计算中，即将开放",
     "venue": "在哪打",
     "challengeSong": "挑战曲",
+    "noChallengeSongs": "本期活动没有挑战曲。",
     "consumption": "消耗",
     "challengePoints": "{n} CP",
     "boosts": "{n} 个 Boost",
@@ -763,6 +764,7 @@ export const zhCN = {
     "othersAverageSame": "留空表示与你同分",
     "solver": {
       "allSongs": "全部歌曲",
+      "allSongsHint": "已开启全部歌曲，无需单独选歌。",
       "multiSongModeLabel": "多曲优化方式",
       "multiSongIndividual": "逐曲最优",
       "multiSongMean": "多曲共用均分最优",

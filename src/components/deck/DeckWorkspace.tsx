@@ -19,8 +19,8 @@ import { EMPTY_CARD_FILTERS, memberCardSubject, supportCardSubject, type CardFil
 import { mergeBoxBackup, parseBox, type BoxCard, type BoxSaveLink, type CardBox, type CardFieldName, type CardKind } from "@/lib/box/model";
 import { answerDeckFields } from "@/lib/box/deck-answers";
 import { boxAccountJson, DeckAccountTablesError, gameSaveAccountJson } from "@/lib/deck/account-envelope";
-import { CHALLENGE_POINT_COSTS, DECK_FRAME_RATES, DEFAULT_DECK_GOAL, DEFAULT_JUST_WINDOW_COVERAGE_PERCENT, EVENT_GOALS, EVERYDAY_GOALS, MAX_BOOST, MAX_GEKISO_INPUT_COUNT, challengeEventMusicType, computes, computesGoal, defaultDeckGoalInput, effectiveFrameRate, effectiveJustWindowPolicy, effectiveMinJustWindowMs, goalGap, heldEvent,
-  playsGekisou, readsAccuracy, effectiveAggregation, supportsFrameRate, usesEventData, usesEventItemRewards, rewardLayoutOf, isChallengeInput, isNetworkInput, challengeRateRequest, recommendationRequest, solverGoalKind, supportsCrossSongMean, goalVenues, isEventPayoffGoal, type ChallengePointCost, type DeckEvent, type DeckFrameRate, type DeckGoal, type DeckGoalInput, type DeckJustWindowMode, type DeckVenue, type DeckArenaMusic } from "@/lib/deck/goals";
+import { CHALLENGE_POINT_COSTS, DECK_FRAME_RATES, DEFAULT_DECK_GOAL, DEFAULT_JUST_WINDOW_COVERAGE_PERCENT, EVENT_GOALS, EVERYDAY_GOALS, MAX_BOOST, MAX_GEKISO_INPUT_COUNT, challengeEventMusicType, computes, computesGoal, defaultDeckGoalInput, effectiveFrameRate, effectiveJustWindowPolicy, effectiveMinJustWindowMs, eventHasChallengeSongs, goalGap, heldEvent,
+  playsGekisou, readsAccuracy, effectiveAggregation, supportsFrameRate, usesEventData, usesEventItemRewards, rewardLayoutOf, isChallengeInput, isGoalAvailableForEvent, isNetworkInput, isVenueAvailableForEvent, challengeRateRequest, reconcileGoalForEvent, recommendationRequest, solverGoalKind, supportsCrossSongMean, goalVenues, isEventPayoffGoal, type ChallengePointCost, type DeckEvent, type DeckFrameRate, type DeckGoal, type DeckGoalInput, type DeckJustWindowMode, type DeckVenue, type DeckArenaMusic } from "@/lib/deck/goals";
 import { reconcileCardSelections, toggleLeaderSelection, toggleRequiredSelection } from "@/lib/deck/card-selection";
 import { checkGekisoConstraintFeasibility } from "@/lib/deck/feasibility";
 import { DEFAULT_ARENA_MAX_BASE_LOSS_PERCENT, DEFAULT_SONG_RULES, arenaPeriod, arenaSongMatchesBand, resolveArenaRule, type DeckArenaCatalog, type DeckArenaMode, type DeckArenaObjective, type DeckArenaRuleSource } from "@/lib/deck/arena";
@@ -240,6 +240,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     () => (rawEvent && customEventEffects !== undefined ? { ...rawEvent, challengeMusics: [] } : rawEvent),
     [rawEvent, customEventEffects],
   );
+  const hasChallengeSongs = eventHasChallengeSongs(event);
+  useEffect(() => {
+    const patch = reconcileGoalForEvent(goalInput, event);
+    if (patch) updateGoal(patch);
+  }, [event, goalInput.goal, goalInput.venue]);
   const isManualEventActive = eventSourceMode !== "auto" && event !== null;
 
   const theoreticalBox = useMemo(() => {
@@ -510,6 +515,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       updateGoal({ eventParameter: true });
       return;
     }
+    const allowChallenge = !forCustom && hasChallengeSongs;
     const nextVenue = goal === "battle"
       ? "battleLive"
       : goal === "mission"
@@ -518,9 +524,9 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           ? "arenaLive"
           : goal === "skip"
             ? "skip"
-            : !forCustom && goal === "challenge"
+            : allowChallenge && goal === "challenge"
               ? "challengeLive"
-              : !forCustom && goal === "challengeSkip"
+              : allowChallenge && goal === "challengeSkip"
                 ? "challengeSkip"
                 : "freeLive";
     updateGoal({ goal: "eventPoints", venue: nextVenue });
@@ -866,7 +872,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         labels={{ setup: composer("setupTitle"), collection: composer("collectionTitle"), goal: composer("goalTitle"), conditions: composer("conditionsTitle"), results: composer("resultsTitle") }}
         goalGroups={[
           { id: "event", title: event ? tr("goalGroups.event", { name: event.name, end: formatEnd(event.endAt) }) : tr("goalGroups.eventNone"),
-            goals: event ? [...EVENT_GOALS.filter(value => !isEventPayoffGoal(value) && (!customEventEffects || (value !== "challenge" && value !== "challengeSkip"))).map(value => goalCard(value)), rewardsCard()] : [] },
+            goals: event ? [...EVENT_GOALS.filter(value => !isEventPayoffGoal(value) && isGoalAvailableForEvent(value, event)).map(value => goalCard(value)), rewardsCard()] : [] },
           { id: "everyday", title: tr("goalGroups.everyday"), goals: EVERYDAY_GOALS.map(value => goalCard(value)) },
         ]}
         selectedGoal={isEventPayoffGoal(goal) ? REWARDS_CARD : goal} onGoalChange={selectGoal}
@@ -937,10 +943,6 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   }
                   if (!usesEventData(goalInput)) {
                     switchToEventGoal(true);
-                  } else if (goal === "challenge" || goal === "challengeSkip") {
-                    updateGoal({ goal: "eventPoints", venue: "freeLive" });
-                  } else if (goalInput.venue === "challengeLive" || goalInput.venue === "challengeSkip") {
-                    updateGoal({ venue: "freeLive" });
                   }
                 } else if (nextMode === "template") {
                   if (selectedEventId === null) {
@@ -967,6 +969,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {canAllSongs && (
             <DeckSwitchRow
               label={tr("solver.allSongs")}
+              description={effectiveInput.allSongs ? tr("solver.allSongsHint") : undefined}
               checked={!!effectiveInput.allSongs}
               onChange={(checked) => updateGoal({ allSongs: checked })}
             />
@@ -992,7 +995,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                 value: value as DeckVenue,
                 label: tr(`venues.${value}`),
                 disabled:
-                  (Boolean(customEventEffects) && (value === "challengeLive" || value === "challengeSkip")) ||
+                  !isVenueAvailableForEvent(value, event) ||
                   (!!capabilities && !computes(capabilities, { goal, venue: value })),
               }))}
             />
@@ -1054,13 +1057,20 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                 ]}
               />
             )
-          ) : isChallengeInput(effectiveInput) ? <div className="dc-challenge-songs" role="group" aria-label={tr("challengeSong")}>
-            {(event?.challengeMusics ?? []).map(row => {
-              const music = songs.find(item => item.id === row.musicId);
-              return <button type="button" key={row.id} className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.challengeMusicId === row.id} onClick={() => updateGoal({ challengeMusicId: row.id })}>
-                {music ? <img className="dc-song-cover" src={music.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true" />}
-                <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong></span></button>;
-            })}</div>
+          ) : isChallengeInput(effectiveInput) ? (
+            hasChallengeSongs ? (
+              <div className="dc-challenge-songs" role="group" aria-label={tr("challengeSong")}>
+                {(event?.challengeMusics ?? []).map(row => {
+                  const music = songs.find(item => item.id === row.musicId);
+                  return <button type="button" key={row.id} className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.challengeMusicId === row.id} onClick={() => updateGoal({ challengeMusicId: row.id })}>
+                    {music ? <img className="dc-song-cover" src={music.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true" />}
+                    <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong></span></button>;
+                })}
+              </div>
+            ) : (
+              <p className="dc-field-hint" role="status">{tr("noChallengeSongs")}</p>
+            )
+          )
             : (goal !== "power" || goalInput.powerSong) && <button type="button" className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} onClick={() => setSongPicker(true)} aria-haspopup="dialog">
               {selectedSong ? <img className="dc-song-cover" src={selectedSong.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" width="22" height="22"><path d="M12 23V9l15-3v14M12 9l15-3M12 23c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Zm15-3c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Z" /></svg></span>}
               <span className="dc-song-summary"><small>{tr("song")}</small><strong>{selectedSong?.title ?? composer("emptySong")}</strong></span>

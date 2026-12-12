@@ -671,6 +671,7 @@ export const koKR = {
     "comingSoon": "계산 준비 중",
     "venue": "플레이 방식",
     "challengeSong": "챌린지곡",
+    "noChallengeSongs": "이번 이벤트에는 챌린지곡이 없습니다.",
     "consumption": "소비",
     "challengePoints": "{n} CP",
     "boosts": "부스트 {n}",
@@ -761,6 +762,7 @@ export const koKR = {
     "othersAverageSame": "비워 두면 내 점수와 같음",
     "solver": {
       "allSongs": "모든 곡",
+      "allSongsHint": "모든 곡이 켜져 있어 곡을 따로 선택할 필요가 없습니다.",
       "multiSongModeLabel": "다곡 최적화 방식",
       "multiSongIndividual": "곡별 최적 편성",
       "multiSongMean": "전체 평균 공통 편성",

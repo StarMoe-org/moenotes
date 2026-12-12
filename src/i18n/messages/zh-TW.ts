@@ -672,6 +672,7 @@ export const zhTW = {
     "comingSoon": "計算中，即將開放",
     "venue": "在哪打",
     "challengeSong": "挑戰曲",
+    "noChallengeSongs": "本期活動沒有挑戰曲。",
     "consumption": "消耗",
     "challengePoints": "{n} CP",
     "boosts": "{n} 個 Boost",
@@ -762,6 +763,7 @@ export const zhTW = {
     "othersAverageSame": "留空表示與你同分",
     "solver": {
       "allSongs": "全部歌曲",
+      "allSongsHint": "已開啟全部歌曲，無需單獨選歌。",
       "multiSongModeLabel": "多曲最佳化方式",
       "multiSongIndividual": "逐曲最優",
       "multiSongMean": "多曲共用均分最優",
