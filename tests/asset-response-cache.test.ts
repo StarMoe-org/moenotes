@@ -4,21 +4,43 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
 import { assetConfig } from "../src/config/assets";
 import { buildFetch, setBuildFetchTransportForTests } from "../src/lib/build/fetch";
 import { cachedFetch } from "../src/lib/cache/cached-fetch";
 import { getAssetCache } from "../src/lib/cache/asset-cache";
-import { CACHE_DB_NAME, requestToPromise } from "../src/lib/cache/indexed-db";
+import { CACHE_DB_NAME, openCacheDb, requestToPromise } from "../src/lib/cache/indexed-db";
 
 const image = `${assetConfig.api}/ja-jp/Adv/Stage/test/data/test/test.webp`;
 function picture(extra: Record<string, string> = {}) {
   return new Response("image", { headers: { "content-type": "image/webp", etag: '"abc"', ...extra } });
 }
 
-test("a temporary image never replaces the real one in IndexedDB", async () => {
+async function withIndexedDb(run: (indexedDB: IDBFactory) => Promise<void>) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { indexedDB: new IDBFactory(), location: { href: image } } });
+  const indexedDB = new FakeIDBFactory();
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { indexedDB, location: { href: image } } });
+  try {
+    await run(indexedDB);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+    await requestToPromise(indexedDB.deleteDatabase(CACHE_DB_NAME));
+  }
+}
+
+test("a synchronous IndexedDB open failure allows a shared retry", () => withIndexedDb(async (indexedDB) => {
+  const open = indexedDB.open;
+  indexedDB.open = () => { throw new Error("Storage temporarily unavailable"); };
+  await expect(openCacheDb()).rejects.toThrow("Storage temporarily unavailable");
+  indexedDB.open = open;
+
+  const retry = openCacheDb();
+  expect(openCacheDb()).toBe(retry);
+  expect((await retry).name).toBe(CACHE_DB_NAME);
+}));
+
+test("a temporary image never replaces the real one in IndexedDB", () => withIndexedDb(async () => {
   // Bun reports include even for anonymous requests; exercise the browser's explicit omit branch.
   const NativeRequest = globalThis.Request;
   globalThis.Request = class extends NativeRequest {
@@ -38,12 +60,8 @@ test("a temporary image never replaces the real one in IndexedDB", async () => {
     expect(await getAssetCache(image)).toBeNull();
   } finally {
     globalThis.Request = NativeRequest;
-    const deleted = requestToPromise(window.indexedDB.deleteDatabase(CACHE_DB_NAME));
-    if (previous) Object.defineProperty(globalThis, "window", previous);
-    else Reflect.deleteProperty(globalThis, "window");
-    await deleted;
   }
-});
+}));
 
 test("SSR does not persist fallback files even with validators or forced refresh", async () => {
   const old = process.env.MOENOTES_FETCH_CACHE_DIR;

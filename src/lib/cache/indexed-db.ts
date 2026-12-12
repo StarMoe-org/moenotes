@@ -20,7 +20,7 @@ export function openCacheDb(): Promise<IDBDatabase> {
   if (!isIndexedDbCacheAvailable()) return Promise.reject(new Error("IndexedDB is not available."));
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise((resolve, reject) => {
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = window.indexedDB.open(CACHE_DB_NAME, CACHE_DB_VERSION);
 
     request.onupgradeneeded = () => {
@@ -38,13 +38,16 @@ export function openCacheDb(): Promise<IDBDatabase> {
     };
 
     request.onerror = () => {
-      dbPromise = null;
       reject(request.error ?? new Error("Failed to open cache database."));
     };
 
     request.onblocked = () => {
       // Keep the open request pending: blocked is temporary until older tabs close.
     };
+  }).catch((error) => {
+    // open() can throw before an IDBOpenDBRequest exists.
+    dbPromise = null;
+    throw error;
   });
 
   return dbPromise;
