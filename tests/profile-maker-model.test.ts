@@ -615,7 +615,7 @@ describe("profile-maker draft storage", () => {
 
     const doc = createEmptyProfileDocument("Saved Draft", "en");
     doc.layers.push(createDefaultTextLayer({ text: "Draft Note" }));
-    saveDraftProfileDocument(doc);
+    expect(saveDraftProfileDocument(doc)).toEqual({ ok: true, quotaExceeded: false });
     expect(store.has(PROFILE_STORAGE_KEY)).toBe(true);
 
     const loaded = loadDraftProfileDocument();
@@ -627,5 +627,17 @@ describe("profile-maker draft storage", () => {
     clearDraftProfileDocument();
     expect(store.has(PROFILE_STORAGE_KEY)).toBe(false);
     expect(loadDraftProfileDocument()).toBeNull();
+
+    // QuotaExceededError reports quotaExceeded without throwing
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {
+          throw new DOMException("Storage full", "QuotaExceededError");
+        },
+        removeItem: () => {},
+      },
+    };
+    expect(saveDraftProfileDocument(doc)).toEqual({ ok: false, quotaExceeded: true });
   });
 });

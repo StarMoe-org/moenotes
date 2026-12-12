@@ -1,9 +1,10 @@
 import { PROFILE_STORAGE_KEY } from "./constants";
-import { parseProfileDocumentJson, serializeProfileDocument } from "./document";
+import { parseProfileDocumentJson } from "./document";
 import {
   safeGetLocalStorage,
   safeRemoveLocalStorage,
-  safeSetLocalStorage,
+  safeSetLocalStorageWithResult,
+  type SafeStorageWriteResult,
 } from "@/lib/storage/safe-storage";
 import type { ProfileDocument } from "@/types/profile-maker";
 
@@ -17,8 +18,8 @@ export function loadDraftProfileDocument(): ProfileDocument | null {
   }
 }
 
-export function saveDraftProfileDocument(doc: ProfileDocument): void {
-  safeSetLocalStorage(PROFILE_STORAGE_KEY, serializeProfileDocument(doc));
+export function saveDraftProfileDocument(doc: ProfileDocument): SafeStorageWriteResult {
+  return safeSetLocalStorageWithResult(PROFILE_STORAGE_KEY, JSON.stringify(doc));
 }
 
 export function clearDraftProfileDocument(): void {

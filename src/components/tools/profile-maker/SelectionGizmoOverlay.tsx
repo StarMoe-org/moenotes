@@ -123,6 +123,10 @@ export default function SelectionGizmoOverlay({
   const invScale = 1 / safeZoom;
   const effWidth = Math.max(1, Math.abs(layer.width * layer.scaleX));
   const effHeight = Math.max(1, Math.abs(layer.height * layer.scaleY));
+  const showSideHandles = effWidth * safeZoom >= 64 && effHeight * safeZoom >= 64;
+  const visibleHandles = showSideHandles
+    ? HANDLE_POSITIONS
+    : HANDLE_POSITIONS.filter((h) => h.id.length === 2);
 
   const startResize = (
     handle: ResizeHandle,
@@ -327,8 +331,8 @@ export default function SelectionGizmoOverlay({
               className="pointer-events-none absolute left-1/2 bg-primary"
               style={{
                 width: Math.max(1.5, 1.5 * invScale),
-                height: 24 * invScale,
-                top: -24 * invScale,
+                height: 36 * invScale,
+                top: -36 * invScale,
                 transform: "translateX(-50%)",
               }}
             />
@@ -341,29 +345,31 @@ export default function SelectionGizmoOverlay({
               onPointerMove={handlePointerMove}
               onPointerUp={endSession}
               onPointerCancel={endSession}
-              className="pointer-events-auto absolute left-1/2 flex items-center justify-center rounded-full border border-primary bg-paper text-primary shadow-sm"
+              className="pointer-events-auto absolute left-1/2 flex items-center justify-center bg-transparent p-0 text-primary"
               style={{
-                width: 20,
-                height: 20,
-                top: -32 * invScale,
+                width: 44,
+                height: 44,
+                top: -42 * invScale,
                 transform: `translate(-50%, -50%) scale(${invScale})`,
                 cursor: "grab",
                 touchAction: "none",
               }}
             >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <path d="M21 3v6h-6" />
-              </svg>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full border border-primary bg-paper shadow-sm">
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </span>
             </button>
 
             {activeRotation !== null && (
@@ -371,7 +377,7 @@ export default function SelectionGizmoOverlay({
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 rounded-[2px] bg-inverse px-1.5 py-0.5 text-xs font-medium text-inverse-ink"
                 style={{
-                  top: -56 * invScale,
+                  top: -68 * invScale,
                   transform: `translate(-50%, -50%) scale(${invScale})`,
                   whiteSpace: "nowrap",
                 }}
@@ -380,7 +386,7 @@ export default function SelectionGizmoOverlay({
               </div>
             )}
 
-            {HANDLE_POSITIONS.map((handle) => (
+            {visibleHandles.map((handle) => (
               <button
                 key={handle.id}
                 type="button"
@@ -393,8 +399,8 @@ export default function SelectionGizmoOverlay({
                 style={{
                   left: handle.left,
                   top: handle.top,
-                  width: 24,
-                  height: 24,
+                  width: 44,
+                  height: 44,
                   transform: `translate(-50%, -50%) scale(${invScale})`,
                   cursor: handle.cursor,
                   touchAction: "none",

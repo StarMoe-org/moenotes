@@ -2978,6 +2978,7 @@ export const jaJP = {
     importSuccess: "プロフィールを読み込みました。",
     importInvalidError: "JSON の形式が不正または未対応のデータです。",
     importWarningsHeading: "読み込み時の注意",
+    draftSaveQuotaWarning: "ローカル下書きの保存容量が上限に達しました。変更を失わないよう Profile JSON を書き出して保存してください。",
   },
   chartData: {
     referenceEstimate: "参考推定",

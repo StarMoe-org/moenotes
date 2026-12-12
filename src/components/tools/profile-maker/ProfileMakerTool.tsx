@@ -170,6 +170,7 @@ export interface ProfileMakerStrings {
   importSuccess: string;
   importInvalidError: string;
   importWarningsHeading: string;
+  draftSaveQuotaWarning: string;
 }
 
 export interface ProfileMakerToolProps {
@@ -259,6 +260,7 @@ export default function ProfileMakerTool({
     height: 500,
   });
   const draftLoadedRef = useRef(false);
+  const quotaWarnedRef = useRef(false);
 
   // Restore draft once on client mount
   useEffect(() => {
@@ -270,15 +272,47 @@ export default function ProfileMakerTool({
     draftLoadedRef.current = true;
   }, [actions, markSaved]);
 
+  const persistDraftNow = useCallback(() => {
+    if (!draftLoadedRef.current || !stateRef.current.dirty) return;
+    const result = saveDraftProfileDocument(stateRef.current.document);
+    if (result.ok) {
+      quotaWarnedRef.current = false;
+      markSaved();
+    } else if (result.quotaExceeded && !quotaWarnedRef.current) {
+      quotaWarnedRef.current = true;
+      showToast({
+        id: "profile-maker-storage-quota",
+        title: strings.draftSaveQuotaWarning,
+        icon: "warning",
+        durationMs: 5000,
+      });
+    }
+  }, [markSaved, strings.draftSaveQuotaWarning]);
+
   // Debounced auto-save when document has unsaved edits
   useEffect(() => {
     if (!draftLoadedRef.current || !state.dirty) return;
     const timer = window.setTimeout(() => {
-      saveDraftProfileDocument(state.document);
-      markSaved();
+      persistDraftNow();
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [state.dirty, state.document, markSaved]);
+  }, [state.dirty, state.document, persistDraftNow]);
+
+  // Flush unsaved edits when leaving/hiding the page before the 500ms debounce fires
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        persistDraftNow();
+      }
+    };
+    window.addEventListener("pagehide", persistDraftNow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", persistDraftNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      persistDraftNow();
+    };
+  }, [persistDraftNow]);
 
   const handleViewportSizeChange = useCallback(
     (size: { width: number; height: number }) => {

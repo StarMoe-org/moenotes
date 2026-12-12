@@ -2943,6 +2943,7 @@ export const enUS = {
     importSuccess: "Profile imported successfully.",
     importInvalidError: "Invalid JSON or unsupported profile format.",
     importWarningsHeading: "Import Notes",
+    draftSaveQuotaWarning: "Local draft storage is full; export Profile JSON to avoid losing changes.",
   },
   chartData: {
     referenceEstimate: "Estimate",

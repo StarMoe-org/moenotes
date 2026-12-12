@@ -2988,6 +2988,7 @@ export const zhCN = {
     importSuccess: "名片数据已成功导入。",
     importInvalidError: "JSON 格式无效或不受支持的名片数据结构。",
     importWarningsHeading: "导入提示",
+    draftSaveQuotaWarning: "本地草稿存储空间已满，请尽快导出 Profile JSON 备份改动。",
   },
   chartData: {
     referenceEstimate: "参考估算",

@@ -2987,6 +2987,7 @@ export const zhTW = {
     importSuccess: "名片資料已成功匯入。",
     importInvalidError: "JSON 格式無效或不支援的名片資料結構。",
     importWarningsHeading: "匯入提示",
+    draftSaveQuotaWarning: "本機草稿儲存空間已滿，請盡快匯出 Profile JSON 備份更動。",
   },
   chartData: {
     referenceEstimate: "參考估算",

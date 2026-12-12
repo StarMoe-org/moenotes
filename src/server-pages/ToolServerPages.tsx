@@ -367,6 +367,7 @@ function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
     importSuccess: t(locale, "profileMaker.importSuccess"),
     importInvalidError: t(locale, "profileMaker.importInvalidError"),
     importWarningsHeading: t(locale, "profileMaker.importWarningsHeading"),
+    draftSaveQuotaWarning: t(locale, "profileMaker.draftSaveQuotaWarning"),
   };
 }
 

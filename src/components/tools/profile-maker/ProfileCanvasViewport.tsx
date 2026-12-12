@@ -105,6 +105,7 @@ type GestureState =
       initX: number;
       initY: number;
       baseSnapshot: ProfileEditorSnapshot;
+      preservedPatch?: Partial<ProfileLayer> | undefined;
       latestPatch: Partial<ProfileLayer> | null;
     }
   | {
@@ -184,6 +185,25 @@ export default function ProfileCanvasViewport({
     [doc.canvas.width, doc.canvas.height],
   );
 
+  const containerSizeRef = useRef<{ width: number; height: number }>({
+    width: 800,
+    height: 500,
+  });
+
+  const clampPan = useCallback(
+    (panX: number, panY: number, zoom: number) => {
+      const vw = containerSizeRef.current.width;
+      const vh = containerSizeRef.current.height;
+      const maxX = Math.max(120, (doc.canvas.width * zoom) / 2 + vw * 0.45);
+      const maxY = Math.max(120, (doc.canvas.height * zoom) / 2 + vh * 0.45);
+      return {
+        panX: round2(clamp(panX, -maxX, maxX)),
+        panY: round2(clamp(panY, -maxY, maxY)),
+      };
+    },
+    [doc.canvas.height, doc.canvas.width],
+  );
+
   // Track viewport size for initial auto-fit and toolbar Fit button
   useEffect(() => {
     const el = containerRef.current;
@@ -191,6 +211,7 @@ export default function ProfileCanvasViewport({
 
     const updateSize = (width: number, height: number) => {
       if (width <= 0 || height <= 0) return;
+      containerSizeRef.current = { width, height };
       onViewportSizeChange?.({ width, height });
       if (!didInitialFitRef.current) {
         didInitialFitRef.current = true;
@@ -375,19 +396,22 @@ export default function ProfileCanvasViewport({
       if (nextZoom === cur.zoom) return;
 
       const ratio = nextZoom / cur.zoom;
-      const nextPanX = cursorOffsetX - (cursorOffsetX - cur.panX) * ratio;
-      const nextPanY = cursorOffsetY - (cursorOffsetY - cur.panY) * ratio;
+      const clampedPan = clampPan(
+        cursorOffsetX - (cursorOffsetX - cur.panX) * ratio,
+        cursorOffsetY - (cursorOffsetY - cur.panY) * ratio,
+        nextZoom,
+      );
 
       setViewport({
         zoom: round4(nextZoom),
-        panX: round2(nextPanX),
-        panY: round2(nextPanY),
+        panX: clampedPan.panX,
+        panY: clampedPan.panY,
       });
     };
 
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [setViewport]);
+  }, [clampPan, setViewport]);
 
   const flushLayerGesture = useCallback(
     (gesture: GestureState | null) => {
@@ -537,10 +561,7 @@ export default function ProfileCanvasViewport({
     if (gesture.kind === "pan" && gesture.pointerId === event.pointerId) {
       const dx = event.clientX - gesture.startClientX;
       const dy = event.clientY - gesture.startClientY;
-      setViewport({
-        panX: round2(gesture.initPanX + dx),
-        panY: round2(gesture.initPanY + dy),
-      });
+      setViewport(clampPan(gesture.initPanX + dx, gesture.initPanY + dy, viewport.zoom));
       return;
     }
 
@@ -549,6 +570,7 @@ export default function ProfileCanvasViewport({
       const dx = cur.x - gesture.startCanvasX;
       const dy = cur.y - gesture.startCanvasY;
       const patch: Partial<ProfileLayer> = {
+        ...gesture.preservedPatch,
         x: round2(gesture.initX + dx),
         y: round2(gesture.initY + dy),
       };
@@ -576,10 +598,15 @@ export default function ProfileCanvasViewport({
           PROFILE_VIEWPORT_MIN_ZOOM,
           PROFILE_VIEWPORT_MAX_ZOOM,
         );
+        const clampedPan = clampPan(
+          gesture.initPanX + (curMidX - gesture.initMidX),
+          gesture.initPanY + (curMidY - gesture.initMidY),
+          nextZoom,
+        );
         setViewport({
           zoom: round4(nextZoom),
-          panX: round2(gesture.initPanX + (curMidX - gesture.initMidX)),
-          panY: round2(gesture.initPanY + (curMidY - gesture.initMidY)),
+          panX: clampedPan.panX,
+          panY: clampedPan.panY,
         });
         return;
       }
@@ -639,12 +666,48 @@ export default function ProfileCanvasViewport({
     if (!gesture) return;
 
     if (gesture.kind === "pinch-layer" && activePointersRef.current.size < 2) {
+      if (activePointersRef.current.size === 1) {
+        const remainingEntry = activePointersRef.current.entries().next().value;
+        const currentLayer = doc.layers.find((l) => l.id === gesture.layerId);
+        if (remainingEntry && currentLayer) {
+          const [remainingId, remainingPt] = remainingEntry;
+          const remainingCanvas = stageToCanvas(remainingPt.x, remainingPt.y);
+          gestureRef.current = {
+            kind: "move",
+            pointerId: remainingId,
+            layerId: gesture.layerId,
+            startCanvasX: remainingCanvas.x,
+            startCanvasY: remainingCanvas.y,
+            initX: currentLayer.x,
+            initY: currentLayer.y,
+            baseSnapshot: gesture.baseSnapshot,
+            preservedPatch: gesture.latestPatch ?? undefined,
+            latestPatch: gesture.latestPatch,
+          };
+          return;
+        }
+      }
       flushLayerGesture(gesture);
       gestureRef.current = null;
       return;
     }
 
     if (gesture.kind === "pinch-viewport" && activePointersRef.current.size < 2) {
+      if (activePointersRef.current.size === 1) {
+        const remainingEntry = activePointersRef.current.entries().next().value;
+        if (remainingEntry) {
+          const [remainingId, remainingPt] = remainingEntry;
+          gestureRef.current = {
+            kind: "pan",
+            pointerId: remainingId,
+            startClientX: remainingPt.x,
+            startClientY: remainingPt.y,
+            initPanX: viewport.panX,
+            initPanY: viewport.panY,
+          };
+          return;
+        }
+      }
       gestureRef.current = null;
       return;
     }

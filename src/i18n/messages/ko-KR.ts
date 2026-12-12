@@ -2932,6 +2932,7 @@ export const koKR = {
     importSuccess: "프로필 데이터를 성공적으로 가져왔습니다.",
     importInvalidError: "유효하지 않은 JSON이거나 지원되지 않는 프로필 형식입니다.",
     importWarningsHeading: "가져오기 참고 사항",
+    draftSaveQuotaWarning: "로컬 임시 저장 공간이 가득 찼습니다. 변경 사항을 잃지 않도록 Profile JSON으로 내보내세요.",
   },
   chartData: {
     referenceEstimate: "참고 추정",
