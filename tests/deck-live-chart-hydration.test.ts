@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path, { join } from "node:path";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { NextRequest } from "next/server";
 import { GET as getDeckChartsRoute } from "@/app/api/v1/meta/deck-charts/route";
 import { setBuildFetchTransportForTests } from "@/lib/build/fetch";
 import { convertRawScoreBytesToDeckChart, convertRawScoreToDeckChart } from "@/lib/deck/chart-convert";
 import { deckDataGap } from "@/lib/deck/data-coverage";
-import { defaultDeckGoalInput, type DeckEvent } from "@/lib/deck/goals";
-import { adaptData, chartSource, type DeckData } from "@/lib/deck/haneoka/data";
-import { adaptRequest, type RecommendationRequest } from "@/lib/deck/haneoka/request";
+import { table, type DeckData } from "@/lib/deck/deck-data";
+import { defaultDeckGoalInput, type DeckEvent, type DeckGoalInput } from "@/lib/deck/goals";
+import { defaultRewardPlan, withRewardRole } from "@/lib/deck/reward-mix";
 import {
   buildDeckChartsOverlayUrl,
   buildDeckMasterOverlayUrl,
@@ -26,17 +26,11 @@ import {
 } from "@/lib/masterdata/deck-charts";
 import { getDeckMasterOverlay } from "@/lib/masterdata/deck-master";
 import { runtimeChart } from "@/lib/music/gekiso-timing";
+import { loadDeckFixture } from "./fixtures/deck";
 
-const runtimeDir = path.join(import.meta.dir, "..", "public", "deck");
-const { createDeckWorkerCore } = (await import(path.join(runtimeDir, "deck-worker-core.mjs"))) as {
+const { createDeckWorkerCore } = await import(new URL("../public/deck/deck-worker-core.mjs", import.meta.url).href) as {
   createDeckWorkerCore(platform: Record<string, unknown>): { handle(message: unknown): Promise<void> };
 };
-
-function loadSlice(): { rawBytes: Uint8Array; data: DeckData } {
-  const rawBytes = new Uint8Array(readFileSync(path.join(process.cwd(), "tests/fixtures/haneoka-110-slice.json")));
-  const data = JSON.parse(new TextDecoder().decode(rawBytes)) as DeckData;
-  return { rawBytes, data };
-}
 
 const originalMasterDataDir = process.env.MOENOTES_MASTERDATA_DIR;
 const tempDirs: string[] = [];
@@ -89,7 +83,7 @@ function createSyntheticRawScore(skillTicks: number[] = [480, 960, 1920, 2880, 4
 function writeMasterFixtureDir(): { root: string; eventId: number; oldMusicId: number } {
   const root = mkdtempSync(join(tmpdir(), "moenotes-deck-charts-test-"));
   tempDirs.push(root);
-  const { data: baseData } = loadSlice();
+  const { data: baseData } = loadDeckFixture();
   const musicIdCol = baseData.master.MasterLiveMusic?.columns.indexOf("_id") ?? 0;
   const eventId = 888;
   const oldMusicId = (baseData.master.MasterLiveMusic?.rows?.[0]?.[musicIdCol] as number | undefined) ?? 100001;
@@ -184,7 +178,7 @@ function writeMasterFixtureDir(): { root: string; eventId: number; oldMusicId: n
   return { root, eventId, oldMusicId };
 }
 
-describe("Raw score -> DeckChart binary32 & Haneoka runtime_chart parity", () => {
+describe("Raw score -> DeckChart binary32 & native timing parity", () => {
   test("converts raw & gzipped scores with exact BPM timing, combo line interpolation, by_key enumeration, fevers, and 5 skills", async () => {
     const raw = createSyntheticRawScore();
     const chart = convertRawScoreToDeckChart(9994, raw);
@@ -238,21 +232,6 @@ describe("Raw score -> DeckChart binary32 & Haneoka runtime_chart parity", () =>
     const gz = gzipSync(Buffer.from(JSON.stringify(raw), "utf8"));
     const fromGzip = await convertRawScoreBytesToDeckChart(9994, new Uint8Array(gz));
     expect(fromGzip).toEqual(chart);
-
-    // chartSource feeds durationMs, native inputs, and by_key enumeration into Haneoka's WASM load_source.
-    const syntheticDeckData: DeckData = {
-      format: "nnnotes.deck-data/1",
-      provenance: { region: "tw", deck: { commit: "test" }, replay: { musicLengthsMs: {} } },
-      master: {},
-      charts: [chart],
-    };
-    const source = chartSource(syntheticDeckData, 9994);
-    expect(source.durationMs).toBe(5666);
-    expect(source.notes[midComboIdx]).toMatchObject({
-      operateType: 120,
-      judged: true,
-      input: { judgementAreaOffsetType: 1, lane: 6, width: 6 },
-    });
   });
 
   test("rejects unplayable charts missing 5 skill markers or judged notes (matching pt.rs invariants)", () => {
@@ -339,7 +318,7 @@ describe("End-to-end Worker missing-chart hydration & empty-baseline fallback", 
     expect(masterOverlay.regionVersion).toBe("1.2.0.10/tw-hash");
     expect(masterOverlay.chartsOverlayUrl).toBe("/api/v1/meta/deck-charts?server=tw&v=1.2.0.10%2Ftw-hash");
 
-    const { rawBytes: baseBytes } = loadSlice();
+    const { rawBytes: baseBytes } = loadDeckFixture();
     const baseHashBuf = await crypto.subtle.digest("SHA-256", baseBytes);
     const baseSha256 = [...new Uint8Array(baseHashBuf)].map((b) => b.toString(16).padStart(2, "0")).join("");
     const dummyBytes = new Uint8Array([1, 2, 3, 4]);
@@ -401,6 +380,7 @@ describe("End-to-end Worker missing-chart hydration & empty-baseline fallback", 
     expect(events).toHaveLength(1);
     const ready = events[0] as {
       type: string;
+      datasetId: string;
       catalog: Parameters<typeof deckDataGap>[2];
     };
     expect(ready.type).toBe("ready");
@@ -416,48 +396,26 @@ describe("End-to-end Worker missing-chart hydration & empty-baseline fallback", 
       challengeMusics: [{ id: 777, musicId: 999 }],
     };
 
-    // Both Free Live on new song 999 AND Challenge Event valuation (which inspects Challenge song 999) now pass deckDataGap!
-    expect(
-      deckDataGap(
-        { ...defaultDeckGoalInput("free"), musicId: 999, difficulty: "expert" },
-        null,
-        ready.catalog,
-      ),
-    ).toBeNull();
-
-    expect(
-      deckDataGap(
-        {
-          ...defaultDeckGoalInput("eventPoints"),
-          venue: "freeLive",
-          musicId: oldMusicId,
-          difficulty: "expert",
-          challengeMusicId: 777,
-          rateDifficulty: "expert",
-          rewards: {
-            ...defaultDeckGoalInput("eventPoints").rewards,
-            challengePoints: { kind: "challengeLive" },
-          },
-        },
-        testEvent,
-        ready.catalog,
-      ),
-    ).toBeNull();
-
-    // Verify Haneoka's data & request adapters resolve chartIndex cleanly against the hydrated dataset!
-    expect(capturedMergedData).not.toBeNull();
-    expect(() => adaptData(capturedMergedData!, capturedDatasetId)).not.toThrow();
-    const freeReq: RecommendationRequest = {
-      format: "ournotes-deck.recommendation-request/2",
-      goal: { kind: "freeLive", musicId: 999, difficulty: "expert" },
-      aggregation: "expected",
-      k: 1,
+    expect(deckDataGap({ ...defaultDeckGoalInput("free"), musicId: 999, difficulty: "expert" }, null, ready.catalog)).toBeNull();
+    const valuation: DeckGoalInput = {
+      ...defaultDeckGoalInput("eventPoints"),
+      venue: "freeLive",
+      musicId: oldMusicId,
+      difficulty: "expert",
+      challengeMusicId: 777,
+      rateDifficulty: "expert",
+      rewards: withRewardRole(defaultRewardPlan(), "challengePoints", "convert"),
     };
-    const adapted = adaptRequest(capturedMergedData!, freeReq);
-    expect(adapted.charts).toHaveLength(1);
-    expect(adapted.charts[0]?.song).toEqual({ songId: 999, difficulty: 3 });
-    expect(adapted.charts[0]?.source.durationMs).toBe(5666);
-    expect(chartSource(capturedMergedData!, 9994).durationMs).toBe(5666);
+    expect(deckDataGap(valuation, testEvent, ready.catalog)).toBeNull();
+    expect(deckDataGap({ ...valuation, rateDifficulty: "easy" }, testEvent, ready.catalog)).toBe("song");
+
+    expect(capturedDatasetId).toBe(ready.datasetId);
+    expect(capturedDatasetId).not.toBe(baseSha256);
+    expect(capturedMergedData).not.toBeNull();
+    const song = table(capturedMergedData!, "MasterLiveMusic", ["id", "expertID"]).find(row => row.id === 999);
+    expect(song?.expertID).toBe(9994);
+    const hydrated = capturedMergedData!.charts.filter(chart => chart.scoreId === song?.expertID);
+    expect(hydrated).toEqual([convertRawScoreToDeckChart(9994, createSyntheticRawScore())]);
   });
 
   test("resolveLiveDeckRuntimeFallback synthesizes a self-contained runtime when external music-data is unreachable", async () => {

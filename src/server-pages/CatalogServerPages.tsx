@@ -28,12 +28,12 @@ import TgwCardView from "@/components/tgw-card/TgwCardView";
 import TitlesExplorer from "@/components/titles/TitlesExplorer";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
-import { haneokaEngineDocument, haneokaUrl, siteConfig } from "@/config/site";
+import { siteConfig } from "@/config/site";
 import { t } from "@/i18n";
 import { getLegalTexts } from "@/i18n/legal";
 import { localizePath } from "@/i18n/routing";
 import { calendarDayAt, monthKey, monthOf } from "@/lib/calendar/model";
-import { HANEOKA_COMMIT } from "@/lib/deck/haneoka/request";
+import { deckEngine } from "@/config/assets";
 import { getBuildArenaCatalogs } from "@/lib/masterdata/build-arena";
 import { getBuildCalendar } from "@/lib/masterdata/build-calendar";
 import { getBuildCardSkillNames } from "@/lib/masterdata/build-card-skill-names";
@@ -568,18 +568,13 @@ export function LegalServerPage({
         </div>
         {document === "license" && (
           <p className="border-t border-divider py-4 text-caption text-muted">
-            {t(locale, "deckWorkspace.solver.haneokaAttribution")} —{" "}
-            <a href={haneokaUrl} className="text-primary underline">
-              {haneokaUrl}
-            </a>
-            {" · AGPL-3.0-only · "}
-            <a href={haneokaEngineDocument(HANEOKA_COMMIT, "LICENSE")} className="text-primary underline">
-              LICENSE
+            <a href={`${deckEngine.model.source}/tree/${deckEngine.model.commit}`} className="text-primary underline">
+              {t(locale, "deckWorkspace.solver.engineAttribution", { name: deckEngine.model.name, commit: deckEngine.model.version })}
             </a>
             {" · "}
-            <a href={haneokaEngineDocument(HANEOKA_COMMIT, "NOTICE")} className="text-primary underline">
-              NOTICE
-            </a>
+            <a href={`${deckEngine.model.source}/blob/${deckEngine.model.commit}/LICENSE-MIT`} className="text-primary underline">MIT</a>
+            {" / "}
+            <a href={`${deckEngine.model.source}/blob/${deckEngine.model.commit}/LICENSE-APACHE`} className="text-primary underline">Apache-2.0</a>
           </p>
         )}
       </article>

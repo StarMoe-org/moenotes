@@ -663,6 +663,12 @@ async function fetchBuildIndex(dataVersion: string, forceBypass: boolean): Promi
   return null;
 }
 
+class MissingMasterTableError extends Error {}
+
+export function isMissingMasterTable(error: unknown): boolean {
+  return error instanceof MissingMasterTableError || (error instanceof Error && "code" in error && error.code === "ENOENT");
+}
+
 async function fetchBuildTable(server: GameServer, path: string, forceBypass: boolean): Promise<unknown> {
   const profile = GAME_SERVER_PROFILES[server];
   const localDir = localSourceDir();
@@ -670,7 +676,7 @@ async function fetchBuildTable(server: GameServer, path: string, forceBypass: bo
     try {
       return await readLocalJson(localDir, `${profile.masterdataRegion}/${path}`);
     } catch (error) {
-      if (server !== PRIMARY_SERVER) throw error;
+      if (server !== PRIMARY_SERVER || !isMissingMasterTable(error)) throw error;
       return readLocalJson(localDir, `${masterdataConfig.masterPath}/${path}`);
     }
   }
@@ -678,21 +684,24 @@ async function fetchBuildTable(server: GameServer, path: string, forceBypass: bo
   const manifest = await getBuildManifest();
   // A table the index does not list for the region (JP lacks some Bilibili tables) is not requested at all.
   const files = (await getBuildIndex(manifest.dataVersion, false))?.regions?.[profile.masterdataRegion]?.files;
-  if (files && !(path in files)) throw new Error(`MasterData table ${server}/${path} is not served`);
+  if (files && !(path in files)) throw new MissingMasterTableError(`MasterData table ${server}/${path} is not served`);
 
   const version = manifest.regions?.[profile.masterdataRegion]?.version || manifest.dataVersion;
   const errors: string[] = [];
+  let allMissing = true;
 
   for (const base of sourceBases()) {
     const url = withMasterDataVersionParam(`${base}${profile.masterdataPath}/${path}`, version);
     try {
       return await fetchJsonWithRetry(url, forceBypass ? { forceBypass: true, cache: "no-store" } : undefined);
     } catch (error) {
+      if (!(error instanceof MissingMasterTableError)) allMissing = false;
       errors.push(`${base}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  throw new Error(`Unable to load build MasterData table ${server}/${path}: ${errors.join("; ")}`);
+  const message = `Unable to load build MasterData table ${server}/${path}: ${errors.join("; ")}`;
+  throw allMissing ? new MissingMasterTableError(message) : new Error(message);
 }
 
 async function fetchJsonWithRetry(url: string, init?: BuildFetchInit): Promise<unknown> {
@@ -702,6 +711,7 @@ async function fetchJsonWithRetry(url: string, init?: BuildFetchInit): Promise<u
     try {
       return await withRequestSlot(async () => {
         const response = await buildFetch(url, init);
+        if (response.status === 404) throw new MissingMasterTableError("HTTP 404");
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return await response.json() as unknown;
       });

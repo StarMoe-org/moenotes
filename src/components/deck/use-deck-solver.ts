@@ -13,7 +13,7 @@ import { DeckWorkerClient } from "@/lib/deck/worker-client";
 import type { DeckDataCatalog, DeckWorkerFailureCode } from "@/lib/deck/worker-protocol";
 import { parseCapabilities, type DeckSolverCapabilities } from "@/lib/deck/goals";
 import { parseDeckAnswer, type DeckAnswer, type DeckTeam } from "@/lib/deck/answer";
-import type { DeckGrowthTeamInput, DeckTeamGrowthReport } from "@/lib/deck/haneoka/growth";
+import type { DeckGrowthTeamInput, DeckTeamGrowthReport } from "@/lib/deck/growth";
 import { getLocalServerMasterDataVersion } from "@/lib/masterdata/client-version";
 
 /** Progress reports arrive at most this often. */
@@ -74,7 +74,7 @@ export function useDeckSolver(server: GameServer, active: boolean) {
       const localVersion = getLocalServerMasterDataVersion(server);
       const runtime: DeckSolverRuntime = {
         ...resolved.runtime,
-        masterOverlayUrl: buildDeckMasterOverlayUrl(server, localVersion, undefined, attempt),
+        masterOverlayUrl: buildDeckMasterOverlayUrl(server, localVersion, undefined, attempt, resolved.runtime.engine.model),
         chartsOverlayUrl: buildDeckChartsOverlayUrl(server, localVersion, undefined, attempt),
       };
       const ready = await worker.prepare(runtime);

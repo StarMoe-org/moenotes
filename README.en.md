@@ -19,14 +19,14 @@ Built on a **Next.js 16 + Go Semi-SSR** architecture, it combines near-instant M
 - **Multi-language & Multi-server Fallback**: Localized UI in 13 languages with automatic fallback across TW, JP, EN, and KR MasterData.
 - **Material Design 3**: MUI components powered by M3 dynamic color tokens seeded from band colors across light and dark themes (see `VISUAL_DESIGN.md`).
 
-The deck builder embeds the Haneoka Rust WASM recommendation engine (see [docs/haneoka-engine.md](docs/haneoka-engine.md)) and also offers **Export for Haneoka** alongside a [Haneoka team builder](https://haneoka.org/en/team-builder/) link. Linked saves export the loaded inventory while preserving unknown, conflicting, and review states without exposing save links or observation history.
+The deck builder runs [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) with the [search patch](patches/ournotes-deck-search.patch) in a browser Worker. Run `bun run check:deck-engine` to verify the pinned WASM bundle. See [the build instructions](docs/deck-worker.md).
 
 ## Tech Stack
 
 - **App Framework**: Next.js 16 (App Router, `output: "standalone"`)
 - **Edge Gateway & Cache Server**: Go 1.25 (Semi-SSR reverse proxy, persistent HTML/Markdown disk cache, Next.js supervisor, and version watcher)
 - **UI Components**: React 19, MUI (Material Design 3 + Emotion SSR)
-- **Compute Engines**: Rust / WebAssembly (Haneoka team engine, beatmap chart renderer)
+- **Compute Engines**: Rust / WebAssembly (ournotes-deck team engine, beatmap chart renderer)
 - **Styling**: Tailwind CSS v4
 - **Language & Tooling**: TypeScript, Bun
 

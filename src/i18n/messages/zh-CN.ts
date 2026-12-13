@@ -541,11 +541,10 @@ export const zhCN = {
     "accountLink": "账号设置",
     "goDeck": "前往组卡",
     "beta": "Beta",
-    "sources": {"label": "源码", "haneoka": "羽丘组卡引擎", "model": "计算模型", "search": "搜索算法"},
+    "sources": {"label": "源码", "model": "计算模型", "search": "搜索算法"},
     "engineNotice": {
-      title: "组卡引擎开源状态",
-      body: "原组卡库 Haneoka 已决定永久闭源。我们的开源组卡库因维护者精力有限，已有若干版本未正常维护；若有愿意接手维护的，欢迎直接提 PR。",
-      action: "前往开源组卡库",
+      title: "组卡引擎",
+      source: "查看引擎源码",
     },
     "deckGuide": {"title": "组卡说明", "description": "组卡页优化的目标、“已证明最优”的定义，以及搜索怎样完成证明。", "link": "组卡说明", "proofLink": "查看“已证明最优”与“未证明”的定义"},
     "storageErrors": {
@@ -773,7 +772,7 @@ export const zhCN = {
       "resumeSearch": "继续搜索",
       "songCoverage": "歌曲：{n}/{total}",
 
-      "haneokaAttribution": "组卡算法来自 Haneoka",
+      "engineAttribution": "引擎：{name} · {commit}",
       "arenaPoolTitle": "共用编队各曲得分",
       "arenaPoolCount": "共 {n} 曲",
       "eventItemsUnsupported": "当前引擎不支持按确切结算评级计算活动徽章。",
@@ -3980,7 +3979,7 @@ export const zhCN = {
     close: "关闭",
     membersHeading: "上场成员编成 (5 人)",
     snapsHeading: "支援卡配置 (Snap)",
-    footerRight: "Powered by Haneoka Solver · bdon.moe",
+    engineFooter: "{name} · {commit} · bdon.moe",
   },
   skillsDictionary: {
     filterTitle: "技能筛选",

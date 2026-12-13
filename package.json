@@ -28,9 +28,9 @@
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "lint:server-config": "bun scripts/generate-runtime-config.ts --check",
     "gen:server-config": "bun scripts/generate-runtime-config.ts",
-    "build:haneoka-engine": "bun scripts/build-haneoka-engine.mjs",
-    "fetch:haneoka-engine": "bun scripts/fetch-haneoka-engine.mjs",
-    "check:haneoka-upstream": "node scripts/check-haneoka-upstream.mjs"
+    "build:ournotes-deck": "bun scripts/build-ournotes-deck.mjs",
+    "dev:ournotes-deck": "bun run build:ournotes-deck --with-data && PUBLIC_DECK_RECOMMEND_ENGINE=ournotes-deck bun run dev",
+    "check:deck-engine": "bun scripts/check-deck-engine.ts"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",

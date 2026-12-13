@@ -321,7 +321,7 @@ func SelfCheck(ctx context.Context) error {
 	if err := write(ssrNextStatic, "chunks/app-123.js", "console.log('chunk');"); err != nil {
 		return err
 	}
-	if err := write(ssrPublic, "haneoka-team-engine/engine.wasm", "\x00asm"); err != nil {
+	if err := write(ssrPublic, "deck/search-test/solver_bg.wasm", "\x00asm"); err != nil {
 		return err
 	}
 	if copied, _ := ssr.SyncStaticArchive(ssrNextStatic, ssrArchive, 30); copied != 1 {
@@ -345,7 +345,7 @@ func SelfCheck(ctx context.Context) error {
 		return failed("ssr archived /_next/static chunk should answer 200 immutable, got %d / %q", ssrChunk.Code, ssrChunk.Header().Get("Cache-Control"))
 	}
 	ssrWasm := httptest.NewRecorder()
-	ssrGateway.ServeHTTP(ssrWasm, httptest.NewRequest(http.MethodGet, "http://self-check/haneoka-team-engine/engine.wasm", nil))
+	ssrGateway.ServeHTTP(ssrWasm, httptest.NewRequest(http.MethodGet, "http://self-check/deck/search-test/solver_bg.wasm", nil))
 	if ssrWasm.Code != 200 || ssrWasm.Header().Get("Content-Type") != "application/wasm" || ssrWasm.Header().Get("X-Moenotes-Cache") != "" {
 		return failed("ssr public wasm should serve directly as application/wasm without HTMLCache, got %d / %q / %q",
 			ssrWasm.Code, ssrWasm.Header().Get("Content-Type"), ssrWasm.Header().Get("X-Moenotes-Cache"))

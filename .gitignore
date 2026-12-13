@@ -19,8 +19,9 @@ _tmp*
 .narrafork/
 .worktrees/
 
-# Built together by build:haneoka-engine
+# Local solver builds only. The pinned search bundle is tracked.
 /public/haneoka-team-engine/
+/public/deck/ournotes/
 
 # Slide puzzle offline solution files
 /public/slidepuzzle/

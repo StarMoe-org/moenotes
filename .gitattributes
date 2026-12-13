@@ -3,3 +3,5 @@
 # Third-party license texts are kept byte for byte as published.
 /public/recognition/licenses/** -text -diff
 patches/*.patch text eol=lf
+/public/deck/search-*/** -text
+/public/deck/search-*/*.wasm binary

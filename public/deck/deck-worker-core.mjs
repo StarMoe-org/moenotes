@@ -312,7 +312,8 @@ export function createDeckWorkerCore({
       catch (error) { throw new Failure('init', 'Engine: ' + describe(error)); }
 
       const baseMaster = record(data.master) ? data.master : {};
-      const mergedMaster = overlay ? { ...baseMaster, ...overlay.master } : baseMaster;
+      // Older regions can lack new tables. A published table takes precedence over its empty default.
+      const mergedMaster = overlay ? { ...(record(overlay.masterDefaults) ? overlay.masterDefaults : {}), ...baseMaster, ...overlay.master } : baseMaster;
       const baseCharts = Array.isArray(data.charts) ? data.charts : [];
       const chartsOverlayUrl = message.chartsOverlayUrl ?? (record(overlay) && typeof overlay.chartsOverlayUrl === 'string' ? overlay.chartsOverlayUrl : undefined);
       const missingScoreIds = chartsOverlayUrl ? findMissingChartScoreIds(mergedMaster, baseCharts) : [];

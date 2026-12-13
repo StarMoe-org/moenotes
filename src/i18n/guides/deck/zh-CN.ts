@@ -5,7 +5,7 @@ export const zhCN: ChartDataGuide = {
   "lead": "组卡页在你的卡池里找出目标值最高的 5 支队伍。这里说明它优化的是什么、“已证明最优”的确切含义，以及搜索怎样不逐一枚举也能完成证明。",
   "reminder": {
     "title": "免责声明",
-    "text": "计算模型来自对游戏客户端的分析，我们尽力还原，但不保证与游戏完全一致。与游戏实际或其他资料有出入时，请以对方为准。“已证明最优”是相对于这个模型，以及你录入的卡池、养成和条件的算法证明，不是对游戏实际结果的保证。Haneoka 组卡库已永久闭源；我们的开源组卡库在 empty-sekai/ournotes-deck 公开。"
+    "text": "计算模型来自对游戏客户端的分析，我们尽力还原，但不保证与游戏完全一致。与游戏实际或其他资料有出入时，请以对方为准。“已证明最优”是相对于这个模型，以及你录入的卡池、养成和条件的算法证明，不是对游戏实际结果的保证。"
   },
   "contentsLabel": "目录",
   "sections": [
@@ -85,7 +85,7 @@ export const zhCN: ChartDataGuide = {
       "id": "sources",
       "title": "源码",
       "body": [
-        "当前组卡页运行基于 Haneoka 分支定界 WASM 引擎（配合本站的活动奖励精确结算补丁）。Haneoka 组卡库已决定永久闭源，不再公开源码；我们的开源组卡库在 empty-sekai/ournotes-deck 公开，维护者因精力有限已多个版本未正常维护，欢迎愿意接手的人直接提 PR。"
+        "组卡使用 StarMoe-org/ournotes-deck 的开源 WASM 引擎。本站应用的搜索补丁位于 MoeNotes 仓库的 patches/ournotes-deck-search.patch。"
       ]
     }
   ]

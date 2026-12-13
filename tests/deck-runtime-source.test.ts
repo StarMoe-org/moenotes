@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
+import { assetConfig, deckEngine } from "../src/config/assets";
 import { createMusicDataLoader, MUSIC_DATA_FORMAT } from "../src/lib/chart-data/client";
-import { DECK_DATA_FORMAT, REPLAY_MANIFEST_FORMAT, resolveDeckRuntime, sha256Hex, type DeckRuntimeSourceOptions } from "../src/lib/deck/runtime-source";
+import { buildDeckMasterOverlayUrl, DECK_DATA_FORMAT, REPLAY_MANIFEST_FORMAT, resolveDeckRuntime, resolveLiveDeckRuntimeFallback, sha256Hex, type DeckRuntimeSourceOptions } from "../src/lib/deck/runtime-source";
 import { DECK_WORKER_PROTOCOL, deckWorkerInit } from "../src/lib/deck/worker-protocol";
 
 const SITES = { intl: "https://data.example.invalid/music-data", jp: "https://data.example.invalid/jp/music-data" } as const;
@@ -59,6 +60,53 @@ function transport(objects: Map<string, Uint8Array>) {
 }
 
 describe("deck runtime source", () => {
+  test("the trial uses same-origin regional snapshots and its own solver on any dev port", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const origin = "http://127.0.0.1:3100";
+    const root = `${origin}/deck/ournotes`;
+    const model = { name: "ournotes-deck", commit: "abcdef01" };
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { href: `${origin}/ja/tools/deck` } });
+    try {
+      for (const server of ["tw", "kr", "en", "jp"] as const) {
+        const line = server === "jp" ? "jp" : "intl";
+        const site = await publication({ site: `${root}/${line}`, recommendEngine: false });
+        site.objects.set(`${root}/runtime.json`, encode({ model,
+          js: { url: "solver.js", sha256: site.glueSha, bytes: 16 },
+          wasm: { url: "solver_bg.wasm", sha256: site.wasmSha, bytes: 8 } }));
+        const io = transport(site.objects);
+        const resolved = await resolveDeckRuntime(server, { engineOverride: "ournotes-deck", fetch: io.fetch });
+        expect(resolved).toMatchObject({ status: "available", runtime: { server: line, override: true,
+          deckData: { url: `${site.dir}/deck-data.json`, sha256: site.deckSha },
+          engine: { model, js: { url: `${root}/solver.js` }, wasm: { url: `${root}/solver_bg.wasm` } } } });
+        expect(io.requested()).toEqual([`${root}/${line}/build.json`, `${site.dir}/manifest.json`, `${root}/runtime.json`]);
+      }
+    } finally {
+      if (original) Object.defineProperty(globalThis, "location", original);
+      else Reflect.deleteProperty(globalThis, "location");
+    }
+    expect(buildDeckMasterOverlayUrl("jp", "v1", undefined, 2, model)).toBe("/api/v1/meta/deck-master?server=jp&v=v1&retry=2&engine=ournotes-deck");
+    expect(buildDeckMasterOverlayUrl("jp", "v1", undefined, 2, { ...model, name: "custom" })).toBe("/api/v1/meta/deck-master?server=jp&v=v1&retry=2");
+  });
+  test("the site and live-data fallback pin the same local optimized solver on both lines", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const origin = "https://site.example.invalid";
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { href: `${origin}/tools/deck` } });
+    try {
+      for (const server of ["tw", "jp"] as const) {
+        const line = server === "jp" ? "jp" : "intl";
+        const io = transport((await publication({ site: SITES[line] })).objects);
+        const options = { sites: SITES, fetch: io.fetch };
+        const resolved = await resolveDeckRuntime(server, options);
+        const fallback = await resolveLiveDeckRuntimeFallback(server, options);
+        const engine = { model: deckEngine.model, wasm: { ...deckEngine.wasm, url: `${origin}${assetConfig.deck.engineRoot}/${deckEngine.wasm.url}` } };
+        expect(resolved).toMatchObject({ status: "available", runtime: { server: line, engine, modelCommit: null } });
+        expect(fallback).toMatchObject({ server: line, engine, modelCommit: null });
+      }
+    } finally {
+      if (original) Object.defineProperty(globalThis, "location", original);
+      else Reflect.deleteProperty(globalThis, "location");
+    }
+  });
   test("build.json's replay pointer resolves the deck data and recommendation engine to absolute URLs with SHA-256 and size", async () => {
     const site = await publication(), io = transport(site.objects);
     const resolved = await resolveDeckRuntime("tw", io.options);

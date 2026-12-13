@@ -3,7 +3,9 @@ dist/
 out/
 .astro/
 .next/
-.haneoka/
+public/haneoka-team-engine/
+.ournotes-deck/
+public/deck/ournotes/
 .git/
 .github/
 .agents/

@@ -5,10 +5,12 @@ import type { BoxCatalog } from "@/components/box/BoxManager";
 import Modal from "@/components/shared/Modal";
 import SiriusLoader from "@/components/shared/SiriusLoader";
 import type { AppLocale } from "@/config/locales";
+import { siteConfig } from "@/config/site";
 import { t } from "@/i18n";
 import type { CardBox } from "@/lib/box/model";
 import { getCardThumbnailUrl } from "@/lib/cards/assets";
 import type { DeckTeam } from "@/lib/deck/answer";
+import type { DeckEngineModel } from "@/lib/deck/runtime-source";
 import {
   computeDeckShareHeight,
   DECK_SHARE_WIDTH,
@@ -23,6 +25,7 @@ const LEADER_SLOT = 2;
 
 export interface DeckShareImageButtonProps {
   locale: AppLocale;
+  model: DeckEngineModel | null;
   team: DeckTeam;
   box: CardBox | null;
   catalog: BoxCatalog;
@@ -43,6 +46,7 @@ function formatNumber(value: number, locale: AppLocale): string {
 
 export default function DeckShareImageButton({
   locale,
+  model,
   team,
   box,
   catalog,
@@ -138,7 +142,9 @@ export default function DeckShareImageButton({
               }
             : {}),
           footerLeft: new Date().toLocaleDateString(locale),
-          footerRight: t(locale, "deckShare.footerRight"),
+          footerRight: model?.name
+            ? t(locale, "deckShare.engineFooter", { name: model.name, commit: model.version ?? model.commit.slice(0, 8) })
+            : new URL(siteConfig.baseUrl).hostname,
         },
         getComputedStyle(document.body).fontFamily,
       );

@@ -1,4 +1,4 @@
-import { assetConfig } from "@/config/assets";
+import { assetConfig, deckEngine } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
 import { createMusicDataLoader, MusicDataError } from "@/lib/chart-data/client";
@@ -14,6 +14,7 @@ import type { MusicData } from "@/lib/chart-data/types";
 export type DeckServer = "jp" | "intl";
 export const DECK_SERVER_OF: Readonly<Record<GameServer, DeckServer>> = { tw: "intl", jp: "jp", kr: "intl", en: "intl" };
 
+const LOCAL_DECK_ROOT = assetConfig.deck.localEngineRoot;
 export const REPLAY_MANIFEST_FORMAT = "nnnotes.replay-manifest/1";
 export const DECK_DATA_FORMAT = "nnnotes.deck-data/1";
 
@@ -36,10 +37,10 @@ export interface DeckSolverRuntime {
   engine: DeckRecommendEngine;
   /**
    * The model commit the recommendation engine, the replay engine and the deck data all name. The Worker checks the
-   * deck data's `provenance.deck.commit` against it. `null` with a development engine override, which skips that check.
+   * deck data's `provenance.deck.commit` against it. The separately pinned solver uses `null`.
    */
   modelCommit: string | null;
-  /** True when a development engine descriptor replaced the published `recommendEngine`. */
+  /** True when using an engine independent of the regional data publication. */
   override: boolean;
   /** Optional Next.js live MasterData overlay endpoint merged over `deckData.master` in the Worker. */
   masterOverlayUrl?: string;
@@ -53,11 +54,13 @@ export function buildDeckMasterOverlayUrl(
   version?: string | null,
   basePath: string = assetConfig.deck.masterOverlayUrl,
   retryAttempt = 0,
+  model?: DeckEngineModel | null,
 ): string {
   const params = new URLSearchParams({ server });
   const trimmedVersion = version?.trim();
   if (trimmedVersion) params.set("v", trimmedVersion);
   if (retryAttempt > 0) params.set("retry", String(retryAttempt));
+  if (model?.name === "ournotes-deck") params.set("engine", model.name);
   return `${basePath}?${params.toString()}`;
 }
 
@@ -98,7 +101,7 @@ export interface DeckRuntimeSourceOptions {
   sites?: Readonly<Record<DeckServer, string>>;
   /**
    * Replaces the manifest's `recommendEngine`: a descriptor URL (relative to the page) or a descriptor. Defaults to
-   * `assetConfig.deck.recommendEngine` (development builds only); `null` turns it off.
+   * `assetConfig.deck.recommendEngine`. Only development builds read the environment override.
    */
   engineOverride?: string | DeckEngineOverride | null;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -197,7 +200,9 @@ async function overrideFile(value: unknown, base: string | undefined, label: str
 async function overrideEngine(override: string | DeckEngineOverride, transport: Transport): Promise<DeckRecommendEngine> {
   let base = pageBase(), descriptor: unknown = override;
   if (typeof override === "string") {
-    base = new URL(override, pageBase()).href;
+    base = new URL(override === "ournotes-deck" ? `${LOCAL_DECK_ROOT}/runtime.json` : override, pageBase()).href;
+    // The site bundle pins the manifest. The Worker checks both files against its hashes.
+    if (override === `${assetConfig.deck.engineRoot}/runtime.json`) return recommendEngine(deckEngine, base);
     descriptor = parseJson(await download(base, transport, { cache: "no-cache" }), "engine override");
   }
   if (!record(descriptor)) throw new DeckRuntimeSourceError("format", "engine override: not an object");
@@ -236,8 +241,10 @@ async function replayPointer(site: URL, transport: Transport, loadMusicData: Non
  */
 export async function resolveDeckRuntime(server: GameServer, options: DeckRuntimeSourceOptions = {}): Promise<DeckRuntimeResolution> {
   const deckServer = DECK_SERVER_OF[server];
-  const sites = options.sites ?? { intl: assetConfig.musicDataSite, jp: assetConfig.musicDataSiteJp };
-  const override = options.engineOverride === undefined ? assetConfig.deck.recommendEngine || null : options.engineOverride;
+  const override = options.engineOverride === undefined ? assetConfig.deck.recommendEngine : options.engineOverride;
+  const sites = options.sites ?? (override === "ournotes-deck"
+    ? { intl: `${LOCAL_DECK_ROOT}/intl`, jp: `${LOCAL_DECK_ROOT}/jp` }
+    : { intl: assetConfig.musicDataSite, jp: assetConfig.musicDataSiteJp });
   const transport: Transport = { fetch: options.fetch ?? ((url, init) => getNativeFetch()(url, init)), signal: options.signal };
   try {
     const site = new URL(`${sites[deckServer].replace(/\/+$/, "")}/`, pageBase());
@@ -272,7 +279,7 @@ export async function resolveDeckRuntime(server: GameServer, options: DeckRuntim
 }
 
 /**
- * Synthesize a self-contained runtime backed by the site's pinned Haneoka WASM engine and an empty baseline
+ * Synthesize a self-contained runtime backed by the configured recommendation engine and an empty baseline
  * `nnnotes.deck-data/1` snapshot when the external `music-data` bucket has no published replay manifest or is
  * unreachable. The Worker then hydrates all MasterData tables and exported charts from the live Next.js overlays.
  */

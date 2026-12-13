@@ -98,6 +98,27 @@ const run = (jobId: string, inputRevision: number, request: Record<string, unkno
   ({ type: "run", jobId, inputRevision, accountJson, requestJson: JSON.stringify(request), progressIntervalMs: 250 });
 
 describe("deck Worker core", () => {
+  test("live tables override published rows and missing-table defaults never erase them", async () => {
+    const empty = { columns: ["_id"], rows: [] };
+    const published = { columns: ["_id"], rows: [[10]] };
+    const live = { columns: ["_id"], rows: [[20]] };
+    const data = { ...catalogueData(), master: { MasterTryMusic: published, MasterArenaLeagueRegulation: published } };
+    const { files, init } = await fixture({ data });
+    const masterOverlayUrl = `${BASE}/overlay`;
+    files.set(masterOverlayUrl, encode({ format: "moenotes.deck-master-overlay/1",
+      masterDefaults: { MasterTryMusic: empty, MasterTryMission: empty }, master: { MasterArenaLeagueRegulation: live } }));
+    const expected = { MasterTryMusic: published, MasterTryMission: empty, MasterArenaLeagueRegulation: live };
+    const { worker, posted } = core(files, { loadSolver: async () => class {
+      datasetId: string;
+      constructor(bytes: Uint8Array, options: { datasetId: string }) {
+        const { master } = JSON.parse(new TextDecoder().decode(bytes));
+        expect(master).toEqual(expected);
+        this.datasetId = options.datasetId;
+      }
+    } });
+    await worker.handle({ ...init, masterOverlayUrl });
+    expect(posted[0]).toMatchObject({ type: "ready", datasetId: await digest(encode({ ...data, master: expected })) });
+  });
   test("verifies and loads the solver, then forwards each progress and the result as exact text", async () => {
     const { files, init, deckSha } = await fixture(), { worker, posted, requested } = core(files);
     await worker.handle(init);
@@ -508,10 +529,10 @@ describe("deck Worker protocol and files", () => {
     expect(isCurrentDeckWorkerReply({ jobId: "k", inputRevision: 2 }, progress)).toBe(false);
   });
 
-  test("the site serves the Worker shell and its core module from public/deck; the engine comes with the data", () => {
+  test("the site ships its Worker with the pinned ournotes-deck engine", () => {
     expect(assetConfig.deck.workerUrl).toBe("/deck/deck-worker.js");
-    expect(assetConfig.deck.recommendEngine).toBe("/haneoka-team-engine/runtime.json");
-    expect(readdirSync(runtimeDir).sort()).toEqual(["deck-worker-core.mjs", "deck-worker.js"]);
+    expect(assetConfig.deck.recommendEngine).toBe("/deck/search-697a47b99406/runtime.json");
+    expect(readdirSync(runtimeDir)).toContain("search-697a47b99406");
     expect(readFileSync(path.join(runtimeDir, "deck-worker.js"), "utf8")).toContain("import('./deck-worker-core.mjs')");
   });
 

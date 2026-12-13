@@ -1,0 +1,570 @@
+diff --git a/crates/ournotes-search/src/handler.rs b/crates/ournotes-search/src/handler.rs
+index 59f019e..e3a8d4a 100644
+--- a/crates/ournotes-search/src/handler.rs
++++ b/crates/ournotes-search/src/handler.rs
+@@ -173,7 +173,7 @@ pub(crate) fn compile_execution(
+             simulation,
+             crate::search::budget::SearchBudget::unlimited(),
+         ) {
+-            Ok(bound) => {
++            Ok(mut bound) => {
+                 // A played Live whose payoff steps with the local score is first ranked by deck under its score cap:
+                 // a combined metric when every term does.
+                 let ranked = if matches!(metric, Metric::Combined { .. }) {
+@@ -197,6 +197,17 @@ pub(crate) fn compile_execution(
+                     Some(Err(reason)) => deck_payoff_refusal = Some(reason.to_string()),
+                     None => {}
+                 }
++                if aggregation == Aggregation::Maximum
++                    && matches!(metric, Metric::Score)
++                    && matches!(request.objective.inner(), Objective::LiveScore { .. })
++                    && bound.choices.len() >= 128
++                    && !matches!(
++                        crate::search::physical::certified_engine::lottery_mode(pool, request, &domain)?,
++                        crate::search::physical::certified_engine::LotteryMode::Certified
++                    )
++                {
++                    bound.order_maximum(pool, &domain);
++                }
+                 (Some(bound), None)
+             }
+             Err(reason) => (None, Some(reason.to_string())),
+diff --git a/crates/ournotes-search/src/search/joint/compile.rs b/crates/ournotes-search/src/search/joint/compile.rs
+index b30f51d..bdbc1ab 100644
+--- a/crates/ournotes-search/src/search/joint/compile.rs
++++ b/crates/ournotes-search/src/search/joint/compile.rs
+@@ -267,7 +267,22 @@ impl JointBounds {
+         let choices: Vec<_> = keyed.into_iter().map(|(_, c)| c).collect();
+         let scale =
+             2.0f64.powf(((maximum_slot.max(1) as f64 * 5.0) / global.max(1e-100)).log2().round().clamp(-500.0, 500.0));
+-        let correlation_scales = [scale * 0.25, scale, scale * 4.0];
++        // The product cap is tight near P/T. Estimate that ratio from high-priority pairs;
++        // any positive scale remains an upper bound, even when these pairs conflict.
++        let correlation_scales = if choices.len() >= 512 && matches!(metric, Metric::Score) {
++            let mut p = 0.0;
++            let mut g = 0.0;
++            let count = choices.len().min(64);
++            for &(m, s) in &choices[..count] {
++                p += (t.a[m] + t.lead.iter().map(|r| r[m]).max().unwrap_or(0) + if s == 0 { 0 } else { t.w[m][s - 1] })
++                    as f64;
++                g += gains[m][s][0];
++            }
++            let estimate = (p / (a0 * count as f64 / 5.0 + g)).clamp(scale / 4.0, scale * 4.0);
++            if estimate.is_normal() { [scale, estimate, estimate * 0.85] } else { [scale * 0.25, scale, scale * 4.0] }
++        } else {
++            [scale * 0.25, scale, scale * 4.0]
++        };
+         let mut compiled = Self {
+             a: t.a,
+             w: t.w,
+@@ -367,6 +382,9 @@ impl JointBounds {
+             }
+         }
+         v = v.map(|sum| sum / n.max(1) as f64);
++        // Keep one potential at zero so flooring negative row excesses does not loosen the cap.
++        let smallest = v.iter().copied().fold(f64::INFINITY, f64::min);
++        v = v.map(|x| x - smallest);
+         self.order_maximum_with(pool, domain, v);
+         if let Some(clusters) = &mut self.law_clusters {
+             for bounds in &mut clusters.bounds {
+diff --git a/crates/ournotes-search/src/search/joint/prefix_character.rs b/crates/ournotes-search/src/search/joint/prefix_character.rs
+index 606576d..f67335b 100644
+--- a/crates/ournotes-search/src/search/joint/prefix_character.rs
++++ b/crates/ournotes-search/src/search/joint/prefix_character.rs
+@@ -91,9 +91,7 @@ pub(super) struct PrefixCharacterTables {
+     /// Position-mean gains give every position the same rows, indexed by profile, scale and character.
+     rows: Vec<TopSnaps>,
+     characters: Vec<i64>,
+-    /// By profile and scale, the largest quantized edge of the pairs of the choice order from each offset on
+-    /// (`suffix`, one more offset than pairs) and of each of its blocks of [`PAIR_BLOCK`] pairs (`blocks`); empty
+-    /// past their storage gate.
++    /// Maxima per block and per suffix of whole blocks. A partial first block can only raise the cap.
+     suffix: Vec<i64>,
+     blocks: Vec<i64>,
+ }
+@@ -119,10 +117,10 @@ impl PrefixCharacterTables {
+         let n = b.choices.len();
+         let nb = n.div_ceil(PAIR_BLOCK);
+         let sets = b.lead.len().checked_mul(3)?;
+-        if sets.checked_mul(n + 1 + nb)? > 2_000_000 {
++        if sets.checked_mul(nb.checked_mul(2)?)? > 2_000_000 {
+             return Some(());
+         }
+-        let (mut suffix, mut blocks) = (vec![0i64; sets * (n + 1)], vec![0i64; sets * nb]);
++        let (mut suffix, mut blocks) = (vec![0i64; sets * nb], vec![0i64; sets * nb]);
+         for profile in 0..b.lead.len() {
+             for (scale, &r) in b.correlation_scales.iter().enumerate() {
+                 let set = profile * 3 + scale;
+@@ -130,10 +128,14 @@ impl PrefixCharacterTables {
+                     let (m, choice) = b.choices[i];
+                     let power = b.a[m] + b.lead[profile][m] + if choice == 0 { 0 } else { b.w[m][choice - 1] };
+                     let q = super::prefix_resource::quantized(power, b.gains[m][choice][0], r)?;
+-                    suffix[set * (n + 1) + i] = suffix[set * (n + 1) + i + 1].max(q);
+                     let block = &mut blocks[set * nb + i / PAIR_BLOCK];
+                     *block = (*block).max(q);
+                 }
++                let mut largest = 0;
++                for i in (set * nb..(set + 1) * nb).rev() {
++                    largest = largest.max(blocks[i]);
++                    suffix[i] = largest;
++                }
+             }
+         }
+         (self.suffix, self.blocks) = (suffix, blocks);
+@@ -306,7 +308,11 @@ impl JointBounds {
+     pub(crate) fn character_set_upper(&self, pairs: &CharacterPairs, offset: usize, blocks: bool) -> Option<i128> {
+         let t = self.prefix_character.as_ref()?;
+         let n = self.choices.len();
+-        let (table, width) = if blocks { (&t.blocks, n.div_ceil(PAIR_BLOCK)) } else { (&t.suffix, n + 1) };
++        let width = n.div_ceil(PAIR_BLOCK);
++        let (table, offset) = if blocks { (&t.blocks, offset) } else { (&t.suffix, offset / PAIR_BLOCK) };
++        if offset >= width {
++            return None;
++        }
+         if table.is_empty() {
+             return None;
+         }
+diff --git a/crates/ournotes-search/src/search/leaf.rs b/crates/ournotes-search/src/search/leaf.rs
+index c78d439..4c4315d 100644
+--- a/crates/ournotes-search/src/search/leaf.rs
++++ b/crates/ournotes-search/src/search/leaf.rs
+@@ -451,6 +451,40 @@ impl Engine<'_, '_> {
+                 .collect::<Result<Vec<_>, Error>>()?;
+             return Ok(Leaf::Evaluated(expectation::aggregate(outcomes)?));
+         }
++        let kth = self.safe_cutoff();
++        let below = |total: i128| {
++            kth.is_some_and(|(threshold, kth_power)| total < threshold || (total == threshold && power < kth_power))
++        };
++        let bounds = cut.filter(|_| kth.is_some());
++        let caps = match bounds {
++            Some((b, domain)) => {
++                let mut caps = b.order_cheap_caps(domain, physical, i64::from(power), &self.positions);
++                if below(cap_sum(&caps)) {
++                    self.tel.leaves.cheap_pruned += 1;
++                    return Ok(Leaf::Pruned);
++                }
++                if b.has_fine() {
++                    let (_, resume) = self.rec.clock.lap(slot::FINE);
++                    let pruned = b.tighten_order_caps_until(
++                        domain,
++                        physical,
++                        i64::from(power),
++                        &self.positions,
++                        &mut caps,
++                        &mut self.bound_scratch,
++                        below,
++                        &mut self.tel.leaves.fine_orders,
++                    );
++                    self.rec.clock.lap(resume);
++                    if pruned {
++                        self.tel.leaves.fine_pruned += 1;
++                        return Ok(Leaf::Pruned);
++                    }
++                }
++                Some(caps)
++            }
++            None => None,
++        };
+         let mut input = expectation::context(self.pool, physical, &self.request.objective)?;
+         if let Some(v) = self.simulation.music_length_ms {
+             input.params.music_length_ms = v;
+@@ -489,40 +523,6 @@ impl Engine<'_, '_> {
+             self.team_scores.insert(physical, power, &evaluation, &final_lives, &mut self.tel.caches.team_scores);
+             return Ok(Leaf::Evaluated(evaluation));
+         }
+-        let kth = self.safe_cutoff();
+-        let below = |total: i128| {
+-            kth.is_some_and(|(threshold, kth_power)| total < threshold || (total == threshold && power < kth_power))
+-        };
+-        let bounds = cut.filter(|_| kth.is_some());
+-        let caps = match bounds {
+-            Some((b, domain)) => {
+-                let mut caps = b.order_cheap_caps(domain, physical, i64::from(power), &self.positions);
+-                if below(cap_sum(&caps)) {
+-                    self.tel.leaves.cheap_pruned += 1;
+-                    return Ok(Leaf::Pruned);
+-                }
+-                if b.has_fine() {
+-                    let (_, resume) = self.rec.clock.lap(slot::FINE);
+-                    let pruned = b.tighten_order_caps_until(
+-                        domain,
+-                        physical,
+-                        i64::from(power),
+-                        &self.positions,
+-                        &mut caps,
+-                        &mut self.bound_scratch,
+-                        below,
+-                        &mut self.tel.leaves.fine_orders,
+-                    );
+-                    self.rec.clock.lap(resume);
+-                    if pruned {
+-                        self.tel.leaves.fine_pruned += 1;
+-                        return Ok(Leaf::Pruned);
+-                    }
+-                }
+-                Some(caps)
+-            }
+-            None => None,
+-        };
+         // The cap of each order: its own cap, else the metric's (None: unbounded).
+         let caps = caps.or_else(|| self.metric.upper().map(|c| vec![c; ORDERS]));
+         if caps.as_ref().is_some_and(|caps| {
+diff --git a/crates/ournotes-search/src/search/physical/solve.rs b/crates/ournotes-search/src/search/physical/solve.rs
+index e4ceb2b..75794f5 100644
+--- a/crates/ournotes-search/src/search/physical/solve.rs
++++ b/crates/ournotes-search/src/search/physical/solve.rs
+@@ -330,9 +330,30 @@ pub(crate) fn solve_physical_impl(
+                     engine.rec.frontier.clear();
+                     engine.tel.environment.traversal =
+                         if plan.joint.is_some() { Traversal::Joint } else { Traversal::Exhaustive };
+-                    engine.rec.begin(&mut engine.tel, "search", None);
+-                    maximum::search(&mut engine, &plan.domain, plan.joint.as_ref())?;
+-                    engine.rec.end(&mut engine.tel);
++                    if let Some(bounds) = plan.joint.as_ref().filter(|b| b.is_order_maximum()) {
++                        // One unit of mass: the assignment envelope covers each order, and leaves still maximize exactly.
++                        let orders = [([0, 1, 2, 3, 4], 1)];
++                        engine.correlated = bounds.correlation_worthwhile(pool, &plan.domain, &orders)?;
++                        engine.resource = bounds.resource_worthwhile(pool, &plan.domain, &orders, engine.correlated)?;
++                        engine.tel.environment.bounds.correlated = engine.correlated;
++                        engine.tel.environment.bounds.resource = engine.resource;
++                        engine.warm = warm::Warm::new(&plan.domain, bounds, &orders);
++                        warm::seed(&mut engine)?;
++                        engine.rec.begin(&mut engine.tel, "search", None);
++                        (engine.rec.tracked, engine.rec.bounded) = (true, true);
++                        if bounds.prefers_compositions() && !bounds.uses_class_search() {
++                            engine.tel.environment.traversal = Traversal::Composition;
++                            composition::solve(&plan.domain, bounds, &orders, &mut engine)?;
++                        } else {
++                            let mut physical = PhysicalDeck { members: [0; 5], snaps: [None; 5] };
++                            ordered_root(&mut physical, &plan.domain, bounds, &orders, &mut engine)?;
++                        }
++                        engine.rec.end(&mut engine.tel);
++                    } else {
++                        engine.rec.begin(&mut engine.tel, "search", None);
++                        maximum::search(&mut engine, &plan.domain, plan.joint.as_ref())?;
++                        engine.rec.end(&mut engine.tel);
++                    }
+                 }
+             }
+             Strategy::Exhaustive | Strategy::BranchAndBound => {
+diff --git a/crates/ournotes-search/src/search/snaps/gk_windows.rs b/crates/ournotes-search/src/search/snaps/gk_windows.rs
+index 2c625ed..dd98625 100644
+--- a/crates/ournotes-search/src/search/snaps/gk_windows.rs
++++ b/crates/ournotes-search/src/search/snaps/gk_windows.rs
+@@ -36,6 +36,11 @@ pub(super) fn active_row(env: &Env, r: &Row, can_start: bool, event_bound: bool)
+         targets: r.targets.clone(),
+         churn: r.effect_type == 2001,
+         churn_max: churn_max(env, r),
++        event_ramp: if !r.gk && r.effect_type == 2001 && event_bound {
++            env.master.cumulative_condition(r.cumulative).map(|c| (c.condition_values[0], r.value))
++        } else {
++            None
++        },
+         gk_win: w
+             .as_ref()
+             .map(|x| if FILED_IN_ORDER.contains(&r.effect_type) { x.filed.clone() } else { x.win.clone() }),
+diff --git a/crates/ournotes-search/src/search/snaps/ramp.rs b/crates/ournotes-search/src/search/snaps/ramp.rs
+index bf9c3ef..359340e 100644
+--- a/crates/ournotes-search/src/search/snaps/ramp.rs
++++ b/crates/ournotes-search/src/search/snaps/ramp.rs
+@@ -95,7 +95,7 @@ fn compile(env: &Env, r: &Row, converted: bool) -> Option<Vec<Vec<(i64, i64, i64
+ /// factor may be backdated; replacements are filed at their current frame time.
+ /// The segments are contiguous and their values do not decrease.
+ #[allow(clippy::too_many_arguments)]
+-fn execution(
++pub(super) fn execution(
+     frames: &[i32],
+     prefix: &[i64],
+     start: usize,
+diff --git a/crates/ournotes-search/src/search/snaps/rows.rs b/crates/ournotes-search/src/search/snaps/rows.rs
+index d790b74..3facd3d 100644
+--- a/crates/ournotes-search/src/search/snaps/rows.rs
++++ b/crates/ournotes-search/src/search/snaps/rows.rs
+@@ -136,6 +136,33 @@ impl Env<'_> {
+     pub(super) fn skips_just(&self, i: usize) -> bool {
+         self.just_blocked.get(i).copied().unwrap_or(false)
+     }
++    /// A judgement-at-most checker cannot fire if every raw judgement and every
++    /// conversion reachable from it lies strictly above every target.
++    fn above_targets(&self, targets: &[i64]) -> bool {
++        !targets.is_empty()
++            && targets.iter().all(|&tid| {
++                let Some(target) = self.master.skill_target(tid) else { return false };
++                let rank = target.judgement;
++                (1..=6).contains(&rank)
++                    && self.raw.iter().all(|&raw| {
++                        (1..=6).contains(&raw) && self.count_reach[raw as usize] & ((1u8 << (rank + 1)) - 1) == 0
++                    })
++            })
++    }
++
++    pub(super) fn unreachable_release(&self, group: i64) -> bool {
++        self.sets.get(&group).is_some_and(|sets| {
++            !sets.is_empty()
++                && sets.iter().all(|set| {
++                    !set.is_empty()
++                        && set.iter().all(|&id| {
++                            self.master.skill_condition(id).is_some_and(|c| {
++                                c.condition_type == 1020 && c.is_positive && self.above_targets(&c.condition_target_ids)
++                            })
++                        })
++                })
++        })
++    }
+     pub(super) fn cond(&self, cid: i64, a: Attr<'_>) -> Result<Option<Out>, Error> {
+         let m = self.master;
+         let c = m.skill_condition(cid).ok_or_else(|| Error::Master(format!("unknown skill condition {cid}")))?;
+@@ -171,6 +198,7 @@ impl Env<'_> {
+                 Out { yes: fixed, no: !fixed, impure: false }
+             }
+             8000 => Out { yes: false, no: true, impure: false },
++            1020 if self.above_targets(&c.condition_target_ids) => Out { yes: false, no: true, impure: false },
+             1030 => {
+                 v0.ok_or_else(no_value)?;
+                 for i in 0..c.condition_target_ids.len() {
+@@ -513,7 +541,13 @@ pub(super) fn live_rows(env: &Env, id: i64, level: i64) -> Result<Vec<Row>, Erro
+     rows.sort_by_key(|(_, r)| r.id);
+     rows.iter()
+         .map(|&(index, r)| {
+-            if r.skill_release_condition_group != 0 || r.skill_cumulative_condition_id != 0 || r.effect_limit_count != 0
++            // Verify release reachability after building the conversion closure for the whole pool.
++            let timed_score = matches!(r.skill_effect_type, 2000 | 2004)
++                && r.activation_time_second > 0.0
++                && r.skill_condition_group == 0;
++            if (r.skill_release_condition_group != 0 && !timed_score)
++                || r.skill_cumulative_condition_id != 0
++                || r.effect_limit_count != 0
+             {
+                 return Err(Error::Unsupported(format!(
+                     "live skill effect {}: release condition, cumulative condition or effect limit",
+@@ -533,7 +567,7 @@ pub(super) fn live_rows(env: &Env, id: i64, level: i64) -> Result<Vec<Row>, Erro
+                 trigger_type: 0,
+                 trigger: 0,
+                 condition: r.skill_condition_group,
+-                release: 0,
++                release: r.skill_release_condition_group,
+                 reset: 0,
+                 cumulative: 0,
+                 effect_type: r.skill_effect_type,
+@@ -594,6 +628,7 @@ pub(super) struct ActiveRow {
+     /// most changes of one execution (`None`: any frame).
+     pub(super) churn: bool,
+     pub(super) churn_max: Option<f64>,
++    pub(super) event_ramp: Option<(i64, i64)>,
+     /// A Gekisou row: its factor windows in chart time `(start, end, concurrent executions)` and the play-frame
+     /// index ranges `(a, b]` whose judgements its conversion can see.
+     pub(super) gk_win: Option<Vec<(i64, i64, f64)>>,
+@@ -662,6 +697,16 @@ pub(super) fn support_status(env: &Env, r: &Row, a: Attr<'_>) -> Result<(Status,
+         GK_TYPES.contains(&r.effect_type)
+     } else {
+         matches!(r.effect_type, 2000 | 2004 | 3001 | 3003 | 3004 | 12006 | 13005 | 15000)
++            || (r.effect_type == 2001
++                && r.trigger_type == 1
++                && event_bound
++                && r.act.is_finite()
++                && r.act > 0.0
++                && (0..=i32::MAX as i64).contains(&r.max_value)
++                && env
++                    .master
++                    .cumulative_condition(r.cumulative)
++                    .is_some_and(|c| c.condition_type == 1000 && c.max_cumulative_count > 0))
+     };
+     if !modelled && can_start {
+         return Err(Error::Unsupported(format!("skill effect type {}", r.effect_type)));
+diff --git a/crates/ournotes-search/src/search/snaps/score_windows.rs b/crates/ournotes-search/src/search/snaps/score_windows.rs
+index 3c83309..10764d0 100644
+--- a/crates/ournotes-search/src/search/snaps/score_windows.rs
++++ b/crates/ournotes-search/src/search/snaps/score_windows.rs
+@@ -120,6 +120,7 @@ pub(super) fn windows(
+     live: &[LiveRow],
+     snap: &[ActiveRow],
+     events: &[i32],
++    judged: &[i64],
+ ) -> (
+     Vec<Window>,
+     Option<Vec<Window>>,
+@@ -333,19 +334,40 @@ pub(super) fn windows(
+                 }
+                 spans.push((a, b, (note + judge.iter().copied().fold(0f64, f64::max)) * mult));
+             }
+-        } else if r.event_bound && !r.churn {
++        } else if r.event_bound && (!r.churn || r.event_ramp.is_some()) {
+             for &ev in events {
+                 let Some(i0) = geo.first_frame(ev) else { continue };
+                 let exec = geo.frames[i0];
+                 let end = geo.end(exec, i0, r.act, 0.0, false);
+-                push(&mut out, geo.range(exec as i64, end), note, judge, 0, 0);
+-                cmds = (cmds + 2.0 * c).next_up();
+-                cmds_plain = (cmds_plain + 2.0 * c).next_up();
++                if let Some((unit, step)) = r.event_ramp {
++                    // Every judgement can contribute at most once, even with conversions or duplicate targets.
++                    let segments =
++                        ramp::execution(geo.frames, judged, i0, exec as i64, end, unit, i32::MAX as i64, step, r.value);
++                    for (k, &(a, b, value)) in segments.iter().enumerate() {
++                        let range = if k + 1 < segments.len() { geo.range_before(a, b) } else { geo.range(a, b) };
++                        let (note, judge, _) = factors(r.effect_type, value, &r.targets);
++                        push(&mut out, range, note, judge, 0, 0);
++                    }
++                } else {
++                    push(&mut out, geo.range(exec as i64, end), note, judge, 0, 0);
++                }
++                let (commands, op) = if r.churn {
++                    // Each own skill event starts at most one instance. Replacements disable the previous factor.
++                    let count =
++                        command_count(1.0, 1.0, geo.frames.len() as f64, Some(r.churn_max.unwrap_or(f64::INFINITY)), c);
++                    (count, product_up(count, geo.exec.over(exec as i64, end)))
++                } else {
++                    (
++                        2.0 * c,
++                        product_up(
++                            c,
++                            (geo.exec.over(exec as i64, exec as i64) + geo.exec.over(exec as i64, end)).next_up(),
++                        ),
++                    )
++                };
++                cmds = (cmds + commands).next_up();
++                cmds_plain = (cmds_plain + commands).next_up();
+                 add(&mut fac, note, judge, 1.0);
+-                let op = product_up(
+-                    c,
+-                    (geo.exec.over(exec as i64, exec as i64) + geo.exec.over(exec as i64, end)).next_up(),
+-                );
+                 ops = (ops + op).next_up();
+                 ops_plain = (ops_plain + op).next_up();
+                 spans.push((exec as i64, end, note + judge.iter().copied().fold(0f64, f64::max)));
+diff --git a/crates/ournotes-search/src/search/snaps/snap_live_build.rs b/crates/ournotes-search/src/search/snaps/snap_live_build.rs
+index dc5ae38..0d5171a 100644
+--- a/crates/ournotes-search/src/search/snaps/snap_live_build.rs
++++ b/crates/ournotes-search/src/search/snaps/snap_live_build.rs
+@@ -174,7 +174,6 @@ impl<'a> SnapLive<'a> {
+         if all_rows().any(|row| row.effect_type == 15000 && row.value < 0) {
+             return Err(Error::Domain("negative live-skill duration extension".into()));
+         }
+-        let command_floors = command_floor_times(setup, all_rows(), |r| env.range_start_only(r.trigger));
+         // A conversion can only enlarge this closure. Relax all targets/conditions/windows;
+         // use a transitive closure so chains of multiple converters cannot escape it.
+         for r in all_rows().filter(|r| matches!(r.effect_type, 12006 | 13005)) {
+@@ -195,6 +194,21 @@ impl<'a> SnapLive<'a> {
+                 }
+             }
+         }
++        // A release checker skips the first timer test. Use the ordinary timer only if that
++        // test cannot expire and no raw or converted judgement can satisfy the checker.
++        for row in live.values().flatten().filter(|r| r.release != 0) {
++            let duration = row.act * 1000.0;
++            let safe_timer = setup.events.iter().all(|&(_, event)| {
++                let frames = &setup.play.frames;
++                let start = frames.partition_point(|f| f.time_ms < event);
++                frames.get(start + 1).is_none_or(|next| ((next.time_ms - event) as f32) < duration)
++            });
++            if !safe_timer || !env.unreachable_release(row.release) {
++                return Err(Error::Unsupported("reachable live skill release".into()));
++            }
++        }
++        let ordinary_timers = all_rows().filter(|r| r.identity.source != RowSource::Live || r.release == 0);
++        let command_floors = command_floor_times(setup, ordinary_timers, |r| env.range_start_only(r.trigger));
+         // life: the judgements each stream entry can reach (conversions of any allowed card registered when the
+         // entry is judged), damage and recovery
+         let frames: Vec<i32> = setup.play.frames.iter().map(|f| f.time_ms).collect();
+@@ -483,7 +497,7 @@ impl<'a> SnapLive<'a> {
+                             limit: r.limit,
+                             execute_limit: r.execute_limit,
+                             targets: r.targets.clone(),
+-                            max_value: if r.gk { r.max_value } else { 0 },
++                            max_value: if r.gk || r.effect_type == 2001 { r.max_value } else { 0 },
+                         });
+                         rows.push(active_row(&env, r, can_start, event_bound)?);
+                     }
+@@ -560,10 +574,7 @@ impl<'a> SnapLive<'a> {
+                         })
+                     })
+                 };
+-                let overrides = (
+-                    has_kind(|ty| matches!(ty, 7010 | 7020)),
+-                    has_kind(|ty| (7001..=7007).contains(&ty)),
+-                );
++                let overrides = (has_kind(|ty| matches!(ty, 7010 | 7020)), has_kind(|ty| (7001..=7007).contains(&ty)));
+                 // each allowed member's Gekisou combo bonus windows, one list per distinct list over its classes
+                 let member_cb: Vec<Vec<Vec<ComboBonusRow>>> = members
+                     .iter()
+@@ -1014,6 +1025,10 @@ impl<'a> SnapLive<'a> {
+             fine.exec_profile = exec.e.clone();
+         }
+         let snapshot_frame_limit = fine.network_ranking.then_some(fine.score_frames.last());
++        let mut judged = vec![0i64; frames.len() + 1];
++        for (i, frame) in setup.play.frames.iter().enumerate() {
++            judged[i + 1] = judged[i] + frame.judged.len() as i64;
++        }
+         let geo = Geo { frames: &frames, times: &coef.times, exec: &exec, snapshot_frame_limit };
+         let mut contrib: Vec<Vec<[Contrib; 5]>> = vec![Vec::new(); n];
+         // command and factor totals for the drift margin: per position, the largest over members and classes
+@@ -1041,7 +1056,7 @@ impl<'a> SnapLive<'a> {
+                 let mut arr: [Contrib; 5] = Default::default();
+                 for k in 0..5 {
+                     let (w, unconverted, mut cmds, fac, mut ops, spans, ramps, rush, ops_plain, cmds_plain) =
+-                        windows(&geo, k, &member_live[m], &c.rows, &ev_by_k[k]);
++                        windows(&geo, k, &member_live[m], &c.rows, &ev_by_k[k], &judged);
+                     let weigh = |w| if rush_weight.is_empty() { w } else { weigh_rush_windows(w, &rush_weight) };
+                     let (w, unconverted) = (weigh(w), unconverted.map(weigh));
+                     let fac = fac.iter().copied().fold(0f64, f64::max);
+diff --git a/crates/ournotes-search/src/search/warm.rs b/crates/ournotes-search/src/search/warm.rs
+index 7c4747d..4a47aeb 100644
+--- a/crates/ournotes-search/src/search/warm.rs
++++ b/crates/ournotes-search/src/search/warm.rs
+@@ -110,6 +110,7 @@ impl RootOrder {
+             if domain.leader().is_some_and(|l| l != m)
+                 || domain.required().iter().any(|&r| r != m && e.pool.members[r].character_id == character)
+                 || !domain.allows_pair(m, snap)
++                || !domain.can_complete_snaps(&[snap], 4)
+                 || !bounds.allows(SLOTS[0], choice)
+             {
+                 continue;
+@@ -228,6 +229,9 @@ fn neighbours(w: &Warm<'_>, d: &PhysicalDeck, e: &Engine<'_, '_>) -> Vec<Physica
+             out.push(n);
+         }
+     }
++    if domain.has_snap_constraints() || domain.has_member_constraints() {
++        out.retain(|n| domain.check_deck(pool, n));
++    }
+     out.iter_mut().for_each(|n| *n = uniform::canonical(pool, n));
+     out
+ }
+@@ -288,12 +292,28 @@ fn dive(w: &Warm<'_>, leader: (usize, usize), e: &mut Engine<'_, '_>) -> Result<
+             if SLOTS[..depth].iter().any(|&s| pool.members[p.members[s]].character_id == character)
+                 || domain.required().iter().any(|&r| r != m && pool.members[r].character_id == character)
+                 || (missing.len() == 5 - depth && !missing.contains(&m))
++                || !domain.allows_pair(m, snap)
+                 || (snap.is_some() && SLOTS[..depth].iter().any(|&s| p.snaps[s] == snap))
+             {
+                 continue;
+             }
+             p.members[slot] = m;
+             p.snaps[slot] = snap;
++            if domain.has_snap_constraints()
++                && !domain.can_complete_snaps(&SLOTS.map(|s| p.snaps[s])[..=depth], 4 - depth)
++            {
++                continue;
++            }
++            if domain.has_member_constraints()
++                && !domain.can_complete_members(
++                    pool,
++                    &SLOTS.map(|s| p.members[s])[..=depth],
++                    4 - depth,
++                    domain.members(),
++                )
++            {
++                continue;
++            }
+             let value = bounds.warm_upper(pool, domain, &p, depth + 1, &w.orders)?;
+             if best.is_none_or(|b| value > b.0) {
+                 best = Some((value, m, choice));
+@@ -303,7 +323,7 @@ fn dive(w: &Warm<'_>, leader: (usize, usize), e: &mut Engine<'_, '_>) -> Result<
+         p.members[slot] = m;
+         p.snaps[slot] = snap_of(domain, choice);
+     }
+-    Ok(Some(p))
++    Ok(domain.check_deck(pool, &p).then_some(p))
+ }
+ 
+ /// Exactly evaluates `d` unless it was evaluated before or the traversal would prune it by its leaf bound `value`;

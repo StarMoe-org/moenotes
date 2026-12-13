@@ -1,6 +1,6 @@
 /**
- * Native score-to-deck-chart converter (`SsMusicScoreConverter -> MusicScoreNoteCreator`), matching Haneoka's
- * `ournotes-team-builder` `runtime_chart::convert` in binary32 / .NET midpoint-to-even precision so newly exported
+ * Native score-to-deck-chart converter (`SsMusicScoreConverter -> MusicScoreNoteCreator`), matching the game's
+ * binary32 / .NET midpoint-to-even precision so newly exported
  * `moenotes-assets` score JSON files (`Live/MusicScore/<chartKey>/<score>.json`) can hydrate missing `DeckChart` rows
  * immediately without waiting for an offline `nnnotes` replay bundle rebuild.
  */

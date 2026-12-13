@@ -5,7 +5,7 @@ import Button from "@mui/material/Button";
 import type { AppLocale } from "@/config/locales";
 import type { CardViewModel } from "@/lib/cards/data";
 import type { SupportCardViewModel } from "@/lib/support-cards/data";
-import type { DeckGrowthScenario, DeckTeamGrowthReport } from "@/lib/deck/haneoka/growth";
+import type { DeckGrowthScenario, DeckTeamGrowthReport } from "@/lib/deck/growth";
 import { t } from "@/i18n";
 import { MemberSquareArtwork, SupportSquareArtwork } from "@/components/shared/CardSquareArtwork";
 import { Icon } from "@/components/shared/icons";

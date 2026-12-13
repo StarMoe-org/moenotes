@@ -6,7 +6,6 @@ import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
 import type { AppLocale } from "@/config/locales";
 import { Icon } from "@/components/shared/icons";
-import { haneokaUrl } from "@/config/site";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
@@ -22,7 +21,8 @@ import type {
   DeckTeam,
   DeckTimingInputKind,
 } from "@/lib/deck/answer";
-import type { DeckTeamGrowthReport } from "@/lib/deck/haneoka/growth";
+import type { DeckTeamGrowthReport } from "@/lib/deck/growth";
+import type { DeckEngineModel } from "@/lib/deck/runtime-source";
 import { formatDeckInterval } from "@/lib/deck/interval";
 import { groupIssues, hasAlternateFrameOrigin, isOutOfMemory, timingPlanDelta } from "@/lib/deck/answer";
 import type { DeckAggregation, DeckGoal } from "@/lib/deck/goals";
@@ -42,6 +42,7 @@ export interface DeckRateBasis { song: string; difficulty: string; cost: number 
 
 export interface DeckResultProps {
   locale: AppLocale;
+  model?: DeckEngineModel | null;
   songNames?: Readonly<Record<number, string>>;
   job: Exclude<DeckJobState, { status: "idle" }>;
   goal: DeckGoal;
@@ -88,6 +89,7 @@ export default function DeckResult(props: DeckResultProps) {
   }
   if (job.status === "stopped") return <div className="dr-result" data-state="stopped"><p className="dr-muted">{tr("stoppedEmpty")}</p></div>;
   const answer = job.status === "running" ? job.progress : job.answer;
+  const model = props.model;
   const running = job.status === "running";
   if (answer && answer.status !== "ok") return <Issues {...props} answer={answer} />;
   // The request that rates challenge points is answered first; its teams are not the goal's.
@@ -106,7 +108,7 @@ export default function DeckResult(props: DeckResultProps) {
   const elapsed = result?.elapsedMs ?? null;
   const teams = result?.teams ?? [];
   return <div className="dr-result" data-state={running ? "running" : "done"} aria-busy={running}>
-    {answer?.engine?.name === "Haneoka" && <small className="dr-muted">{tr("haneokaAttribution")} — <a href={haneokaUrl}>{haneokaUrl}</a></small>}
+    {model?.name && <small className="dr-muted" title={model.commit}>{tr("engineAttribution", { name: model.name, commit: model.version ?? model.commit.slice(0, 8) })}</small>}
     {props.theoreticalMode && (
       <div className="dr-stale" role="status">
         <strong>{t(locale, "deckWorkspace.theoretical.resultNotice")}</strong>
@@ -145,7 +147,7 @@ export default function DeckResult(props: DeckResultProps) {
       {levels && rate && <RateBasis {...props} rate={rate} levels={levels} proven={rateProven} />}
       {result && usesItems && <p className="dr-note">{t(locale, "deckWorkspace.conditions.eventItemsNote")}</p>}
       {result?.play && <p className="dr-note">{tr("playSummary", { notes: result.play.judged, misses: result.play.misses })}</p>}
-      {teams.length > 0 ? <ol className="dr-teams">{teams.map((team, index) => <TeamCard key={index} {...props} team={team} teamKey={`${job.key}:${index}:${team.layout.members.join("-")}:${team.layout.snaps.join("-")}`} memberById={memberById} snapById={snapById} best={teams[0]!} metric={metric} aggregation={aggregation} levels={levels} deterministic={deterministic} first={index === 0} final={!running} />)}</ol>
+      {teams.length > 0 ? <ol className="dr-teams">{teams.map((team, index) => <TeamCard key={index} {...props} model={model ?? null} team={team} teamKey={`${job.key}:${index}:${team.layout.members.join("-")}:${team.layout.snaps.join("-")}`} memberById={memberById} snapById={snapById} best={teams[0]!} metric={metric} aggregation={aggregation} levels={levels} deterministic={deterministic} first={index === 0} final={!running} />)}</ol>
         : <p className="dr-muted">{tr(running ? "searching" : "noTeam")}</p>}
     </>}
   </div>;
@@ -238,6 +240,7 @@ function TeamCard(props: DeckResultProps & { team: DeckTeam; teamKey: string; me
         <div className="flex justify-end">
           <DeckShareImageButton
             locale={locale}
+            model={props.model ?? null}
             team={team}
             box={box}
             catalog={catalog}

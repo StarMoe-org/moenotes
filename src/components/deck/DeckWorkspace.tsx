@@ -43,7 +43,7 @@ import PlayerStateManager from "@/components/box/PlayerStateManager";
 import MusicSelectDialog from "@/components/music/MusicSelectDialog";
 import { type MusicDifficulty, MUSIC_DIFFICULTIES } from "@/lib/music/difficulty";
 import DeckComposer from "./DeckComposer";
-import DeckEngineNotice from "./DeckEngineNotice";
+import DeckEngineNotice, { deckSourceTree, OPEN_DECK_LIBRARY_URL } from "./DeckEngineNotice";
 import DeckGoalConditions from "./DeckGoalConditions";
 import DeckRewardMix from "./DeckRewardMix";
 import DeckObjective from "./DeckObjective";
@@ -97,11 +97,6 @@ function finishAttempt(attempt: AutoAttempt, done: boolean): void {
   attempt.running = false;
   if (done) attempt.tries = 2;
 }
-/** Public sources of the deck model and search; the Haneoka engine repository is closed, see the engine notice. */
-const DECK_SOURCES = [
-  { key: "model", url: "https://github.com/empty-sekai/ournotes-deck/tree/main/crates/ournotes-sim" },
-  { key: "search", url: "https://github.com/empty-sekai/ournotes-deck/tree/main/crates/ournotes-search" },
-] as const;
 const GOAL_ICONS: Readonly<Record<DeckGoal, string>> = {
   challenge: "M5 21V4m0 0h11l-2 4 2 4H5", challengePoints: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v10m-3-5h6", eventPoints: "m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z", eventItems: "M4 8h16v12H4zM2 4h20v4H2zM12 4v16",
   mission: "M4 4h16v16H4zM8 12l3 3 5-6", arena: "M4 20V8l8-5 8 5v12M8 20v-8h8v8", skip: "m4 4 12 8-12 8V4Zm16 0v16", challengeSkip: "m4 4 12 8-12 8V4Zm16 0v16",
@@ -226,7 +221,10 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   }, [eventSourceMode, liveHeldEvent, activeCustomTemplate, serverEvents, selectedEventId]);
 
   const solver = useDeckSolver(server, page === "deck");
-  const capabilities = solver.engine.status === "ready" ? solver.engine.capabilities : null;
+  const engine = solver.engine;
+  const engineModel = engine.status === "ready" ? engine.runtime.engine.model : null;
+  const ournotes = engineModel?.name === "ournotes-deck";
+  const capabilities = engine.status === "ready" ? engine.capabilities : null;
   const canCustomEvent = !capabilities || capabilities.manualEventBonuses === true;
 
   const customEventEffects = useMemo(
@@ -320,7 +318,9 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const serverArenaData = props.deckArenas?.find(row => row.server === server);
   const arenas = serverArenaData?.songs ?? [];
   const arenaCatalog = serverArenaData?.catalog ?? null;
-  const useModernArena = solverGoalKind(goalInput) === "arenaLive" && !!arenaCatalog && arenaCatalog.leagues.length > 0 && (!capabilities || capabilities.arenaRules === true);
+  const isArena = solverGoalKind(goalInput) === "arenaLive";
+  const useModernArena = isArena && !!arenaCatalog?.leagues.length && (!capabilities || capabilities.arenaRules === true);
+  const missingArenaRules = isArena && ournotes && !useModernArena;
   const validLeagueId = arenaCatalog?.leagues.some(l => l.id === arenaLeagueId) ? arenaLeagueId : (arenaCatalog?.leagues[0]?.id ?? 1);
   const autoArenaPeriod = useMemo(() => arenaPeriod(arenaCatalog, validLeagueId, now), [arenaCatalog, validLeagueId, now]);
   const arenaRuleSource: DeckArenaRuleSource = userArenaSource ?? (autoArenaPeriod.season && autoArenaPeriod.regulation ? "auto" : "custom");
@@ -377,7 +377,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     if (isEventPayoffGoal(goal)) return list.slice(0, 1);
     return effectiveArenaMode === "shared" ? list.slice(0, 5) : list;
   }, [useModernArena, arenaEligibleSongs, arenaPool, goal, effectiveArenaMode]);
-  const canAllSongs = !!capabilities?.crossSong && goal !== "power" && !(useModernArena && effectiveArenaMode === "shared");
+  const canAllSongs = !!capabilities?.crossSong && goal !== "power" && !missingArenaRules && !(useModernArena && effectiveArenaMode === "shared");
   const challengeAutoMusicType = useMemo(() => {
     if (!capabilities?.songRules || !event || !isChallengeInput(goalInput)) return 0;
     if (touchedChallengeAttrEventId === event.id) return 0;
@@ -401,7 +401,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       arenaRule: resolvedArena?.rule ?? null,
       arenaSongEntries: filteredArenaPool,
       ...(filteredArenaPool.length === 1 ? { musicId: filteredArenaPool[0]!.musicId, difficulty: filteredArenaPool[0]!.difficulty } : {}),
-    } : {}),
+    } : missingArenaRules ? { arenaRule: null } : {}),
   };
   const scopeCatalog = solver.engine.status === "ready" ? solver.engine.catalog : null;
   const scopeKind = solverGoalKind(effectiveInput);
@@ -768,7 +768,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     const time = formatMasterDate(endAt, locale, true, timeZone);
     return time ? `${time} ${displayUtcLabel(endAt, timeZone)}` : endAt;
   };
-  const engine = solver.engine;
+  const sourceBase = deckSourceTree(engineModel) ?? `${OPEN_DECK_LIBRARY_URL}/tree/main`;
+  const sources = [
+    { key: "model", url: `${sourceBase}/crates/ournotes-sim` },
+    { key: "search", url: `${sourceBase}/crates/ournotes-search` },
+  ];
   const saveReady = theoreticalMode || !linked || linkedSave.state.status === "ready";
   const feasibilityMessage = feasibilityIssue
     ? feasibilityIssue.code === "mission_members_unreachable"
@@ -820,7 +824,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         {page === "deck" && (
           <p className="dw-sources">
             <a href={href("deck-guide")}>{tr("deckGuide.link")}</a> · {tr("sources.label")}:{" "}
-            {DECK_SOURCES.map((source, index) => (
+            {sources.map((source, index) => (
               <Fragment key={source.key}>
                 {index > 0 && " · "}
                 <a href={source.url} target="_blank" rel="noopener noreferrer">{tr(`sources.${source.key}`)}</a>
@@ -836,7 +840,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       )}
     </header>
     <StarMoeBoxSaveNotice locale={locale} />
-    {page === "deck" && <DeckEngineNotice locale={locale} />}
+    {page === "deck" && <DeckEngineNotice locale={locale} model={engineModel} />}
     {storage.error && (
       <div role="alert" className="dw-alert">
         <Icon name="info" className="h-5 w-5 shrink-0" />
@@ -1045,7 +1049,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
             : (
               <DeckSelect
                 label={tr("arenaSong")}
-                disabled={!!effectiveInput.allSongs}
+                disabled={missingArenaRules || !!effectiveInput.allSongs}
                 value={goalInput.arenaMusicId === null ? "" : String(goalInput.arenaMusicId)}
                 onChange={(raw) => updateGoal({ arenaMusicId: raw ? Number(raw) : null })}
                 options={[
@@ -1509,8 +1513,8 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {job.status !== "running" && ownedMembers.length > 0 && blocker && <small className="dc-blocker">{blocker}</small>}
         </>}
         results={<div ref={teamPanel} className="dc-team-body">
-          {job.status !== "idle" ? <DeckResult locale={locale} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
-            theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={solver.evaluateGrowth}
+          {job.status !== "idle" ? <DeckResult locale={locale} model={engineModel} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
+            theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={capabilities?.teamGrowth ? solver.evaluateGrowth : undefined}
             onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={setEditingCardKey} onPlayer={() => setPlayerSettings(true)} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
           : <div className="dc-empty-team">
               <h3>{composer(ownedMembers.length ? "readyTitle" : "emptyTitle")}</h3>

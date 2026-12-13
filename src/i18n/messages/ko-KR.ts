@@ -539,11 +539,10 @@ export const koKR = {
     "accountLink": "계정 설정",
     "goDeck": "덱 편성으로",
     "beta": "Beta",
-    "sources": {"label": "소스 코드", "haneoka": "하네오카 편성 엔진", "model": "계산 모델", "search": "탐색 알고리즘"},
+    "sources": {"label": "소스 코드", "model": "계산 모델", "search": "탐색 알고리즘"},
     "engineNotice": {
-      title: "덱 엔진 소스 공개 현황",
-      body: "원본 덱 라이브러리 Haneoka가 영구 비공개를 결정했습니다. 저희 오픈소스 덱 라이브러리는 관리자의 여력 부족으로 여러 버전 동안 정상적으로 유지보수되지 않았습니다. 이어서 관리해 주실 분은 PR을 환영합니다.",
-      action: "오픈소스 덱 라이브러리 보기",
+      title: "덱 편성 엔진",
+      source: "엔진 소스 보기",
     },
     "deckGuide": {"title": "덱 가이드", "description": "덱 페이지가 최적화하는 목표, ‘최적 증명됨’의 정의, 탐색이 증명하는 방법.", "link": "덱 가이드", "proofLink": "‘최적 증명됨’과 ‘미증명’의 정의 보기"},
     "storageErrors": {
@@ -771,7 +770,7 @@ export const koKR = {
       "resumeSearch": "검색 계속",
       "songCoverage": "곡: {n}/{total}",
 
-      "haneokaAttribution": "팀 편성 알고리즘 제공: Haneoka",
+      "engineAttribution": "엔진: {name} · {commit}",
       "arenaPoolTitle": "공통 편성 악곡별 스코어",
       "arenaPoolCount": "총 {n}곡",
       "eventItemsUnsupported": "현재 엔진은 정확한 결과 등급에 따른 이벤트 배지 계산을 지원하지 않습니다.",
@@ -3922,7 +3921,7 @@ export const koKR = {
     close: "닫기",
     membersHeading: "메인 멤버 편성 (5인)",
     snapsHeading: "서포트 카드 (스냅)",
-    footerRight: "Powered by Haneoka Solver · bdon.moe",
+    engineFooter: "{name} · {commit} · bdon.moe",
   },
   skillsDictionary: {
     filterTitle: "스킬 필터",

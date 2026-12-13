@@ -340,7 +340,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Serve public/* static assets (/favicon.svg, /assets/*, /haneoka-team-engine/*.wasm, etc.) directly from disk
+	// Serve public/* static assets (/favicon.svg, /assets/*, /deck/search-*/*.wasm, etc.) directly from disk
 	// so binary/static assets never enter HTMLCache or hit the Node loop unnecessarily.
 	if isRead && g.publicDir != "" && r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/_next/") && !strings.HasPrefix(r.URL.Path, "/api/") {
 		if rel, ok := cleanRelativeAssetPath(r.URL.Path); ok {

@@ -46,11 +46,6 @@ export const blogSource = {
   post: (number: number) => `https://github.com/${blogRepository}/issues/${number}`,
 };
 
-export const haneokaUrl = "https://haneoka.org";
-export const haneokaEngineRepository = "https://github.com/haneoka-gakuen/ournotes-team-builder";
-export const haneokaEngineDocument = (commit: string, file: "LICENSE" | "NOTICE") =>
-  new URL("blob/" + commit + "/" + file, haneokaEngineRepository + "/").href;
-
 export const siteConfig: SiteConfig = {
   name: "Moenotes",
   shortName: "Moenotes",

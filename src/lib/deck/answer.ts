@@ -171,7 +171,6 @@ export interface DeckOptimality { proven: boolean; lowerBound: number | null; up
 export interface DeckIssue { path: string; code: string; message: string }
 export type DeckPhase = "preprocess" | "search" | "proof" | "done";
 export interface DeckAnswer {
-  engine?: { name: "Haneoka"; commit: string; patchSha256?: string; source?: string };
   final: boolean;
   status: "ok" | "incomplete" | "invalid" | "failed";
   missing: DeckIssue[];
@@ -509,7 +508,7 @@ export function parseDeckAnswer(json: string): DeckAnswer {
       coversAllOwnedCards: account.coversAllOwnedCards !== false,
     };
   }
-  return { ...(record(raw.engine) && raw.engine.name === "Haneoka" && typeof raw.engine.commit === "string" ? { engine: { name: "Haneoka" as const, commit: raw.engine.commit, ...(typeof raw.engine.patchSha256 === "string" && /^[a-f0-9]{64}$/.test(raw.engine.patchSha256) ? { patchSha256: raw.engine.patchSha256 } : {}), ...(typeof raw.engine.source === "string" && raw.engine.source ? { source: raw.engine.source } : {}) } } : {}), final: raw.final === true, status, missing: issues(raw.missing), errors: issues(raw.errors), result };
+  return { final: raw.final === true, status, missing: issues(raw.missing), errors: issues(raw.errors), result };
 }
 
 /**

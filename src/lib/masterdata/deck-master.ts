@@ -7,6 +7,7 @@ import {
   getBuildMasterData,
   getBuildMasterVersion,
   isMasterDataManifestFresh,
+  isMissingMasterTable,
   type MasterDataReadOptions,
 } from "@/lib/masterdata/build-snapshot";
 
@@ -25,6 +26,7 @@ export interface DeckMasterOverlayPayload {
   regionVersion: string | null;
   sha256: string;
   chartsOverlayUrl?: string;
+  masterDefaults?: Record<string, DeckMasterColumnarTable>;
   master: Record<string, DeckMasterColumnarTable>;
 }
 
@@ -303,6 +305,22 @@ export const DECK_MASTER_TABLE_SPECS: Readonly<Record<string, DeckTableSpec>> = 
   },
 };
 
+const OURNOTES_TABLE_SPECS: Readonly<Record<string, DeckTableSpec>> = {
+  MasterArenaLeagueRegulation: {
+    columns: ["_id", "_leagueId", "_liveMusicType", "_gekisouMission1", "_gekisouMission2", "_gekisouMission3", "_startAt", "_endAt"],
+  },
+  MasterTryMusic: { columns: ["_id", "_eventId", "_liveMusicId", "_liveMusicType"] },
+  MasterTryMission: {
+    columns: [
+      "_id", "_eventId", "_missionType", "_level", "_tryType", "_achievementCount", "_value", "_isEx", "_isTryMusicOnly",
+      "_isAssistDisallowed", "_liveMusicType", "_useMusicDifficulty", "_musicDifficulty", "_musicLevel", "_notesJudgement",
+      "_bandId", "_musicId", "_rewardEventPoint", "_priority",
+    ],
+  },
+};
+
+type DeckMasterReadOptions = MasterDataReadOptions & { ournotes?: boolean };
+
 function parseRawMasterRows(raw: unknown): Record<string, unknown>[] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Invalid MasterData table container");
@@ -339,12 +357,12 @@ const BATCH_SIZE = 4;
 
 async function buildRegionOverlay(
   server: GameServer,
-  options?: MasterDataReadOptions,
+  options?: DeckMasterReadOptions,
 ): Promise<Omit<DeckMasterOverlayPayload, "server">> {
   const manifest = await getBuildManifest(options);
   const regionVersion = (await getBuildMasterVersion(server, options)) ?? null;
   const region = GAME_SERVER_PROFILES[server].masterdataRegion;
-  const entries = Object.entries(DECK_MASTER_TABLE_SPECS);
+  const entries = Object.entries(options?.ournotes ? { ...DECK_MASTER_TABLE_SPECS, ...OURNOTES_TABLE_SPECS } : DECK_MASTER_TABLE_SPECS);
   const master: Record<string, DeckMasterColumnarTable> = {};
 
   for (let i = 0; i < entries.length; i += BATCH_SIZE) {
@@ -356,6 +374,7 @@ async function buildRegionOverlay(
           return [tableName, projectDeckMasterTable(spec, rows)] as const;
         } catch (error) {
           if (spec.optionalTable) return null;
+          if (tableName in OURNOTES_TABLE_SPECS && isMissingMasterTable(error)) return null;
           throw error;
         }
       }),
@@ -365,6 +384,9 @@ async function buildRegionOverlay(
     }
   }
 
+  const masterDefaults = options?.ournotes ? Object.fromEntries(Object.entries(OURNOTES_TABLE_SPECS)
+    .filter(([name]) => !master[name])
+    .map(([name, spec]) => [name, projectDeckMasterTable(spec, [])])) : {};
   const sha256 = createHash("sha256").update(JSON.stringify(master)).digest("hex");
   return {
     format: DECK_MASTER_OVERLAY_FORMAT,
@@ -372,13 +394,14 @@ async function buildRegionOverlay(
     dataVersion: manifest.dataVersion || "unknown",
     regionVersion,
     sha256,
+    ...(Object.keys(masterDefaults).length ? { masterDefaults } : {}),
     master,
   };
 }
 
 export async function getDeckMasterOverlay(
   server: GameServer = PRIMARY_SERVER,
-  options?: MasterDataReadOptions,
+  options?: DeckMasterReadOptions,
 ): Promise<DeckMasterOverlayPayload> {
   const forceBypass = Boolean(options?.forceBypass);
   if (!forceBypass && !isMasterDataManifestFresh()) {
@@ -390,13 +413,14 @@ export async function getDeckMasterOverlay(
     cacheState.byRegion.clear();
   }
   const region = GAME_SERVER_PROFILES[server].masterdataRegion;
-  let pending = forceBypass ? undefined : cacheState.byRegion.get(region);
+  const cacheKey = options?.ournotes ? `${region}:ournotes-deck` : region;
+  let pending = forceBypass ? undefined : cacheState.byRegion.get(cacheKey);
   if (!pending) {
     pending = buildRegionOverlay(server, options).catch((error) => {
-      cacheState.byRegion.delete(region);
+      cacheState.byRegion.delete(cacheKey);
       throw error;
     });
-    cacheState.byRegion.set(region, pending);
+    cacheState.byRegion.set(cacheKey, pending);
   }
   const base = await pending;
   const chartParams = new URLSearchParams({ server });

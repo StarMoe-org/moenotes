@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -9,33 +8,24 @@ import { DECK_MASTER_OVERLAY_FORMAT, getDeckMasterOverlay } from "../src/lib/mas
 import { resetMasterDataSnapshotForTests } from "../src/lib/masterdata/build-snapshot";
 import { boxAccountJson } from "../src/lib/deck/account-envelope";
 import { buildDeckMasterOverlayUrl, sha256Hex } from "../src/lib/deck/runtime-source";
-import { DECK_WORKER_PROTOCOL, deckWorkerInit, type DeckWorkerInit } from "../src/lib/deck/worker-protocol";
-import { adaptAccount, type AccountInput } from "../src/lib/deck/haneoka/account";
-import { adaptData, type DeckData } from "../src/lib/deck/haneoka/data";
-import type { RecommendationRequest } from "../src/lib/deck/haneoka/request";
+import { deckWorkerInit, type DeckWorkerInit } from "../src/lib/deck/worker-protocol";
+import { table, type DeckData } from "../src/lib/deck/deck-data";
+import { loadDeckFixture } from "./fixtures/deck";
 
-const runtimeDir = path.join(import.meta.dir, "..", "public", "deck");
-const { createDeckWorkerCore } = await import(path.join(runtimeDir, "deck-worker-core.mjs")) as {
+const { createDeckWorkerCore } = await import(new URL("../public/deck/deck-worker-core.mjs", import.meta.url).href) as {
   createDeckWorkerCore(platform: Record<string, unknown>): { handle(message: unknown): Promise<void> };
 };
 
-function loadSlice(): { rawBytes: Uint8Array; data: DeckData; datasetId: string } {
-  const rawBytes = new Uint8Array(readFileSync(path.join(process.cwd(), "tests/fixtures/haneoka-110-slice.json")));
-  const data = JSON.parse(new TextDecoder().decode(rawBytes)) as DeckData;
-  const datasetId = createHash("sha256").update(rawBytes).digest("hex");
-  return { rawBytes, data, datasetId };
+function expectNewCards(data: DeckData) {
+  expect(table(data, "MasterMemberCard", ["id"]).map(row => row.id)).toContain(74);
+  const snapIds = table(data, "MasterSupportCard", ["id"]).map(row => row.id);
+  expect(snapIds).toContain(74);
+  expect(snapIds).toContain(77);
 }
 
-const FREE_REQ: RecommendationRequest = {
-  format: "ournotes-deck.recommendation-request/2",
-  goal: { kind: "freeLive", musicId: 100001, difficulty: "expert" },
-  aggregation: "expected",
-  k: 1,
-};
-
-describe("Issue #71: live MasterData overlay and unknown card resilience", () => {
+describe("Issue #71: live MasterData overlay for new cards", () => {
   test("projects MasterData tables into nnnotes.deck-data/1 columnar overlay and resolves newly released cards 74 and 77", async () => {
-    const { data: baseData } = loadSlice();
+    const { data: baseData } = loadDeckFixture();
     const prevDir = process.env.MOENOTES_MASTERDATA_DIR;
     const tempDir = mkdtempSync(path.join(tmpdir(), "moenotes-md-overlay-"));
 
@@ -79,58 +69,25 @@ describe("Issue #71: live MasterData overlay and unknown card resilience", () =>
       expect(overlay.format).toBe(DECK_MASTER_OVERLAY_FORMAT);
       expect(overlay.server).toBe("jp");
       expect(overlay.regionVersion).toBe("1.1.0.105/abcdef123456");
+      expect(overlay.masterDefaults).toBeUndefined();
+      expect(overlay.master.MasterTryMusic).toBeUndefined();
+
+      const tryMusicPath = path.join(tempDir, "jp", "MasterTryMusic.json");
+      writeFileSync(tryMusicPath, JSON.stringify({ _allData: [{ _id: 1, _eventId: 2, _liveMusicId: 100001, _liveMusicType: 3 }] }));
+      const extended = await getDeckMasterOverlay("jp", { ournotes: true });
+      expect(extended.master.MasterTryMusic?.rows).toEqual([[1, 2, 100001, 3]]);
+      expect(extended.masterDefaults?.MasterTryMusic).toBeUndefined();
+      expect(extended.masterDefaults?.MasterTryMission?.rows).toEqual([]);
+      expect(extended.masterDefaults?.MasterArenaLeagueRegulation?.columns).toContain("_leagueId");
+      expect((await getDeckMasterOverlay("jp")).master.MasterTryMusic).toBeUndefined();
+      writeFileSync(tryMusicPath, "{}");
+      await expect(getDeckMasterOverlay("jp", { ournotes: true, forceBypass: true })).rejects.toThrow("_allData");
 
       const merged: DeckData = {
         ...baseData,
         master: { ...baseData.master, ...overlay.master },
       };
-      const mergedBytes = new TextEncoder().encode(JSON.stringify(merged));
-      const mergedSha = createHash("sha256").update(mergedBytes).digest("hex");
-
-      const engineData = adaptData(merged, mergedSha);
-      expect(engineData.members["74"]).toBeDefined();
-      expect(engineData.snapshots["74"]).toBeDefined();
-      expect(engineData.snapshots["77"]).toBeDefined();
-
-      const account: AccountInput = {
-        format: "ournotes.account/1",
-        datasetId: mergedSha,
-        server: "jp",
-        revision: "issue-71",
-        coverage: {
-          "_player._characters": "complete",
-          "_player._bandItems": "partial",
-          "_player._memberCards": "complete",
-          "_player._supportCards": "complete",
-        },
-        declared: { _vip: { _rank: 1 } },
-        account: {
-          _player: {
-            _memberCards: [51, 52, 53, 54, 74].map((id) => ({
-              _masterId: id,
-              _exp: 0,
-              _awakeCount: 1,
-              _rank: 1,
-              _liveSkillLevel: 1,
-              _performanceSkillLevel: 1,
-            })),
-            _supportCards: [74, 76, 77].map((id) => ({
-              _masterId: id,
-              _exp: 0,
-              _rank: 1,
-            })),
-            _characters: [],
-            _bandItems: [],
-          },
-        },
-      };
-
-      const adapted = adaptAccount(merged, account, FREE_REQ, mergedSha);
-      expect(adapted.errors).toEqual([]);
-      expect(adapted.missing).toEqual([]);
-      expect(adapted.coversAllOwnedCards).toBe(true);
-      expect(adapted.members.map((m) => m.cardId)).toContain(74);
-      expect(adapted.snaps.map((s) => s.cardId)).toEqual([74, 76, 77]);
+      expectNewCards(merged);
     } finally {
       if (prevDir === undefined) delete process.env.MOENOTES_MASTERDATA_DIR;
       else process.env.MOENOTES_MASTERDATA_DIR = prevDir;
@@ -139,9 +96,9 @@ describe("Issue #71: live MasterData overlay and unknown card resilience", () =>
     }
   });
 
-  test("if real /tmp/moenotes-masterdata checkout exists, live JP and TW overlays adapt cleanly with real cards 74 and 77", async () => {
+  test("if real /tmp/moenotes-masterdata checkout exists, live JP and TW overlays contain real cards 74 and 77", async () => {
     if (!existsSync("/tmp/moenotes-masterdata/current_version.json")) return;
-    const { data: baseData } = loadSlice();
+    const { data: baseData } = loadDeckFixture();
     const prevDir = process.env.MOENOTES_MASTERDATA_DIR;
     try {
       process.env.MOENOTES_MASTERDATA_DIR = "/tmp/moenotes-masterdata";
@@ -153,11 +110,7 @@ describe("Issue #71: live MasterData overlay and unknown card resilience", () =>
           provenance: { ...baseData.provenance, region: server },
           master: { ...baseData.master, ...overlay.master },
         };
-        const sha = createHash("sha256").update(JSON.stringify(merged)).digest("hex");
-        const engineData = adaptData(merged, sha);
-        expect(engineData.members["74"]).toBeDefined();
-        expect(engineData.snapshots["74"]).toBeDefined();
-        expect(engineData.snapshots["77"]).toBeDefined();
+        expectNewCards(merged);
       }
     } finally {
       if (prevDir === undefined) delete process.env.MOENOTES_MASTERDATA_DIR;
@@ -165,140 +118,9 @@ describe("Issue #71: live MasterData overlay and unknown card resilience", () =>
       resetMasterDataSnapshotForTests();
     }
   });
-
-  test("skips unknown future card, character, bandItem and memory IDs without aborting the solver", () => {
-    const { data, datasetId } = loadSlice();
-    const account: AccountInput = {
-      format: "ournotes.account/1",
-      datasetId,
-      server: "jp",
-      revision: "future-patch",
-      coverage: {
-        "_player._characters": "complete",
-        "_player._bandItems": "complete",
-        "_player._memberCards": "complete",
-        "_player._supportCards": "complete",
-      },
-      declared: { _vip: { _rank: 1 } },
-      account: {
-        _player: {
-          _memberCards: [51, 52, 53, 54, 55, 999991].map((id) => ({
-            _masterId: id,
-            _exp: 0,
-            _awakeCount: 1,
-            _rank: 1,
-            _liveSkillLevel: 1,
-            _performanceSkillLevel: 1,
-          })),
-          _supportCards: [76, 999992].map((id) => ({ _masterId: id, _exp: 0, _rank: 1 })),
-          _characters: [{ _masterId: 999993, _exp: 0 }],
-          _bandItems: [{ _masterId: 999994, _level: 5 }],
-          _memory: {
-            _members: [{ _id: 999991, _unlocked: true }],
-            _supports: [{ _id: 999992, _unlocked: true }],
-            _musicGroups: [{ _id: 999995, _musics: [{ _id: 999996, _unlockedScoreRank: 4 }] }],
-          },
-        },
-      },
-    };
-
-    const adapted = adaptAccount(data, account, FREE_REQ, datasetId);
-    expect(adapted.errors).toEqual([]);
-    expect(adapted.missing).toEqual([]);
-    expect(adapted.members.map((m) => m.cardId)).toEqual([51, 52, 53, 54, 55]);
-    expect(adapted.snaps.map((s) => s.cardId)).toEqual([76]);
-    // Because an owned card was unknown to the dataset, optimality must not claim full owned-card coverage.
-    expect(adapted.coversAllOwnedCards).toBe(false);
-  });
 });
 
 describe("Issue #71: _player._bandItems fallback (partial bonus edits, null levels, omitted lists)", () => {
-  test("adaptAccount defaults partial, omitted, null-level and out-of-range _bandItems cleanly without missing errors", () => {
-    const { data: slice } = loadSlice();
-    const knownBandItemId = 101;
-    const data: DeckData = {
-      ...slice,
-      master: {
-        ...slice.master,
-        MasterBandItem: { columns: ["_id", "_bandId"], rows: [[101, 1], [102, 1]] },
-        MasterBandItemLevel: {
-          columns: ["_id", "_bandItemId", "_level", "_playerRank"],
-          rows: [[1, 101, 1, 1], [2, 101, 2, 1], [3, 101, 3, 1], [4, 102, 1, 1]],
-        },
-        MasterBandItemSkillEffect: {
-          columns: ["_id", "_bandItemId", "_level", "_skillTargetIDs", "_skillEffectType", "_effectValue"],
-          rows: [[1, 101, 1, [3], 1000, 10], [2, 101, 2, [3], 1000, 20], [3, 101, 3, [3], 1000, 30], [4, 102, 1, [3], 1000, 10]],
-        },
-      },
-    };
-    const datasetId = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-
-    const partialAccount: AccountInput = {
-      format: "ournotes.account/1",
-      datasetId,
-      server: "jp",
-      revision: "partial-band-items",
-      coverage: {
-        "_player._characters": "complete",
-        "_player._bandItems": "partial",
-        "_player._memberCards": "complete",
-        "_player._supportCards": "complete",
-      },
-      declared: { _vip: { _rank: 1 } },
-      account: {
-        _player: {
-          _memberCards: [51, 52, 53, 54, 55].map((id) => ({
-            _masterId: id,
-            _exp: 0,
-            _awakeCount: 1,
-            _rank: 1,
-            _liveSkillLevel: 1,
-            _performanceSkillLevel: 1,
-          })),
-          _supportCards: [{ _masterId: 76, _exp: 0, _rank: 1 }],
-          _characters: [],
-          _bandItems: [
-            { _masterId: knownBandItemId, _level: null },
-          ],
-        },
-      },
-    };
-
-    const adaptedNull = adaptAccount(data, partialAccount, FREE_REQ, datasetId);
-    expect(adaptedNull.missing).toEqual([]);
-    expect(adaptedNull.errors).toEqual([]);
-    expect(adaptedNull.player.bandItems[String(knownBandItemId)]).toBe(0);
-
-    // Omitted _bandItems in modified save JSON + clamped high level on string _masterId
-    const omittedSaveAccount: AccountInput = {
-      ...partialAccount,
-      account: {
-        _player: {
-          _memberCards: partialAccount.account._player._memberCards,
-          _supportCards: partialAccount.account._player._supportCards,
-        },
-      },
-    };
-    const adaptedOmitted = adaptAccount(data, omittedSaveAccount, FREE_REQ, datasetId);
-    expect(adaptedOmitted.missing).toEqual([]);
-    expect(adaptedOmitted.errors).toEqual([]);
-    expect(adaptedOmitted.player.bandItems[String(knownBandItemId)]).toBe(0);
-
-    const clampedAccount: AccountInput = {
-      ...partialAccount,
-      account: {
-        _player: {
-          ...partialAccount.account._player,
-          _bandItems: [{ _masterId: String(knownBandItemId), _level: 999 }],
-        },
-      },
-    };
-    const adaptedClamped = adaptAccount(data, clampedAccount, FREE_REQ, datasetId);
-    expect(adaptedClamped.missing).toEqual([]);
-    expect(adaptedClamped.errors).toEqual([]);
-    expect(adaptedClamped.player.bandItems[String(knownBandItemId)]).toBeGreaterThan(0);
-  });
-
   test("boxAccountJson with fallbackBandItems marks _player._bandItems complete and defaults unset/null items to 0", () => {
     const saveTables = buildGameSaveTables("tw", {
       memberCards: [{ id: 101, memberCardLevelGroup: 1 }],
@@ -349,6 +171,13 @@ describe("Issue #71: _player._bandItems fallback (partial bonus edits, null leve
       path: "_player._bandItems",
       reason: "Unset or incomplete band items default to level 0",
     });
+
+    box.player.bandItems["501"] = answerField(
+      { status: "unknown", value: null, history: [], needsReview: false },
+      { id: "l501", value: 999, source: "manual", at: 3 },
+    );
+    const clamped = JSON.parse(boxAccountJson(target, box, saveTables, { fallbackBandItems: true }));
+    expect(clamped.account._player._bandItems).toContainEqual({ _masterId: 501, _level: 2 });
   });
 });
 

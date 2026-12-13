@@ -4,7 +4,7 @@
 
 MoeNotes 是由 [StarMoe](https://github.com/StarMoe-org) 团队为 BanG Dream! 企划 *Our Notes* 开发的游戏资料数据库与综合工具站。
 
-项目采用 **Next.js 16 + Go 半 SSR（Semi-SSR）** 架构构建，兼顾新活动/卡面上线时的秒级时效性与静态级响应速度，提供角色、卡面、活动、招募、乐曲与 3D 谱面、Live2D、剧情播放器以及 Haneoka Rust WASM 自动组卡等全套功能。如果你想要了解游戏元数据或追踪版本更新动态，可以访问 [moenotes-masterdata](https://github.com/StarMoe-org/moenotes-masterdata)。
+项目采用 **Next.js 16 + Go 半 SSR（Semi-SSR）** 架构构建，兼顾新活动/卡面上线时的秒级时效性与静态级响应速度，提供角色、卡面、活动、招募、乐曲与 3D 谱面、Live2D、剧情播放器以及 ournotes-deck Rust WASM 自动组卡等全套功能。如果你想要了解游戏元数据或追踪版本更新动态，可以访问 [moenotes-masterdata](https://github.com/StarMoe-org/moenotes-masterdata)。
 
 ## 特性
 
@@ -19,14 +19,14 @@ MoeNotes 是由 [StarMoe](https://github.com/StarMoe-org) 团队为 BanG Dream! 
 - **多语言与多区服回退**：内置 13 种界面语言切换，支持繁中（TW）、日服（JP）、国际服（EN）、韩服（KR）MasterData 自动回退与对比。
 - **Material Design 3**：基于 MUI + MD3 动态取色令牌构建，支持按乐队主题色动态生成浅色/深色配色方案（规范见 `VISUAL_DESIGN.md`）。
 
-组卡工具内置 Haneoka Rust WASM 推荐引擎（构建说明见 [docs/haneoka-engine.md](docs/haneoka-engine.md)），同时在「我的卡池」提供「导出到 Haneoka」和 [Haneoka 组卡](https://haneoka.org/zh-CN/team-builder/)入口。导出的 JSON 可在 Haneoka 卡库的导入窗口读取并预览；绑定存档时导出当前已读取的库存，保留未知、冲突和待复核状态，不包含存档链接或观测历史。
+组卡工具使用 [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) 和[搜索剪枝补丁](patches/ournotes-deck-search.patch)，在浏览器的 Web Worker 中计算。运行 `bun run check:deck-engine` 可校验站点内置的 WASM 版本，详见[组卡构建说明](docs/deck-worker.md)。
 
 ## 技术栈
 
 - **应用框架**：Next.js 16（App Router，`output: "standalone"`）
 - **边缘网关与缓存服务**：Go 1.25（半 SSR 反向代理、持久化 HTML/Markdown 磁盘缓存、Next.js 进程守护与版本轮询）
 - **交互组件**：React 19、MUI（Material Design 3 主题 + Emotion SSR）
-- **计算引擎**：Rust / WebAssembly（Haneoka 组卡引擎、谱面渲染器）
+- **计算引擎**：Rust / WebAssembly（ournotes-deck 组卡引擎、谱面渲染器）
 - **样式库**：Tailwind CSS v4
 - **开发语言与工具链**：TypeScript、Bun
 

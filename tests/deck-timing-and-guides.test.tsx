@@ -6,7 +6,6 @@ import { GekisoTimingBadges } from "../src/components/music/MusicChartPanel";
 import type { BoxCatalog } from "../src/components/box/BoxManager";
 import { parseDeckAnswer } from "../src/lib/deck/answer";
 import { defaultDeckGoalInput, recommendationRequest, supportsCumulativeTiming } from "../src/lib/deck/goals";
-import { adaptRequest, CAPABILITIES, HANEOKA_COMMIT, type RecommendationRequest } from "../src/lib/deck/haneoka/request";
 import {
   comboOpening,
   extractJustTypes,
@@ -17,16 +16,10 @@ import {
 } from "../src/lib/music/gekiso-timing";
 import { getChartDataGuide } from "../src/i18n/guides/chart-data";
 import { getDeckGuide } from "../src/i18n/guides/deck";
+import { CORE_LOCALES } from "../src/config/build-locales";
+import { deckCapabilities } from "./fixtures/deck";
 
-const CORE_LOCALES = ["zh-CN", "zh-TW", "ja-JP", "en-US", "ko-KR"] as const;
-
-describe("Haneoka 4ed6e00 cumulative-Snap OrderTiming, cumulativeTiming goals and DeckResult rendering", () => {
-  test("pins Haneoka commit 6de572be and exposes orderTiming + cumulativeTiming capabilities", () => {
-    expect(HANEOKA_COMMIT).toBe("6de572be31b0fd8e4ab50825bd92c81ac625bc78");
-    expect(CAPABILITIES.orderTiming).toBe(true);
-    expect(CAPABILITIES.cumulativeTiming).toBe(true);
-  });
-
+describe("Cumulative Snap timing, goals and results", () => {
   test("serializes cumulativeTiming (nominal / best / worst) and required Snapshots (includeSnaps)", () => {
     const freeMaxBest = {
       ...defaultDeckGoalInput("free"),
@@ -49,7 +42,7 @@ describe("Haneoka 4ed6e00 cumulative-Snap OrderTiming, cumulativeTiming goals an
         excludeSnaps: [],
       },
     });
-    const parsed = JSON.parse(reqJson) as RecommendationRequest;
+    const parsed = JSON.parse(reqJson);
     expect(parsed.goal.play).toEqual({ greatFraction: 0, cumulativeTiming: "best" });
     expect(parsed.constraints?.includeSnaps).toEqual([76]);
 
@@ -68,7 +61,7 @@ describe("Haneoka 4ed6e00 cumulative-Snap OrderTiming, cumulativeTiming goals an
         },
       },
     );
-    const parsedNoSnap = JSON.parse(noSnapJson) as RecommendationRequest;
+    const parsedNoSnap = JSON.parse(noSnapJson);
     expect(parsedNoSnap.goal.play).toEqual({ greatFraction: 0, cumulativeTiming: "worst" });
     expect(parsedNoSnap.constraints?.includeSnaps).toBeUndefined();
 
@@ -76,7 +69,7 @@ describe("Haneoka 4ed6e00 cumulative-Snap OrderTiming, cumulativeTiming goals an
       <DeckObjective
         locale="zh-CN"
         input={freeMaxBest}
-        capabilities={CAPABILITIES}
+        capabilities={deckCapabilities}
         onChange={() => {}}
         onTimingChange={() => {}}
       />,
@@ -323,14 +316,13 @@ describe("Gekiso COMBO segment boundary timing (Late start / Early end)", () => 
 });
 
 describe("5-locale ChartData and Deck guide sync parity", () => {
-  test("preserves required section anchors and documents frame-boundary timing & Haneoka engine across all 5 locales", () => {
+  test("preserves section anchors, timing guidance and the deck project link across all core locales", () => {
     for (const locale of CORE_LOCALES) {
       const deckGuide = getDeckGuide(locale);
       const deckIds = deckGuide.sections.map((section) => section.id);
       expect(deckIds).toEqual(["goal", "domain", "proven", "unproven", "search", "result", "sources"]);
       const deckText = JSON.stringify(deckGuide);
-      expect(deckText).toContain("Haneoka");
-      expect(deckText).toContain("empty-sekai/ournotes-deck");
+      expect(deckText).toContain("StarMoe-org/ournotes-deck");
       expect(deckText).toContain("17 ms");
 
       const chartGuide = getChartDataGuide(locale);

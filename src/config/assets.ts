@@ -1,3 +1,4 @@
+import deckRuntime from "../../public/deck/search-697a47b99406/runtime.json";
 import { buildEnvOrigin } from "./build-env";
 import { gameUiSources } from "./game-ui";
 
@@ -13,6 +14,8 @@ const nativeUi = gameUiSources({
   jp: "https://storage.bdon.moe/moenotes/game-ui/jp/07ae20b788d94a6db8111f10614db08072f5edc0ac9630087aefa6e51a2e29b6/manifest.json",
 });
 
+export const deckEngine = deckRuntime;
+const engineRoot = `/deck/${deckEngine.model.version}`;
 export const assetConfig = {
   /**
    * moenotes-assets service: published files by asset path (/{region}/{language}/{key}/{label}.{ext}, see
@@ -47,21 +50,16 @@ export const assetConfig = {
    * same workflows: `{musicDataSiteJp}/music-data.json` and `build.json`.
    */
   musicDataSiteJp: (process.env.PUBLIC_MUSIC_DATA_SITE_JP || "https://storage.bdon.moe/moenotes/jp/music-data").replace(/\/+$/, ""),
-  /**
-   * The deck solver runtime (docs/deck-worker.md, docs/haneoka-engine.md). The Worker and its core module are this
-   * site's own files (`public/deck/`), the deck data comes from the music data sites, and the pinned Haneoka WASM
-   * engine and adapter are served from `/haneoka-team-engine/runtime.json` (built by `scripts/build-haneoka-engine.mjs`
-   * or fetched by `scripts/fetch-haneoka-engine.mjs`; production writes it during `scripts/build-site-release.ts`).
-   * In development builds, `PUBLIC_DECK_RECOMMEND_ENGINE` can point at another descriptor URL or `""` to fall back to
-   * the manifest's engine.
-   */
+  // The verified solver ships with the site. Regional snapshots update separately.
   deck: {
     workerUrl: "/deck/deck-worker.js",
+    localEngineRoot: "/deck/ournotes",
+    engineRoot,
     masterOverlayUrl: "/api/v1/meta/deck-master",
     chartsOverlayUrl: "/api/v1/meta/deck-charts",
     recommendEngine: process.env.NODE_ENV === "development" && process.env.PUBLIC_DECK_RECOMMEND_ENGINE !== undefined
       ? (String(process.env.PUBLIC_DECK_RECOMMEND_ENGINE) || null)
-      : "/haneoka-team-engine/runtime.json",
+      : `${engineRoot}/runtime.json`,
   },
   /** Published prefab sources; TW/KR/EN reuse the international client UI. */
   gameUiLibraries: nativeUi.libraries,

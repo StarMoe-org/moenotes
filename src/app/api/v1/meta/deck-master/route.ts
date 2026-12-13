@@ -34,7 +34,8 @@ export async function GET(request: NextRequest) {
     await forceRefreshMasterData({ purgeTables: true });
   }
 
-  const payload = await getDeckMasterOverlay(server, forceBypass ? { forceBypass: true } : undefined);
+  const ournotes = request.nextUrl.searchParams.get("engine") === "ournotes-deck";
+  const payload = await getDeckMasterOverlay(server, { forceBypass, ournotes });
   const versionParam = request.nextUrl.searchParams.get("v")?.trim();
   const cacheControl = !forceBypass && versionParam
     ? "private, max-age=60, stale-while-revalidate=300"

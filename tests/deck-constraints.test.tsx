@@ -1,14 +1,8 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppTheme } from "@/components/AppTheme";
 import DeckResult from "@/components/deck/DeckResult";
-import DeckTeamGrowthPanel from "@/components/deck/DeckTeamGrowthPanel";
-import type { GameSaveTables } from "@/lib/box/game-save";
 import { createBox, createCard, type CardBox } from "@/lib/box/model";
-import { boxAccountJson } from "@/lib/deck/account-envelope";
 import { parseDeckAnswer } from "@/lib/deck/answer";
 import { reconcileCardSelections } from "@/lib/deck/card-selection";
 import { checkGekisoConstraintFeasibility, MAX_GEKISO_COUNT } from "@/lib/deck/feasibility";
@@ -20,53 +14,19 @@ import {
   recommendationRequest,
   type DeckEvent,
 } from "@/lib/deck/goals";
-import type { DeckData } from "@/lib/deck/haneoka/data";
-import { evaluateTeamGrowth, type GrowthInvoker } from "@/lib/deck/haneoka/growth";
-import { adaptRequest, CAPABILITIES } from "@/lib/deck/haneoka/request";
 import { buildTheoreticalMaxBox } from "@/lib/deck/theoretical-box";
+import { deckCapabilities, deckSaveTables } from "./fixtures/deck";
 
 const SAMPLE_EVENT: DeckEvent = {
   id: 50,
-  name: "Sync Event",
+  name: "Test Event",
   startAt: "2026/09/01 15:00:00",
   endAt: "2026/09/09 20:59:59",
   itemId: 90,
   challengeMusics: [],
 };
 
-function loadFixtureWithEvent(): { data: DeckData; datasetId: string; saveTables: GameSaveTables } {
-  const rawBytes = new Uint8Array(readFileSync(join(process.cwd(), "tests/fixtures/haneoka-110-slice.json")));
-  const data = JSON.parse(new TextDecoder().decode(rawBytes)) as DeckData;
-  data.master.MasterEvent = {
-    columns: ["_id", "_eventType", "_startAt", "_endAt", "_liveEventPointGroup", "_liveEventRewardGroup", "_eventItemId"],
-    rows: [[50, 1, "2026/09/01 15:00:00", "2026/09/09 20:59:59", 1, 1, 90]],
-  };
-  data.master.MasterLiveEventPoint = {
-    columns: ["_id", "_group", "_scoreRank", "_value"],
-    rows: [[1, 1, 1, 100], [2, 1, 2, 120]],
-  };
-  data.master.MasterLiveEventReward = {
-    columns: ["_id", "_eventGroup", "_scoreRank", "_probability", "_resourceType", "_resourceId", "_resourceCount"],
-    rows: [[1, 1, 1, 10000, 1, 90, 5], [2, 1, 2, 10000, 1, 90, 6]],
-  };
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  const datasetId = createHash("sha256").update(bytes).digest("hex");
-  const saveTables: GameSaveTables = {
-    server: "jp",
-    characters: Array.from({ length: 25 }, (_, i) => String(i + 1)),
-    characterRanks: [[1, 0], [2, 1]],
-    members: Object.fromEntries([51, 52, 53, 54, 55].map((id) => [String(id), 3])),
-    memberLevels: { "3": [[1, 0], [60, 321650]] },
-    snaps: { "76": 3 },
-    snapLevels: { "3": [[1, 0], [60, 321650]] },
-    bandItems: {},
-    memories: {},
-    musicRanks: {},
-  };
-  return { data, datasetId, saveTables };
-}
-
-describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekiso constraints & Box reconciliation", () => {
+describe("Timing results, card selection and Gekiso constraints", () => {
   test("OrderTimingPanel computes planDelta against nominal score, formats dynamic advanceMs, and handles guideAvailable=false", () => {
     const rawAnswer = {
       format: "ournotes-deck.account-recommendation/1",
@@ -213,7 +173,6 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
   });
 
   test("reconcileCardSelections preserves leader, required, and excluded cards across Box updates and Theoretical Max toggles", () => {
-    const { saveTables } = loadFixtureWithEvent();
     const m51 = createCard("member", "box-a-51", "51", 1);
     const m52 = createCard("member", "box-a-52", "52", 1);
     const m53 = createCard("member", "box-a-53", "53", 1);
@@ -227,7 +186,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
         members: [51, 52, 53, 54, 55].map((id, idx) => ({ id, rarity: 4, characterId: idx + 1 }) as never),
         snaps: [{ id: 76, rarity: 4 } as never],
       },
-      saveTables,
+      deckSaveTables,
     );
 
     const toTheory = reconcileCardSelections(boxA.cards, theoryBox, {
@@ -245,9 +204,8 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     expect([...backToOwned.excluded]).toEqual(["box-a-53"]);
   });
 
-  test("adapts frameRate, Good/Bad/Miss accuracy, per-range Gekiso ranks, minComboBonus, minJustWindowMs, luckSamples, minMissionMembers, and rewardRoom", () => {
-    const { data } = loadFixtureWithEvent();
-    const caps = parseCapabilities(JSON.stringify(CAPABILITIES));
+  test("serializes timing, judgement fractions, mission constraints and reward rooms", () => {
+    const caps = parseCapabilities(JSON.stringify(deckCapabilities));
     expect(caps).not.toBeNull();
     expect(caps!.frameRates).toEqual([30, 60, 90, 120]);
     expect(caps!.gekisouRangeRanks).toBe(true);
@@ -256,7 +214,6 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
     expect(caps!.minJustWindow).toBe(true);
     expect(caps!.luckSampling).toBe(true);
 
-    // 1. Frame rate + Good/Bad/Miss custom accuracy on normal Free Live
     const freeInput = {
       ...defaultDeckGoalInput("free"),
       musicId: 100001,
@@ -275,13 +232,11 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
         constraints: { includeMembers: [], excludeMembers: [], excludeSnaps: [] },
       }),
     );
-    const adaptedFree = adaptRequest(data, freeReq);
-    expect(adaptedFree.goal).toMatchObject({
-      kind: "score",
-      play: { kind: "custom", great: 0.05, good: 0.03, bad: 0.02, miss: 0.01, frameRate: 120 },
+    expect(freeReq.goal).toMatchObject({
+      kind: "freeLive",
+      play: { greatFraction: 0.05, goodFraction: 0.03, badFraction: 0.02, missFraction: 0.01, frameRate: 120 },
     });
 
-    // 2. Gekiso Battle Live with per-range placements, minComboBonus, +% JUST window, manual luckSamples, and minMissionMembers
     const battleInput = {
       ...defaultDeckGoalInput("battle"),
       musicId: 100001,
@@ -309,32 +264,23 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
         },
       }),
     );
-    const adaptedBattle = adaptRequest(data, battleReq);
-    expect(adaptedBattle.goal).toMatchObject({
-      kind: "gekiso",
+    expect(battleReq.goal).toMatchObject({
+      kind: "battleLive",
       rank: 1,
       ranks: [1, 3, 2],
       minComboBonus: 4,
       minJustWindowMs: 30,
-      seeds: 16,
+      luckSamples: 16,
     });
-    expect(adaptedBattle.constraints.minMissionMembers).toEqual([2, 1, 2]);
+    expect(battleReq.constraints.minMissionMembers).toEqual([2, 1, 2]);
 
-    // Reject sum > 5 or out-of-range Gekiso integer inputs
-    expect(() =>
-      adaptRequest(data, {
-        ...battleReq,
-        constraints: { ...battleReq.constraints, minMissionMembers: [2, 2, 2] },
-      }),
-    ).toThrow("haneoka-min-mission-members");
-    expect(() =>
-      adaptRequest(data, {
-        ...battleReq,
-        goal: { ...battleReq.goal, minComboBonus: MAX_GEKISO_COUNT + 1 },
-      }),
-    ).toThrow("haneoka-min-combo-bonus");
+    const context = { box: null, memberCatalog: new Map(), constraints: { includeMembers: [], excludeMembers: [] } };
+    expect(checkGekisoConstraintFeasibility({
+      ...context, constraints: { ...context.constraints, minMissionMembers: [2, 2, 2] },
+    })).toEqual({ code: "invalid_mission_member_sum", sum: 6 });
+    expect(checkGekisoConstraintFeasibility({ ...context, minComboBonus: MAX_GEKISO_COUNT + 1 }))
+      .toEqual({ code: "invalid_gekiso_count", field: "minComboBonus" });
 
-    // 3. Configurable Event Reward Room grading (`solo` on Battle Live & `battle` with 4 players on Free Live)
     const soloBattleRewardReq = JSON.parse(
       recommendationRequest(
         {
@@ -351,10 +297,6 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
       ),
     );
     expect(soloBattleRewardReq.room).toEqual({ mode: "solo", players: 1, othersAverageScore: null });
-    expect(adaptRequest(data, soloBattleRewardReq).goal).toMatchObject({
-      kind: "event",
-      room: { mode: "solo", players: 1, othersAverageScore: null },
-    });
 
     const battleFreeRewardReq = JSON.parse(
       recommendationRequest(
@@ -373,10 +315,7 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
         },
       ),
     );
-    expect(adaptRequest(data, battleFreeRewardReq).goal).toMatchObject({
-      kind: "event",
-      rewardRoom: { mode: "battle", players: 4, otherAverageScore: 950000 },
-    });
+    expect(battleFreeRewardReq.room).toEqual({ mode: "battle", players: 4, othersAverageScore: 950000 });
   });
 
   test("checkGekisoConstraintFeasibility validates distinct-character mission counts and ALL-mission cards", () => {
@@ -413,96 +352,5 @@ describe("Haneoka 7c167c95 sync — timing extrema, frame rates, accuracy, Gekis
       required: 3,
       available: 2,
     });
-  });
-
-  test("evaluateTeamGrowth emits cap scenarios (awakeCap, rankCap, liveSkillCap) and DeckTeamGrowthPanel renders MD3 category chips", () => {
-    const { data, datasetId, saveTables } = loadFixtureWithEvent();
-    const fullBox = buildTheoreticalMaxBox(
-      null,
-      "jp",
-      {
-        members: [51, 52, 53, 54, 55].map((id, idx) => ({ id, rarity: 4, characterId: idx + 1 }) as never),
-        snaps: [{ id: 76, rarity: 4 } as never],
-      },
-      saveTables,
-    );
-    const customBox: CardBox = {
-      ...fullBox,
-      cards: fullBox.cards.map((card) =>
-        card.identity.value === "51"
-          ? {
-              ...card,
-              fields: {
-                ...card.fields,
-                level: { ...card.fields.level, value: 1 },
-                awake: { ...card.fields.awake, value: 1 },
-                rank: { ...card.fields.rank, value: 1 },
-                liveSkillLevel: { ...card.fields.liveSkillLevel, value: 1 },
-              },
-            }
-          : card,
-      ),
-    };
-
-    const accountJson = boxAccountJson({ datasetId, server: "jp" }, customBox, saveTables, { fallbackBandItems: true });
-    const requestJson = recommendationRequest(
-      { ...defaultDeckGoalInput("free"), musicId: 100001, difficulty: "expert" },
-      { event: null, now: 0, constraints: { includeMembers: [], excludeMembers: [], excludeSnaps: [] } },
-    );
-    const mockInvoker: GrowthInvoker = {
-      run(_charts, payload) {
-        const members = payload.members as { level: number; awake: number; rank: number; liveSkillLevel: number }[];
-        const power = members.reduce((sum, m) => sum + m.level * 100 + m.awake * 500 + m.rank * 800, 0);
-        const meanScore = power * 3 + members.reduce((sum, m) => sum + m.liveSkillLevel * 2000, 0);
-        return {
-          overall: [
-            {
-              members: ["m51", "m52", "m53", "m54", "m55"],
-              snaps: ["s76", null, null, null, null],
-              power,
-              key: meanScore,
-              score: { mean: meanScore, orders: Array.from({ length: 120 }, () => meanScore) },
-            },
-          ],
-        };
-      },
-    };
-
-    const report = JSON.parse(
-      evaluateTeamGrowth(
-        data,
-        datasetId,
-        mockInvoker,
-        accountJson,
-        requestJson,
-        JSON.stringify({
-          members: [51, 52, 53, 54, 55],
-          snaps: [76, null, null, null, null],
-          song: { musicId: 100001, difficulty: "expert" },
-        }),
-      ),
-    );
-    const actions = new Set(report.scenarios.map((s: { action: string }) => s.action));
-    expect(actions.has("awakeCap")).toBe(true);
-    expect(actions.has("rankCap")).toBe(true);
-    expect(actions.has("liveSkillCap")).toBe(true);
-    expect(actions.has("full")).toBe(true);
-
-    const html = renderToStaticMarkup(
-      <AppTheme>
-        <DeckTeamGrowthPanel
-          locale="zh-CN"
-          report={report}
-          loading={false}
-          onEvaluate={() => {}}
-          memberById={new Map()}
-          snapById={new Map()}
-        />
-      </AppTheme>,
-    );
-    expect(html).toContain("单项满级");
-    expect(html).toContain("全部属性");
-    expect(html).toContain("技能");
-    expect(html).not.toContain("<select");
   });
 });

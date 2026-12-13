@@ -5,7 +5,7 @@ export const zhTW: ChartDataGuide = {
   "lead": "組卡頁在你的卡池裡找出目標值最高的 5 支隊伍。這裡說明它最佳化的是什麼、「已證明最優」的確切含義，以及搜尋怎樣不逐一列舉也能完成證明。",
   "reminder": {
     "title": "免責聲明",
-    "text": "計算模型來自對遊戲客戶端的分析，我們盡力還原，但不保證與遊戲完全一致。與遊戲實際或其他資料有出入時，請以對方為準。「已證明最優」是相對於這個模型，以及你登錄的卡池、養成和條件的演算法證明，不是對遊戲實際結果的保證。Haneoka 組卡庫已永久閉源；我們的開源組卡庫在 empty-sekai/ournotes-deck 公開。"
+    "text": "計算模型來自對遊戲客戶端的分析，我們盡力還原，但不保證與遊戲完全一致。與遊戲實際或其他資料有出入時，請以對方為準。「已證明最優」是相對於這個模型，以及你登錄的卡池、養成和條件的演算法證明，不是對遊戲實際結果的保證。"
   },
   "contentsLabel": "目錄",
   "sections": [
@@ -85,7 +85,7 @@ export const zhTW: ChartDataGuide = {
       "id": "sources",
       "title": "原始碼",
       "body": [
-        "目前組卡頁運行基於 Haneoka 分支定界 WASM 引擎（配合本站的活動獎勵精確結算修補程式）。Haneoka 組卡庫已決定永久閉源，不再公開原始碼；我們的開源組卡庫在 empty-sekai/ournotes-deck 公開，維護者因精力有限已多個版本未正常維護，歡迎願意接手的人直接提 PR。"
+        "組卡使用 StarMoe-org/ournotes-deck 的開源 WASM 引擎。本站套用的搜尋修補檔位於 MoeNotes 儲存庫的 patches/ournotes-deck-search.patch。"
       ]
     }
   ]

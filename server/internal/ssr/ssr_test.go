@@ -199,7 +199,7 @@ func TestStaticArchivePersistenceAndPublicServing(t *testing.T) {
 	// Archive also keeps recent chunks (<30d) from previous builds when NextStaticDir moves to a newer build.
 	recentOld := writeFile(archiveDir, "chunks/prev-build.js", "console.log('prev');")
 	_ = recentOld
-	writeFile(publicDir, "haneoka-team-engine/engine.wasm", "\x00asm")
+	writeFile(publicDir, "deck/search-test/solver_bg.wasm", "\x00asm")
 
 	var upstreamHits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +228,7 @@ func TestStaticArchivePersistenceAndPublicServing(t *testing.T) {
 	}
 
 	recWasm := httptest.NewRecorder()
-	gw.ServeHTTP(recWasm, httptest.NewRequest(http.MethodGet, "http://site/haneoka-team-engine/engine.wasm", nil))
+	gw.ServeHTTP(recWasm, httptest.NewRequest(http.MethodGet, "http://site/deck/search-test/solver_bg.wasm", nil))
 	if recWasm.Code != http.StatusOK || recWasm.Header().Get("Content-Type") != "application/wasm" {
 		t.Fatalf("public wasm failed: code=%d ct=%q", recWasm.Code, recWasm.Header().Get("Content-Type"))
 	}

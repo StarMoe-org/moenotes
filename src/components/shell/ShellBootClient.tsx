@@ -9,7 +9,7 @@ import { registerImageCacheWorker } from "@/lib/cache/service-worker";
 import { syncMasterDataRefreshLanding } from "@/lib/masterdata/client-version";
 import { restoreScrollState, saveScrollState } from "@/lib/scroll/scroll-memory";
 
-const BYPASS_PREFIXES = ["/api/", "/_next/", "/assets/", "/deck/", "/recognition/", "/haneoka-team-engine/", "/sitemaps/"];
+const BYPASS_PREFIXES = ["/api/", "/_next/", "/assets/", "/deck/", "/recognition/", "/sitemaps/"];
 const BYPASS_EXACT = new Set([
   "/api",
   "/robots.txt",

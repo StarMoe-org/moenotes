@@ -1,11 +1,25 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import DeckResult from "../src/components/deck/DeckResult";
+import DeckEngineNotice from "../src/components/deck/DeckEngineNotice";
 import type { BoxCatalog } from "../src/components/box/BoxManager";
 import { createBox } from "../src/lib/box/model";
 import { parseDeckAnswer, type DeckAnswer, type DeckIssue } from "../src/lib/deck/answer";
 import { t } from "../src/i18n";
 import type { AppLocale } from "../src/config/locales";
+
+test("the engine notice identifies the override or the pinned solver in the guide", () => {
+  const model = { name: "ournotes-deck", source: "https://example.invalid/ournotes-deck.git", commit: "1234abcd".repeat(5) };
+  const html = renderToStaticMarkup(<DeckEngineNotice locale="en-US" model={model} />);
+  expect(html).toContain("Engine: ournotes-deck · 1234abcd");
+  expect(html).toContain(`href="https://example.invalid/ournotes-deck/tree/${model.commit}"`);
+  expect(html).not.toContain("Haneoka");
+  const guide = renderToStaticMarkup(<DeckEngineNotice locale="en-US" />);
+  expect(guide).toContain("ournotes-deck · search-697a47b99406");
+  expect(guide).not.toContain("Haneoka");
+  expect(guide).not.toContain("Loading");
+  expect(t("en-US", "deckShare.engineFooter", { name: model.name, commit: model.commit.slice(0, 8) })).toContain("ournotes-deck · 1234abcd");
+});
 
 const render = (locale: AppLocale, errors: DeckIssue[]) => {
   const box = createBox("tw", "box", 1);

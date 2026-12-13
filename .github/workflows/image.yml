@@ -9,9 +9,9 @@ on:
       - .dockerignore
       - server/**
       - patches/**
-      - scripts/build-haneoka-engine.mjs
-      - scripts/fetch-haneoka-engine.mjs
-      - src/lib/deck/haneoka/**
+      - scripts/check-deck-engine.ts
+      - public/deck/**
+      - src/config/assets.ts
       - .github/workflows/image.yml
   push:
     branches: [main]
@@ -20,9 +20,9 @@ on:
       - .dockerignore
       - server/**
       - patches/**
-      - scripts/build-haneoka-engine.mjs
-      - scripts/fetch-haneoka-engine.mjs
-      - src/lib/deck/haneoka/**
+      - scripts/check-deck-engine.ts
+      - public/deck/**
+      - src/config/assets.ts
       - .github/workflows/image.yml
 
 permissions:
@@ -46,7 +46,6 @@ jobs:
           curl -fsS http://127.0.0.1:8080/_moenotes/status | tee /dev/stderr | grep -q '"buildMode":"github"'
           docker logs moenotes
           docker exec moenotes test -s /app/source-digest
-          docker exec moenotes test -s /app/nextjs/public/haneoka-team-engine/runtime.json
-          docker exec moenotes test -s /app/nextjs/public/haneoka-team-engine/solver.mjs
-          docker exec moenotes test -s /app/nextjs/public/haneoka-team-engine/team-engine.wasm
+          docker exec moenotes test -s /app/nextjs/public/deck/deck-worker.js
+          docker exec moenotes sh -c 'test -s /app/nextjs/public/deck/search-*/runtime.json && test -s /app/nextjs/public/deck/search-*/solver.js && test -s /app/nextjs/public/deck/search-*/solver_bg.wasm'
           docker image inspect moenotes:ci --format '{{.Size}}' | awk '{ printf "image size: %.1f MB\n", $1 / 1e6 }'

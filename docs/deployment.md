@@ -2,7 +2,7 @@
 
 ## Next.js 16 + Go Semi-SSR Mode (Zeabur k3s One-Click Deploy & `MOENOTES_BUILD_MODE=ssr`)
 
-`Dockerfile` builds a 4-stage container carrying the Haneoka Rust WASM deck engine, the `moenotes` Go gateway
+`Dockerfile` builds a 3-stage container carrying the [verified ournotes-deck WASM bundle](deck-worker.md), the `moenotes` Go gateway
 (`/usr/local/bin/moenotes`), the Next.js 16 standalone server (`/app/nextjs` with Debian Node 22), `/data/static_archive`
 for rolling-deploy `_next/static` chunk continuity (30-day automatic pruning), `/data/html_cache`, `/data/masterdata_cache`,
 and `/app/source-digest` — matching `StarMoe-org/Moesekai`'s Zeabur k3s deployment model.

@@ -549,11 +549,10 @@ export const enUS = {
     "accountLink": "Account settings",
     "goDeck": "Open deck builder",
     "beta": "Beta",
-    "sources": {"label": "Source", "haneoka": "Haneoka engine", "model": "Scoring model", "search": "Search algorithm"},
+    "sources": {"label": "Source", "model": "Scoring model", "search": "Search algorithm"},
     "engineNotice": {
-      title: "Deck engine source status",
-      body: "The original deck library, Haneoka, has decided to close its source permanently. Our open-source deck library has not been kept up to date for several versions because its maintainer lacks the time. If you are willing to take over, pull requests are welcome.",
-      action: "View the open-source deck library",
+      title: "Deck building engine",
+      source: "View engine source",
     },
     "deckGuide": {"title": "Deck guide", "description": "What the deck page optimizes, what “proven optimal” means and how the search proves it.", "link": "Deck guide", "proofLink": "Definitions of “proven optimal” and “not proven”"},
     "storageErrors": {
@@ -781,7 +780,7 @@ export const enUS = {
       "resumeSearch": "Continue search",
       "songCoverage": "Songs: {n}/{total}",
 
-      "haneokaAttribution": "Team-building algorithm from Haneoka",
+      "engineAttribution": "Engine: {name} · {commit}",
       "arenaPoolTitle": "Shared song pool breakdown",
       "arenaPoolCount": "{n} songs",
       "eventItemsUnsupported": "This engine does not support event badges selected by exact result grade.",
@@ -3933,7 +3932,7 @@ export const enUS = {
     close: "Close",
     membersHeading: "Main Formation (5 Members)",
     snapsHeading: "Support Cards (Snaps)",
-    footerRight: "Powered by Haneoka Solver · bdon.moe",
+    engineFooter: "{name} · {commit} · bdon.moe",
   },
   skillsDictionary: {
     filterTitle: "Filter Skills",

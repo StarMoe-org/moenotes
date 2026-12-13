@@ -538,11 +538,10 @@ export const jaJP = {
     "accountLink": "アカウント設定",
     "goDeck": "編成へ",
     "beta": "Beta",
-    "sources": {"label": "ソースコード", "haneoka": "羽丘編成エンジン", "model": "計算モデル", "search": "探索アルゴリズム"},
+    "sources": {"label": "ソースコード", "model": "計算モデル", "search": "探索アルゴリズム"},
     "engineNotice": {
-      title: "編成エンジンのソース公開状況",
-      body: "元の編成ライブラリ Haneoka は永久非公開を決定しました。私たちのオープンソース編成ライブラリは、メンテナーの負担により複数バージョンにわたり正常に保守されていません。引き継いでいただける方は、PR を歓迎します。",
-      action: "オープンソース編成ライブラリを見る",
+      title: "編成エンジン",
+      source: "エンジンのソースを見る",
     },
     "deckGuide": {"title": "編成ガイド", "description": "編成ページが最適化する目標、「最適と証明済み」の定義、探索がどう証明するか。", "link": "編成ガイド", "proofLink": "「最適と証明済み」と「未証明」の定義を見る"},
     "storageErrors": {
@@ -770,7 +769,7 @@ export const jaJP = {
       "resumeSearch": "検索を続ける",
       "songCoverage": "楽曲：{n}/{total}",
 
-      "haneokaAttribution": "編成アルゴリズム提供：Haneoka",
+      "engineAttribution": "エンジン：{name} · {commit}",
       "arenaPoolTitle": "共通編成の楽曲別スコア",
       "arenaPoolCount": "全{n}曲",
       "eventItemsUnsupported": "このエンジンは、確定した結果ランクに基づくイベントバッジ計算に未対応です。",
@@ -3968,7 +3967,7 @@ export const jaJP = {
     close: "閉じる",
     membersHeading: "メインメンバー編成 (5枚)",
     snapsHeading: "サポートカード (スナップ)",
-    footerRight: "Powered by Haneoka Solver · bdon.moe",
+    engineFooter: "{name} · {commit} · bdon.moe",
   },
   skillsDictionary: {
     filterTitle: "スキル絞り込み",
