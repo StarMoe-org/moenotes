@@ -12,6 +12,7 @@ import PageUpdateNotice from "@/components/shell/PageUpdateNotice";
 import SettingsDrawer from "@/components/shell/SettingsDrawer";
 import ShellBootClient from "@/components/shell/ShellBootClient";
 import Sidebar from "@/components/shell/Sidebar";
+import SiteNoticeDialog from "@/components/shell/SiteNoticeDialog";
 import TopAppBar from "@/components/shell/TopAppBar";
 import FilterDrawerHost from "@/components/shell/filter-drawer/FilterDrawerHost";
 import type { AppLocale } from "@/config/locales";
@@ -69,6 +70,7 @@ export default function AppShellClient({
   return (
     <>
       <ShellBootClient locale={locale} />
+      <SiteNoticeDialog locale={locale} pathname={pathname} />
       <PageUpdateNotice locale={locale} />
       <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} filterTitleKey={routeMatch?.item.filterTitleKey} />
       <Sidebar locale={locale} pathname={pathname} activePath={activePath} />
