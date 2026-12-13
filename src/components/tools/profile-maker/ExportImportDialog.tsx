@@ -339,7 +339,7 @@ export default function ExportImportDialog({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-divider px-3 py-2">
+            <div className="flex items-center justify-between gap-2 overflow-hidden rounded-[2px] border border-divider px-3 py-2">
               <span className="text-sm text-ink">{strings.applyCornerRadius}</span>
               <Switch
                 checked={applyCornerRadius}
@@ -422,7 +422,7 @@ export default function ExportImportDialog({
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
                 placeholder={strings.importJsonPlaceholder}
-                className="w-full rounded-[2px] border border-control bg-transparent p-2 font-mono text-xs text-ink focus:border-primary focus:outline-none"
+                className="w-full rounded-[2px] border border-control bg-transparent p-2 font-mono text-base text-ink focus:border-primary focus:outline-none sm:text-xs"
               />
             </label>
 

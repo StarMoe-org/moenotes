@@ -183,6 +183,18 @@ describe("profile-maker store", () => {
     expect(sUndone.document.layers[0]!.x).toBe(initialX);
     expect(sUndone.document.layers[0]!.y).toBe(s0.document.layers[0]!.y);
 
+    // previewLayerPatch with markDirty = true marks dirty without pushing undo
+    const clean = profileEditorReducer(sCommitted, { type: "markSaved" });
+    expect(clean.dirty).toBe(false);
+    const reconciled = profileEditorReducer(clean, {
+      type: "previewLayerPatch",
+      id: layerId,
+      patch: { width: 320, height: 180 },
+      markDirty: true,
+    });
+    expect(reconciled.dirty).toBe(true);
+    expect(reconciled.undoStack).toHaveLength(clean.undoStack.length);
+
     // Committing back to exact baseSnapshot values should not push an empty undo entry.
     const sPreviewBack = profileEditorReducer(s0, {
       type: "previewLayerPatch",

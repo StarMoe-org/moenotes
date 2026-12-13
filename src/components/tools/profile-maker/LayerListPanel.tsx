@@ -486,13 +486,13 @@ export default memo(function LayerListPanel({
                   </div>
                 </button>
 
-                <div className="flex shrink-0 items-center">
+                <div className="flex shrink-0 items-center gap-0.5">
                   <button
                     type="button"
                     onClick={() => actions.toggleLayerVisibility(layer.id)}
                     aria-label={layer.visible ? strings.layerVisible : strings.layerHidden}
                     title={layer.visible ? strings.layerVisible : strings.layerHidden}
-                    className={`icon-button icon-button-small ${
+                    className={`icon-button icon-button-small !w-7 lg:!w-8 ${
                       layer.visible ? "!text-ink/80" : "!text-muted/45"
                     }`}
                   >
@@ -532,7 +532,7 @@ export default memo(function LayerListPanel({
                     onClick={() => actions.toggleLayerLock(layer.id)}
                     aria-label={layer.locked ? strings.layerLocked : strings.layerUnlocked}
                     title={layer.locked ? strings.layerLocked : strings.layerUnlocked}
-                    className={`icon-button icon-button-small ${
+                    className={`icon-button icon-button-small !w-7 lg:!w-8 ${
                       layer.locked ? "!text-primary" : "!text-muted/55"
                     }`}
                   >
@@ -561,7 +561,7 @@ export default memo(function LayerListPanel({
                     disabled={atLayerLimit}
                     aria-label={strings.duplicateLayer}
                     title={strings.duplicateLayer}
-                    className="icon-button icon-button-small !text-muted hover:!text-ink"
+                    className="icon-button icon-button-small !w-7 !text-muted hover:!text-ink lg:!w-8"
                   >
                     <svg
                       className="h-4 w-4"
@@ -583,7 +583,7 @@ export default memo(function LayerListPanel({
                     onClick={() => actions.removeLayer(layer.id)}
                     aria-label={strings.deleteLayer}
                     title={strings.deleteLayer}
-                    className="icon-button icon-button-small !text-error"
+                    className="icon-button icon-button-small ml-0.5 !w-7 !text-error lg:!w-8"
                   >
                     <Icon name="close" className="h-4 w-4" strokeWidth={1.75} />
                   </button>

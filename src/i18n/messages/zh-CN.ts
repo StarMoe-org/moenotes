@@ -2958,6 +2958,7 @@ export const zhCN = {
     rotateHandleLabel: "旋转图层",
     resizeHandleLabel: "缩放图层",
     previewModeBadge: "纯预览模式",
+    panCanvas: "平移画布",
     panelSwitcherAriaLabel: "面板切换",
     dragToReorder: "拖动调整图层顺序",
     canvasSettingsButton: "画布设置",

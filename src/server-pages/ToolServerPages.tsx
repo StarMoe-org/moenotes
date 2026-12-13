@@ -337,6 +337,7 @@ function getProfileMakerStrings(locale: AppLocale): ProfileMakerStrings {
     rotateHandleLabel: t(locale, "profileMaker.rotateHandleLabel"),
     resizeHandleLabel: t(locale, "profileMaker.resizeHandleLabel"),
     previewModeBadge: t(locale, "profileMaker.previewModeBadge"),
+    panCanvas: t(locale, "profileMaker.panCanvas"),
     panelSwitcherAriaLabel: t(locale, "profileMaker.panelSwitcherAriaLabel"),
     dragToReorder: t(locale, "profileMaker.dragToReorder"),
     canvasSettingsButton: t(locale, "profileMaker.canvasSettingsButton"),

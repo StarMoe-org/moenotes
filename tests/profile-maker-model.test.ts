@@ -11,6 +11,8 @@ import {
 import {
   clampLayerToCanvasVisible,
   computeBaseDimensionsForRatio,
+  computeCenterLayerPatch,
+  computeFitCanvasCoverPatch,
   createDefaultShapeLayer,
   createDefaultTextLayer,
   createEmptyProfileDocument,
@@ -252,6 +254,39 @@ describe("profile-maker document factories & layer helpers", () => {
         layers: [{ id: "bad", kind: "unknown" }],
       }),
     ).toThrow();
+  });
+
+  test("computeCenterLayerPatch and computeFitCanvasCoverPatch cover canvas and preserve flip signs", () => {
+    const canvas = { width: 1224, height: 688 };
+    expect(computeCenterLayerPatch(canvas)).toEqual({ x: 612, y: 344 });
+
+    const aspectLayer = {
+      width: 400,
+      height: 300,
+      scaleX: 1,
+      scaleY: 1,
+      preserveAspectRatio: true,
+    };
+    expect(computeFitCanvasCoverPatch(aspectLayer, canvas)).toEqual({
+      x: 612,
+      y: 344,
+      scaleX: 3.06,
+      scaleY: 3.06,
+    });
+
+    const freeFlippedLayer = {
+      width: 400,
+      height: 300,
+      scaleX: -1,
+      scaleY: -1,
+      preserveAspectRatio: false,
+    };
+    expect(computeFitCanvasCoverPatch(freeFlippedLayer, canvas)).toEqual({
+      x: 612,
+      y: 344,
+      scaleX: -3.06,
+      scaleY: -2.2933,
+    });
   });
 });
 

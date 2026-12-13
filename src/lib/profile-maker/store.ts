@@ -60,7 +60,7 @@ export type ProfileEditorAction =
   | { type: "addShapeLayer"; shape: ProfileShapeKind }
   | { type: "duplicateLayer"; id: string }
   | { type: "removeLayer"; id: string }
-  | { type: "previewLayerPatch"; id: string; patch: ProfileLayerPatch }
+  | { type: "previewLayerPatch"; id: string; patch: ProfileLayerPatch; markDirty?: boolean | undefined }
   | {
       type: "commitLayerPatch";
       id: string;
@@ -472,6 +472,7 @@ export function profileEditorReducer(
           ...state.document,
           layers: nextLayers,
         },
+        ...(action.markDirty ? { dirty: true } : {}),
       };
     }
 
@@ -852,7 +853,8 @@ export function useProfileEditor(initialDocument?: ProfileDocument): UseProfileE
       addShapeLayer: (shape) => dispatch({ type: "addShapeLayer", shape }),
       duplicateLayer: (id) => dispatch({ type: "duplicateLayer", id }),
       removeLayer: (id) => dispatch({ type: "removeLayer", id }),
-      previewLayerPatch: (id, patch) => dispatch({ type: "previewLayerPatch", id, patch }),
+      previewLayerPatch: (id, patch, markDirty) =>
+        dispatch({ type: "previewLayerPatch", id, patch, markDirty }),
       commitLayerPatch: (id, patch, baseSnapshot) =>
         dispatch({ type: "commitLayerPatch", id, patch, baseSnapshot }),
       reorderLayers: (fromIndex, toIndex) =>

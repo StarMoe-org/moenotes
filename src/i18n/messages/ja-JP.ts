@@ -2948,6 +2948,7 @@ export const jaJP = {
     rotateHandleLabel: "レイヤーを回転",
     resizeHandleLabel: "レイヤーをリサイズ",
     previewModeBadge: "プレビューモード",
+    panCanvas: "キャンバス移動",
     panelSwitcherAriaLabel: "パネル切り替え",
     dragToReorder: "ドラッグしてレイヤー順を変更",
     canvasSettingsButton: "キャンバス設定",

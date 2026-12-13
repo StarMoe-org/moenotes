@@ -7,6 +7,10 @@ import {
   PROFILE_ELEMENT_MAX_SCALE,
   PROFILE_ELEMENT_MIN_SCALE,
 } from "@/lib/profile-maker/constants";
+import {
+  computeCenterLayerPatch,
+  computeFitCanvasCoverPatch,
+} from "@/lib/profile-maker/document";
 import type { ProfileCanvasConfigPatch } from "@/lib/profile-maker/store";
 import type {
   ProfileDocument,
@@ -84,7 +88,7 @@ function ColorControl({
             onPreview(e.target.value);
           }}
           onBlur={(e) => onCommit(e.target.value)}
-          className="h-8 w-8 shrink-0 cursor-pointer rounded-[2px] border border-divider bg-paper p-0.5 disabled:cursor-not-allowed disabled:opacity-45"
+          className="h-9 w-9 shrink-0 cursor-pointer rounded-[2px] border border-divider bg-paper p-0.5 disabled:cursor-not-allowed disabled:opacity-45 sm:h-8 sm:w-8"
         />
         <input
           type="text"
@@ -349,7 +353,7 @@ export default memo(function LayerInspectorPanel({
           </h2>
         </div>
 
-        <div className="flex flex-col gap-3 overflow-y-auto p-2.5 pb-4 lg:gap-4 lg:p-3">
+        <div className="flex flex-col gap-3 overflow-y-auto overflow-x-hidden p-2.5 pb-4 lg:gap-4 lg:p-3">
           <p className="text-xs text-muted">{strings.canvasEmptyHint}</p>
 
           <label className="flex flex-col gap-1">
@@ -429,7 +433,7 @@ export default memo(function LayerInspectorPanel({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5 pb-4 lg:gap-3 lg:p-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overflow-x-hidden p-2.5 pb-4 lg:gap-3 lg:p-3">
         {disabled && (
           <div className="flex items-center justify-between gap-2 rounded-[2px] border border-divider bg-subtle px-2.5 py-2 text-xs text-muted">
             <span>{strings.layerLockedNotice}</span>
@@ -545,7 +549,7 @@ export default memo(function LayerInspectorPanel({
             <span className="text-muted">{strings.rotation}</span>
             <span className="text-ink">{`${Math.round(selectedLayer.rotation)}\u00b0`}</span>
           </div>
-          <div className="px-2 sm:px-1.5">
+          <div className="px-3 sm:px-1.5">
             <Slider
               size="small"
               disabled={disabled}
@@ -571,7 +575,7 @@ export default memo(function LayerInspectorPanel({
             <span className="text-muted">{strings.opacity}</span>
             <span className="text-ink">{`${Math.round(selectedLayer.opacity * 100)}%`}</span>
           </div>
-          <div className="px-2 sm:px-1.5">
+          <div className="px-3 sm:px-1.5">
             <Slider
               size="small"
               disabled={disabled}
@@ -592,7 +596,7 @@ export default memo(function LayerInspectorPanel({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 overflow-hidden">
           <span className="text-xs text-ink">{strings.preserveAspectRatio}</span>
           <Switch
             size="small"
@@ -612,10 +616,10 @@ export default memo(function LayerInspectorPanel({
             type="button"
             disabled={disabled}
             onClick={() =>
-              actions.commitLayerPatch(selectedLayer.id, {
-                x: Math.round((doc.canvas.width / 2) * 100) / 100,
-                y: Math.round((doc.canvas.height / 2) * 100) / 100,
-              })
+              actions.commitLayerPatch(
+                selectedLayer.id,
+                computeCenterLayerPatch(doc.canvas),
+              )
             }
             className="button button-outline button-small text-xs"
           >
@@ -624,41 +628,12 @@ export default memo(function LayerInspectorPanel({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => {
-              const w = Math.max(1, selectedLayer.width);
-              const h = Math.max(1, selectedLayer.height);
-              const sx = clamp(
-                Math.round((doc.canvas.width / w) * 10000) / 10000,
-                PROFILE_ELEMENT_MIN_SCALE,
-                PROFILE_ELEMENT_MAX_SCALE,
-              );
-              const sy = clamp(
-                Math.round((doc.canvas.height / h) * 10000) / 10000,
-                PROFILE_ELEMENT_MIN_SCALE,
-                PROFILE_ELEMENT_MAX_SCALE,
-              );
-              if (selectedLayer.preserveAspectRatio) {
-                const uniform = clamp(
-                  Math.max(doc.canvas.width / w, doc.canvas.height / h),
-                  PROFILE_ELEMENT_MIN_SCALE,
-                  PROFILE_ELEMENT_MAX_SCALE,
-                );
-                const rounded = Math.round(uniform * 10000) / 10000;
-                actions.commitLayerPatch(selectedLayer.id, {
-                  x: Math.round((doc.canvas.width / 2) * 100) / 100,
-                  y: Math.round((doc.canvas.height / 2) * 100) / 100,
-                  scaleX: rounded,
-                  scaleY: rounded,
-                });
-              } else {
-                actions.commitLayerPatch(selectedLayer.id, {
-                  x: Math.round((doc.canvas.width / 2) * 100) / 100,
-                  y: Math.round((doc.canvas.height / 2) * 100) / 100,
-                  scaleX: sx,
-                  scaleY: sy,
-                });
-              }
-            }}
+            onClick={() =>
+              actions.commitLayerPatch(
+                selectedLayer.id,
+                computeFitCanvasCoverPatch(selectedLayer, doc.canvas),
+              )
+            }
             className="button button-outline button-small text-xs"
           >
             {strings.fitCanvasCover}
@@ -667,7 +642,7 @@ export default memo(function LayerInspectorPanel({
 
         {selectedLayer.kind === "image" && (
           <div className="flex flex-col gap-2 border-t border-divider pt-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 overflow-hidden">
               <span className="text-xs text-ink">{strings.flipX}</span>
               <Switch
                 size="small"
@@ -679,7 +654,7 @@ export default memo(function LayerInspectorPanel({
                 }
               />
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 overflow-hidden">
               <span className="text-xs text-ink">{strings.flipY}</span>
               <Switch
                 size="small"
@@ -720,7 +695,7 @@ export default memo(function LayerInspectorPanel({
                 <span className="text-muted">{strings.fontSize}</span>
                 <span className="text-ink">{selectedLayer.fontSize}</span>
               </div>
-              <div className="px-2 sm:px-1.5">
+              <div className="px-3 sm:px-1.5">
                 <Slider
                   size="small"
                   disabled={disabled}
@@ -746,7 +721,7 @@ export default memo(function LayerInspectorPanel({
                 <span className="text-muted">{strings.lineSpacing}</span>
                 <span className="text-ink">{selectedLayer.lineSpacing}</span>
               </div>
-              <div className="px-2 sm:px-1.5">
+              <div className="px-3 sm:px-1.5">
                 <Slider
                   size="small"
                   disabled={disabled}
@@ -838,7 +813,7 @@ export default memo(function LayerInspectorPanel({
                   {`${Math.round(selectedLayer.outlineThickness * 100)}%`}
                 </span>
               </div>
-              <div className="px-2 sm:px-1.5">
+              <div className="px-3 sm:px-1.5">
                 <Slider
                   size="small"
                   disabled={disabled}
@@ -914,7 +889,7 @@ export default memo(function LayerInspectorPanel({
                   {`${Math.round(selectedLayer.outlineThickness * 100)}%`}
                 </span>
               </div>
-              <div className="px-2 sm:px-1.5">
+              <div className="px-3 sm:px-1.5">
                 <Slider
                   size="small"
                   disabled={disabled}

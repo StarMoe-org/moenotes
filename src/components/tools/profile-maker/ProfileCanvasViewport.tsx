@@ -59,7 +59,12 @@ function shortestAngleDiff(fromDeg: number, toDeg: number): number {
   return diff;
 }
 
-function hitTestLayer(layer: ProfileLayer, px: number, py: number): boolean {
+function hitTestLayer(
+  layer: ProfileLayer,
+  px: number,
+  py: number,
+  padding = 0,
+): boolean {
   if (!layer.visible) return false;
   const effW = Math.abs(layer.width * layer.scaleX);
   const effH = Math.abs(layer.height * layer.scaleY);
@@ -73,7 +78,7 @@ function hitTestLayer(layer: ProfileLayer, px: number, py: number): boolean {
   const localX = dx * cos - dy * sin;
   const localY = dx * sin + dy * cos;
 
-  return Math.abs(localX) <= effW / 2 && Math.abs(localY) <= effH / 2;
+  return Math.abs(localX) <= effW / 2 + padding && Math.abs(localY) <= effH / 2 + padding;
 }
 
 function findTopLayerAt(
@@ -126,6 +131,8 @@ type GestureState =
       initY: number;
       initScaleX: number;
       initScaleY: number;
+      signX: -1 | 1;
+      signY: -1 | 1;
       initRotation: number;
       initZoom: number;
       baseSnapshot: ProfileEditorSnapshot;
@@ -146,6 +153,8 @@ export interface ProfileCanvasViewportProps {
   selectedLayer: ProfileLayer | null;
   viewport: ProfileViewportState;
   isPreviewMode: boolean;
+  isPanMode?: boolean;
+  onExitPanMode?: () => void;
   imageLoader: ProfileImageLoader;
   resolveSourceUrl: (source: ProfileImageSourceRef) => string | null;
   actions: ProfileEditorActions;
@@ -159,6 +168,8 @@ export default function ProfileCanvasViewport({
   selectedLayer,
   viewport,
   isPreviewMode,
+  isPanMode = false,
+  onExitPanMode,
   imageLoader,
   resolveSourceUrl,
   actions,
@@ -172,6 +183,11 @@ export default function ProfileCanvasViewport({
   const activePointersRef = useRef(new Map<number, { x: number; y: number }>());
   const gestureRef = useRef<GestureState | null>(null);
   const didInitialFitRef = useRef(false);
+  const lastAutoFitZoomRef = useRef<number | null>(null);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const selectedLayerRef = useRef(selectedLayer);
+  selectedLayerRef.current = selectedLayer;
 
   const [renderVersion, setRenderVersion] = useState(0);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -220,23 +236,36 @@ export default function ProfileCanvasViewport({
       if (width <= 0 || height <= 0) return;
       containerSizeRef.current = { width, height };
       onViewportSizeChange?.({ width, height });
+      const pad = width < 640 || height < 280 ? 12 : 32;
+      const fitZoom = clamp(
+        Math.min(
+          (width - pad) / doc.canvas.width,
+          (height - pad) / doc.canvas.height,
+        ),
+        PROFILE_VIEWPORT_MIN_ZOOM,
+        PROFILE_VIEWPORT_MAX_ZOOM,
+      );
       if (!didInitialFitRef.current) {
         didInitialFitRef.current = true;
-        const pad = width < 640 || height < 280 ? 12 : 32;
-        const fitZoom = clamp(
-          Math.min(
-            (width - pad) / doc.canvas.width,
-            (height - pad) / doc.canvas.height,
-          ),
-          PROFILE_VIEWPORT_MIN_ZOOM,
-          PROFILE_VIEWPORT_MAX_ZOOM,
-        );
+        lastAutoFitZoomRef.current = fitZoom;
+        setViewport({ zoom: fitZoom, panX: 0, panY: 0 });
+        return;
+      }
+      const curVp = viewportRef.current;
+      if (
+        lastAutoFitZoomRef.current !== null &&
+        curVp.panX === 0 &&
+        curVp.panY === 0 &&
+        Math.abs(curVp.zoom - lastAutoFitZoomRef.current) < 0.01 &&
+        Math.abs(fitZoom - curVp.zoom) >= 0.005
+      ) {
+        lastAutoFitZoomRef.current = fitZoom;
         setViewport({ zoom: fitZoom, panX: 0, panY: 0 });
       }
     };
 
     const rect = el.getBoundingClientRect();
-    updateSize(rect.width, rect.height);
+    updateSize(el.clientWidth || rect.width, el.clientHeight || rect.height);
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -296,7 +325,7 @@ export default function ProfileCanvasViewport({
         if (!looksLikePlaceholder) continue;
 
         const nextDims = computeBaseDimensionsForRatio(naturalRatio);
-        actions.previewLayerPatch(layer.id, nextDims);
+        actions.previewLayerPatch(layer.id, nextDims, true);
       }
     },
     [actions, resolveSourceUrl],
@@ -490,6 +519,10 @@ export default function ProfileCanvasViewport({
       y: event.clientY,
     });
 
+    const curDoc = docRef.current;
+    const curSelected = selectedLayerRef.current;
+    const curVp = viewportRef.current;
+
     if (activePointersRef.current.size === 2) {
       // Transition from any 1-finger gesture into a 2-finger pinch gesture
       const existing = gestureRef.current;
@@ -505,14 +538,25 @@ export default function ProfileCanvasViewport({
 
       const targetLayer =
         existing?.kind === "move"
-          ? doc.layers.find((l) => l.id === existing.layerId) ?? selectedLayer
-          : selectedLayer;
+          ? curDoc.layers.find((l) => l.id === existing.layerId) ?? curSelected
+          : curSelected;
 
-      if (!isPreviewMode && targetLayer && !targetLayer.locked) {
+      const midCanvas = stageToCanvas(initMidX, initMidY);
+      const pinchHitsTarget =
+        existing?.kind === "move" ||
+        (targetLayer !== null &&
+          hitTestLayer(
+            targetLayer,
+            midCanvas.x,
+            midCanvas.y,
+            32 / Math.max(0.05, curVp.zoom),
+          ));
+
+      if (!isPreviewMode && !isPanMode && targetLayer && !targetLayer.locked && pinchHitsTarget) {
         const baseSnapshot =
           existing?.kind === "move"
             ? existing.baseSnapshot
-            : { document: doc, selectedLayerId: targetLayer.id };
+            : { document: curDoc, selectedLayerId: targetLayer.id };
         gestureRef.current = {
           kind: "pinch-layer",
           layerId: targetLayer.id,
@@ -524,10 +568,12 @@ export default function ProfileCanvasViewport({
           initY: targetLayer.y,
           initScaleX: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(targetLayer.scaleX)),
           initScaleY: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(targetLayer.scaleY)),
+          signX: targetLayer.scaleX < 0 ? -1 : 1,
+          signY: targetLayer.scaleY < 0 ? -1 : 1,
           initRotation: targetLayer.rotation,
-          initZoom: viewport.zoom,
+          initZoom: curVp.zoom,
           baseSnapshot,
-          latestPatch: null,
+          latestPatch: existing?.kind === "move" ? existing.latestPatch : null,
         };
       } else {
         if (existing?.kind === "move") {
@@ -538,9 +584,9 @@ export default function ProfileCanvasViewport({
           initDist,
           initMidX,
           initMidY,
-          initZoom: viewport.zoom,
-          initPanX: viewport.panX,
-          initPanY: viewport.panY,
+          initZoom: curVp.zoom,
+          initPanX: curVp.panX,
+          initPanY: curVp.panY,
         };
       }
       return;
@@ -548,21 +594,21 @@ export default function ProfileCanvasViewport({
 
     if (activePointersRef.current.size > 2) return;
 
-    const wantsPan = event.button === 1 || spacePressed || isPreviewMode;
+    const wantsPan = event.button === 1 || spacePressed || isPreviewMode || isPanMode;
     if (wantsPan) {
       gestureRef.current = {
         kind: "pan",
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        initPanX: viewport.panX,
-        initPanY: viewport.panY,
+        initPanX: curVp.panX,
+        initPanY: curVp.panY,
       };
       return;
     }
 
     const canvasPt = stageToCanvas(event.clientX, event.clientY);
-    const hit = findTopLayerAt(doc.layers, canvasPt.x, canvasPt.y);
+    const hit = findTopLayerAt(curDoc.layers, canvasPt.x, canvasPt.y);
     if (!hit) {
       actions.selectLayer(null);
       gestureRef.current = {
@@ -570,8 +616,8 @@ export default function ProfileCanvasViewport({
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        initPanX: viewport.panX,
-        initPanY: viewport.panY,
+        initPanX: curVp.panX,
+        initPanY: curVp.panY,
       };
       return;
     }
@@ -593,7 +639,7 @@ export default function ProfileCanvasViewport({
       initX: hit.x,
       initY: hit.y,
       baseSnapshot: {
-        document: doc,
+        document: curDoc,
         selectedLayerId: hit.id,
       },
       latestPatch: null,
@@ -695,7 +741,7 @@ export default function ProfileCanvasViewport({
       const nextScaleY = gesture.initScaleY * clampedRatio;
 
       let nextRotation = normalizeDegrees(gesture.initRotation + deltaAngle);
-      if (viewport.snapAngles) {
+      if (viewportRef.current.snapAngles) {
         const nearest =
           Math.round(nextRotation / PROFILE_ROTATION_SNAP_DEGREES) *
           PROFILE_ROTATION_SNAP_DEGREES;
@@ -710,8 +756,8 @@ export default function ProfileCanvasViewport({
       const patch: Partial<ProfileLayer> = {
         x: round2(gesture.initX + panCanvasDx),
         y: round2(gesture.initY + panCanvasDy),
-        scaleX: round4(nextScaleX),
-        scaleY: round4(nextScaleY),
+        scaleX: round4(nextScaleX * gesture.signX),
+        scaleY: round4(nextScaleY * gesture.signY),
         rotation: round2(nextRotation),
       };
       gesture.latestPatch = patch;
@@ -735,7 +781,7 @@ export default function ProfileCanvasViewport({
     if (gesture.kind === "pinch-layer" && activePointersRef.current.size < 2) {
       if (activePointersRef.current.size === 1) {
         const remainingEntry = activePointersRef.current.entries().next().value;
-        const currentLayer = doc.layers.find((l) => l.id === gesture.layerId);
+        const currentLayer = docRef.current.layers.find((l) => l.id === gesture.layerId);
         if (remainingEntry && currentLayer) {
           const [remainingId, remainingPt] = remainingEntry;
           const remainingCanvas = stageToCanvas(remainingPt.x, remainingPt.y);
@@ -767,13 +813,14 @@ export default function ProfileCanvasViewport({
         const remainingEntry = activePointersRef.current.entries().next().value;
         if (remainingEntry) {
           const [remainingId, remainingPt] = remainingEntry;
+          const curVp = viewportRef.current;
           gestureRef.current = {
             kind: "pan",
             pointerId: remainingId,
             startClientX: remainingPt.x,
             startClientY: remainingPt.y,
-            initPanX: viewport.panX,
-            initPanY: viewport.panY,
+            initPanX: curVp.panX,
+            initPanY: curVp.panY,
           };
           return;
         }
@@ -806,7 +853,7 @@ export default function ProfileCanvasViewport({
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
       className={`transparency-grid relative flex h-full min-h-0 w-full flex-1 items-center justify-center overflow-clip border border-divider select-none touch-none ${
-        spacePressed || isPreviewMode ? "cursor-grab" : "cursor-default"
+        spacePressed || isPreviewMode || isPanMode ? "cursor-grab" : "cursor-default"
       }`}
     >
       {isPreviewMode && (
@@ -815,8 +862,20 @@ export default function ProfileCanvasViewport({
         </div>
       )}
 
+      {isPanMode && !isPreviewMode && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={onExitPanMode}
+          className="pointer-events-auto absolute top-2 left-2 z-10 inline-flex items-center gap-1 rounded-[2px] border border-primary bg-paper px-2 py-1 text-xs font-medium text-primary shadow-sm"
+        >
+          <span>{strings.panCanvas}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
+
       {viewport.showCornerMask && !isPreviewMode && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs text-muted">
+        <div className="pointer-events-none absolute top-2 right-2 z-10 hidden rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-xs text-muted sm:block">
           {strings.cornerMaskIndicator}
         </div>
       )}
@@ -850,7 +909,7 @@ export default function ProfileCanvasViewport({
           />
         )}
 
-        {!isPreviewMode && selectedLayer && selectedLayer.visible && (
+        {!isPreviewMode && !isPanMode && selectedLayer && selectedLayer.visible && (
           <SelectionGizmoOverlay
             layer={selectedLayer}
             zoom={viewport.zoom}

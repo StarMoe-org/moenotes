@@ -2957,6 +2957,7 @@ export const zhTW = {
     rotateHandleLabel: "旋轉圖層",
     resizeHandleLabel: "縮放圖層",
     previewModeBadge: "純預覽模式",
+    panCanvas: "平移畫布",
     panelSwitcherAriaLabel: "面板切換",
     dragToReorder: "拖曳調整圖層順序",
     canvasSettingsButton: "畫布設定",

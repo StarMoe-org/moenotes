@@ -31,16 +31,18 @@ const HANDLE_POSITIONS: Array<{
   id: ResizeHandle;
   left: string;
   top: string;
+  ox: -1 | 0 | 1;
+  oy: -1 | 0 | 1;
   cursor: string;
 }> = [
-  { id: "nw", left: "0%", top: "0%", cursor: "nwse-resize" },
-  { id: "n", left: "50%", top: "0%", cursor: "ns-resize" },
-  { id: "ne", left: "100%", top: "0%", cursor: "nesw-resize" },
-  { id: "e", left: "100%", top: "50%", cursor: "ew-resize" },
-  { id: "se", left: "100%", top: "100%", cursor: "nwse-resize" },
-  { id: "s", left: "50%", top: "100%", cursor: "ns-resize" },
-  { id: "sw", left: "0%", top: "100%", cursor: "nesw-resize" },
-  { id: "w", left: "0%", top: "50%", cursor: "ew-resize" },
+  { id: "nw", left: "0%", top: "0%", ox: -1, oy: -1, cursor: "nwse-resize" },
+  { id: "n", left: "50%", top: "0%", ox: 0, oy: -1, cursor: "ns-resize" },
+  { id: "ne", left: "100%", top: "0%", ox: 1, oy: -1, cursor: "nesw-resize" },
+  { id: "e", left: "100%", top: "50%", ox: 1, oy: 0, cursor: "ew-resize" },
+  { id: "se", left: "100%", top: "100%", ox: 1, oy: 1, cursor: "nwse-resize" },
+  { id: "s", left: "50%", top: "100%", ox: 0, oy: 1, cursor: "ns-resize" },
+  { id: "sw", left: "0%", top: "100%", ox: -1, oy: 1, cursor: "nesw-resize" },
+  { id: "w", left: "0%", top: "50%", ox: -1, oy: 0, cursor: "ew-resize" },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -88,6 +90,8 @@ interface ResizeSession {
   initHeight: number;
   initScaleX: number;
   initScaleY: number;
+  signX: -1 | 1;
+  signY: -1 | 1;
   initRotation: number;
   preserveAspectRatio: boolean;
   baseSnapshot: ProfileEditorSnapshot;
@@ -123,7 +127,15 @@ export default function SelectionGizmoOverlay({
   const invScale = 1 / safeZoom;
   const effWidth = Math.max(1, Math.abs(layer.width * layer.scaleX));
   const effHeight = Math.max(1, Math.abs(layer.height * layer.scaleY));
-  const showSideHandles = effWidth * safeZoom >= 64 && effHeight * safeZoom >= 64;
+  const screenW = effWidth * safeZoom;
+  const screenH = effHeight * safeZoom;
+  const showSideHandles = screenW >= 72 && screenH >= 72;
+  const isTinyBox = screenW < 44 || screenH < 44;
+  const isCompactBox = !isTinyBox && (screenW < 84 || screenH < 84);
+  const handleHitSize = isTinyBox ? 32 : isCompactBox ? 36 : 44;
+  const outwardScreenPx = isTinyBox ? 14 : isCompactBox ? 10 : 0;
+  const rotateStemPx = 30 + outwardScreenPx;
+  const rotateCenterPx = 36 + outwardScreenPx;
   const visibleHandles = showSideHandles
     ? HANDLE_POSITIONS
     : HANDLE_POSITIONS.filter((h) => h.id.length === 2);
@@ -149,6 +161,8 @@ export default function SelectionGizmoOverlay({
       initHeight: Math.max(1, layer.height),
       initScaleX: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(layer.scaleX)),
       initScaleY: Math.max(PROFILE_ELEMENT_MIN_SCALE, Math.abs(layer.scaleY)),
+      signX: layer.scaleX < 0 ? -1 : 1,
+      signY: layer.scaleY < 0 ? -1 : 1,
       initRotation: layer.rotation,
       preserveAspectRatio: layer.preserveAspectRatio,
       baseSnapshot: {
@@ -242,8 +256,8 @@ export default function SelectionGizmoOverlay({
       const patch: Partial<ProfileLayer> = {
         x: round2(nextX),
         y: round2(nextY),
-        scaleX: round4(nextScaleX),
-        scaleY: round4(nextScaleY),
+        scaleX: round4(nextScaleX * session.signX),
+        scaleY: round4(nextScaleY * session.signY),
       };
       session.latestPatch = patch;
       onPreviewPatch(layer.id, patch);
@@ -331,8 +345,8 @@ export default function SelectionGizmoOverlay({
               className="pointer-events-none absolute left-1/2 bg-primary"
               style={{
                 width: Math.max(1.5, 1.5 * invScale),
-                height: 30 * invScale,
-                top: -30 * invScale,
+                height: rotateStemPx * invScale,
+                top: -rotateStemPx * invScale,
                 transform: "translateX(-50%)",
               }}
             />
@@ -349,7 +363,7 @@ export default function SelectionGizmoOverlay({
               style={{
                 width: 44,
                 height: 44,
-                top: -36 * invScale,
+                top: -rotateCenterPx * invScale,
                 transform: `translate(-50%, -50%) scale(${invScale})`,
                 cursor: "grab",
                 touchAction: "none",
@@ -377,7 +391,7 @@ export default function SelectionGizmoOverlay({
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 rounded-[2px] bg-inverse px-1.5 py-0.5 text-xs font-medium text-inverse-ink"
                 style={{
-                  top: -68 * invScale,
+                  top: -(rotateCenterPx + 32) * invScale,
                   transform: `translate(-50%, -50%) scale(${invScale})`,
                   whiteSpace: "nowrap",
                 }}
@@ -386,29 +400,33 @@ export default function SelectionGizmoOverlay({
               </div>
             )}
 
-            {visibleHandles.map((handle) => (
-              <button
-                key={handle.id}
-                type="button"
-                aria-label={`${strings.resizeHandleLabel}: ${handle.id}`}
-                onPointerDown={(e) => startResize(handle.id, e)}
-                onPointerMove={handlePointerMove}
-                onPointerUp={endSession}
-                onPointerCancel={endSession}
-                className="pointer-events-auto absolute flex items-center justify-center bg-transparent p-0"
-                style={{
-                  left: handle.left,
-                  top: handle.top,
-                  width: 44,
-                  height: 44,
-                  transform: `translate(-50%, -50%) scale(${invScale})`,
-                  cursor: handle.cursor,
-                  touchAction: "none",
-                }}
-              >
-                <span className="block h-3 w-3 rounded-[2px] border border-primary bg-paper shadow-sm" />
-              </button>
-            ))}
+            {visibleHandles.map((handle) => {
+              const offsetX = handle.ox * outwardScreenPx * invScale;
+              const offsetY = handle.oy * outwardScreenPx * invScale;
+              return (
+                <button
+                  key={handle.id}
+                  type="button"
+                  aria-label={`${strings.resizeHandleLabel}: ${handle.id}`}
+                  onPointerDown={(e) => startResize(handle.id, e)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={endSession}
+                  onPointerCancel={endSession}
+                  className="pointer-events-auto absolute flex items-center justify-center bg-transparent p-0"
+                  style={{
+                    left: handle.left,
+                    top: handle.top,
+                    width: handleHitSize,
+                    height: handleHitSize,
+                    transform: `translate(${offsetX}px, ${offsetY}px) translate(-50%, -50%) scale(${invScale})`,
+                    cursor: handle.cursor,
+                    touchAction: "none",
+                  }}
+                >
+                  <span className="block h-3 w-3 rounded-[2px] border border-primary bg-paper shadow-sm" />
+                </button>
+              );
+            })}
           </>
         )}
       </div>

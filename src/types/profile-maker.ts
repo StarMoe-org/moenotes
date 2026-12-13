@@ -216,7 +216,7 @@ export interface ProfileEditorActions {
   duplicateLayer: (id: string) => void;
   removeLayer: (id: string) => void;
   /** Live update during drag/slider without pushing undo entry. */
-  previewLayerPatch: (id: string, patch: Partial<ProfileLayer>) => void;
+  previewLayerPatch: (id: string, patch: Partial<ProfileLayer>, markDirty?: boolean) => void;
   /** Commit final state and push a single undo entry (MaxHistory = 50). */
   commitLayerPatch: (
     id: string,

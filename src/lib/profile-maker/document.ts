@@ -5,6 +5,8 @@ import {
   PROFILE_DEFAULT_BACKGROUND_COLOR,
   PROFILE_DEFAULT_TEXT_FONT_SIZE,
   PROFILE_DEFAULT_TEXT_LINE_SPACING,
+  PROFILE_ELEMENT_MAX_SCALE,
+  PROFILE_ELEMENT_MIN_SCALE,
   PROFILE_MAX_ITEMS,
   PROFILE_MIN_VISIBLE_RATIO,
   PROFILE_PREVIEW_CORNER_RADIUS,
@@ -346,6 +348,62 @@ export function clampLayerToCanvasVisible(
     ...layer,
     x: clampedX,
     y: clampedY,
+  };
+}
+
+/**
+ * Computes the patch that centers a layer on the canvas.
+ */
+export function computeCenterLayerPatch(
+  canvas: Pick<ProfileCanvasConfig, "width" | "height">,
+): { x: number; y: number } {
+  return {
+    x: Math.round((canvas.width / 2) * 100) / 100,
+    y: Math.round((canvas.height / 2) * 100) / 100,
+  };
+}
+
+/**
+ * Computes the patch that scales and centers a layer to cover the entire canvas.
+ */
+export function computeFitCanvasCoverPatch(
+  layer: Pick<ProfileLayer, "width" | "height" | "scaleX" | "scaleY" | "preserveAspectRatio">,
+  canvas: Pick<ProfileCanvasConfig, "width" | "height">,
+): { x: number; y: number; scaleX: number; scaleY: number } {
+  const w = Math.max(1, layer.width);
+  const h = Math.max(1, layer.height);
+  const signX = layer.scaleX < 0 ? -1 : 1;
+  const signY = layer.scaleY < 0 ? -1 : 1;
+  const center = computeCenterLayerPatch(canvas);
+
+  if (layer.preserveAspectRatio) {
+    const uniform = clamp(
+      Math.max(canvas.width / w, canvas.height / h),
+      PROFILE_ELEMENT_MIN_SCALE,
+      PROFILE_ELEMENT_MAX_SCALE,
+    );
+    const rounded = Math.round(uniform * 10000) / 10000;
+    return {
+      ...center,
+      scaleX: rounded * signX,
+      scaleY: rounded * signY,
+    };
+  }
+
+  const sx = clamp(
+    Math.round((canvas.width / w) * 10000) / 10000,
+    PROFILE_ELEMENT_MIN_SCALE,
+    PROFILE_ELEMENT_MAX_SCALE,
+  );
+  const sy = clamp(
+    Math.round((canvas.height / h) * 10000) / 10000,
+    PROFILE_ELEMENT_MIN_SCALE,
+    PROFILE_ELEMENT_MAX_SCALE,
+  );
+  return {
+    ...center,
+    scaleX: sx * signX,
+    scaleY: sy * signY,
   };
 }
 

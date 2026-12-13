@@ -2913,6 +2913,7 @@ export const enUS = {
     rotateHandleLabel: "Rotate layer",
     resizeHandleLabel: "Resize layer",
     previewModeBadge: "Preview Mode",
+    panCanvas: "Pan Canvas",
     panelSwitcherAriaLabel: "Panel switcher",
     dragToReorder: "Drag to reorder layer",
     canvasSettingsButton: "Canvas settings",

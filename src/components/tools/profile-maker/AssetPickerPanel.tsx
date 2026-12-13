@@ -217,7 +217,7 @@ export default memo(function AssetPickerPanel({
       <div
         role="tablist"
         aria-label={strings.assetsHeading}
-        className="grid shrink-0 grid-cols-4 gap-1 border-b border-divider bg-subtle/40 p-1 lg:p-1.5"
+        className="pm-category-tabs grid shrink-0 grid-cols-4 gap-1 border-b border-divider bg-subtle/40 p-1 lg:p-1.5"
       >
         {ASSET_CATEGORIES.map((category) => {
           const isSelected = activeCategory === category;
