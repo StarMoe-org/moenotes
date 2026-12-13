@@ -164,36 +164,6 @@ function renderLines(lines: string[]): ReactNode {
   ));
 }
 
-function stripInlineMarkdown(text: string): string {
-  return text
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\*([^*]+)\*/g, "$1");
-}
-
-export function blogExcerpt(markdown: string, maxChars: number = 220): string {
-  const parts: string[] = [];
-  let length = 0;
-
-  for (const block of parseBlocks(markdown)) {
-    if (block.kind === "rule" || block.kind === "code") continue;
-    const raw = block.kind === "heading"
-      ? block.text
-      : block.kind === "paragraph" || block.kind === "quote"
-        ? block.lines.join(" ")
-        : block.items.join(" ");
-    const clean = stripInlineMarkdown(raw).replace(/\s+/g, " ").trim();
-    if (!clean) continue;
-    parts.push(clean);
-    length += clean.length + 1;
-    if (length >= maxChars) break;
-  }
-
-  const joined = parts.join(" ").trim();
-  return joined.length > maxChars ? `${joined.slice(0, maxChars).trimEnd()}…` : joined;
-}
-
 export default function BlogContent({ body }: { body: string }) {
   const blocks = parseBlocks(body);
   if (blocks.length === 0) return null;

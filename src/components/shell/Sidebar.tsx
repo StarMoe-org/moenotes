@@ -135,7 +135,7 @@ function DrawerNav({ locale, current, collapsed, onToggle, open, onNavigate }: D
           </IconButton>
         )}
       </div>
-      <NavItem href={localizePath(blogPath, locale)} active={current === blogPath} onNavigate={onNavigate} icon={<RouteGlyph icon="newspaper" routeId="blog" className="size-6" />}>
+      <NavItem href={localizePath(blogPath, locale)} active={current === blogPath || current.startsWith(`${blogPath}/`)} onNavigate={onNavigate} icon={<RouteGlyph icon="newspaper" routeId="blog" className="size-6" />}>
         {t(locale, "nav.blog")}
       </NavItem>
       {groups.map((group) => (

@@ -47,6 +47,23 @@ export const routeRegistry = [
     nav: false,
     searchable: true,
     keywords: ["blog", "posts", "updates", "changelog"],
+    children: [
+      {
+        id: "blog-detail",
+        kind: "dynamic",
+        path: "/blog/:id",
+        pattern: "/blog/:id",
+        parentId: "blog",
+        labelKey: "nav.blog",
+        component: "blog-detail",
+        seo: {
+          titleKey: "seo.blog.title",
+          descriptionKey: "seo.blog.description",
+        },
+        nav: false,
+        searchable: false,
+      },
+    ],
   },
   {
     // Global content search: a shell the browser fills from /search-index.json, so the page itself has no content to index.

@@ -5,7 +5,7 @@ import { getChartDataGuide } from "@/i18n/guides/chart-data";
 import { getDeckGuide } from "@/i18n/guides/deck";
 import { getLegalTexts } from "@/i18n/legal";
 import { localizePath } from "@/i18n/routing";
-import { getBlogFeed } from "@/lib/home/blog";
+import { blogExcerpt, getBlogFeed, getBlogPost } from "@/lib/home/blog";
 import { MISSION_CATEGORY_KEYS } from "@/lib/missions/data";
 import { CARD_RARITY_LABELS, CARD_TYPE_LABELS } from "@/lib/seo/entity-seo";
 import {
@@ -1066,9 +1066,18 @@ async function renderComponentMarkdown(
       const out = [`# ${defaultTitle}`, ""];
       if (!feed?.posts.length) out.push(t(locale, feed ? "blog.empty" : "blog.unavailable"));
       for (const post of feed?.posts ?? []) {
-        out.push(`## ${mdCell(post.title)}`, "", `${post.published.slice(0, 10)} · <${post.url}>`, "");
-        if (post.body) out.push(post.body, "");
+        const heading = post.id !== undefined ? detailMdLink("blog-detail", post.id, locale, post.title) : `[${mdCell(post.title)}](${post.url})`;
+        out.push(`- ${post.published.slice(0, 10)} · ${heading}`);
+        const summary = post.body ? blogExcerpt(post.body, 220) : "";
+        if (summary) out.push(`  ${summary}`);
       }
+      return out.join("\n");
+    }
+    case "blog-detail": {
+      const post = await getBlogPost(Number(paramId), locale);
+      if (!post) return null;
+      const out = [`# ${mdCell(post.title)}`, "", `${post.published.slice(0, 10)} · <${post.url}>`, ""];
+      if (post.body) out.push(post.body, "");
       return out.join("\n");
     }
     case "about": {

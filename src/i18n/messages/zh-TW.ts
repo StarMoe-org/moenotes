@@ -3277,8 +3277,8 @@ export const zhTW = {
     unavailable: "暫時無法載入部落格，請稍後再試。",
     original: "查看原文",
     archive: "文章彙整",
-    readMore: "展開全文",
-    collapse: "收起",
+    readMore: "閱讀全文",
+    backToList: "返回文章列表",
   },
   seo: {
     blog: {

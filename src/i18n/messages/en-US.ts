@@ -3234,7 +3234,7 @@ export const enUS = {
     original: "Read original",
     archive: "Post archive",
     readMore: "Read more",
-    collapse: "Collapse",
+    backToList: "All posts",
   },
   seo: {
     blog: {

@@ -14,7 +14,7 @@ import {
 } from "@/i18n/announcements/joint-statement";
 import { localizePath } from "@/i18n/routing";
 import { useOverlayLayer } from "@/lib/overlay/use-overlay-layer";
-import { getRoutePathById } from "@/lib/route/registry";
+import { buildDynamicPath, getRoutePathById } from "@/lib/route/registry";
 import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
 
 export default function SiteNoticeDialog({ locale, pathname }: { locale: AppLocale; pathname: string }) {
@@ -24,11 +24,11 @@ export default function SiteNoticeDialog({ locale, pathname }: { locale: AppLoca
   const blogPath = getRoutePathById("blog");
   const notice = getJointStatementNotice(locale);
   const noticeLocale = jointStatementNoticeLocale(locale);
-  const detailHref = `${localizePath(blogPath, locale)}#post-${JOINT_STATEMENT_POST_NUMBER}`;
+  const detailHref = localizePath(buildDynamicPath(getRoutePathById("blog-detail"), { id: String(JOINT_STATEMENT_POST_NUMBER) }), locale);
 
   useEffect(() => {
     setMounted(true);
-    if (pathname === blogPath) {
+    if (pathname === blogPath || pathname.startsWith(`${blogPath}/`)) {
       setOpen(false);
       return;
     }

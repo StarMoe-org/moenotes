@@ -4,11 +4,11 @@ import { blogSource } from "@/config/site";
 import { buildFetch } from "@/lib/build/fetch";
 
 export interface BlogPost {
+  id?: number;
   title: string;
   url: string;
   published: string;
   body: string;
-  anchor?: string;
   contentLocale?: AppLocale;
 }
 
@@ -23,11 +23,11 @@ interface LocalizedSection {
 }
 
 interface RawBlogPost {
+  id?: number;
   title: string;
   url: string;
   published: string;
   body: string;
-  anchor?: string;
   translations?: Partial<Record<AppLocale, LocalizedSection>>;
   localeOrder?: AppLocale[];
 }
@@ -143,7 +143,7 @@ function parseLocalizedSections(rawBody: string): { translations: Partial<Record
   return localeOrder.length > 0 ? { translations, localeOrder } : null;
 }
 
-function buildRawPost(post: { title: string; url: string; published: string; body: string; anchor?: string }): RawBlogPost {
+function buildRawPost(post: { id?: number; title: string; url: string; published: string; body: string }): RawBlogPost {
   const localized = parseLocalizedSections(post.body);
   return localized ? { ...post, ...localized } : post;
 }
@@ -151,22 +151,22 @@ function buildRawPost(post: { title: string; url: string; published: string; bod
 function resolvePost(post: RawBlogPost, locale: AppLocale): BlogPost {
   if (!post.translations || !post.localeOrder?.length) {
     return {
+      ...(post.id !== undefined ? { id: post.id } : {}),
       title: post.title,
       url: post.url,
       published: post.published,
       body: post.body,
-      ...(post.anchor ? { anchor: post.anchor } : {}),
     };
   }
   const candidates = [...localeFallbackOrder(locale), ...post.localeOrder];
   const matched = candidates.find((candidate) => Boolean(post.translations?.[candidate])) ?? post.localeOrder[0]!;
   const section = post.translations[matched]!;
   return {
+    ...(post.id !== undefined ? { id: post.id } : {}),
     title: section.title || post.title,
     url: post.url,
     published: post.published,
     body: section.body,
-    ...(post.anchor ? { anchor: post.anchor } : {}),
     contentLocale: matched,
   };
 }
@@ -223,11 +223,11 @@ function parseRawIssues(data: unknown): RawBlogFeed | null {
         ? issue.body_text
         : "";
     posts.push(buildRawPost({
+      id: issue.number,
       title,
       published,
       body: rawBody.trim(),
       url: blogSource.post(issue.number),
-      anchor: `post-${issue.number}`,
     }));
   }
   return { homeUrl: blogSource.archive, posts: newestFirst(posts) };
@@ -284,7 +284,46 @@ export async function getBlogFeed(locale: AppLocale = DEFAULT_LOCALE): Promise<B
   return resolveFeed(await getRawBlogFeed(), locale);
 }
 
+export async function getBlogPost(id: number, locale: AppLocale = DEFAULT_LOCALE): Promise<BlogPost | null> {
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const feed = await getBlogFeed(locale);
+  return feed?.posts.find((post) => post.id === id) ?? null;
+}
+
 export async function getHomeBlogFeed(locale: AppLocale = DEFAULT_LOCALE): Promise<BlogFeed | null> {
   const feed = await getBlogFeed(locale);
   return feed?.posts.length ? { ...feed, posts: feed.posts.slice(0, POST_LIMIT) } : null;
+}
+
+export function blogExcerpt(markdown: string, maxChars: number = 220): string {
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const parts: string[] = [];
+  let length = 0;
+  let inFence = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^```/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !trimmed || /^(?:---+|\*\*\*+|___+)$/.test(trimmed)) continue;
+    const clean = trimmed
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^>\s?/, "")
+      .replace(/^(?:[-*+]|\d+\.)\s+/, "")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) continue;
+    parts.push(clean);
+    length += clean.length + 1;
+    if (length >= maxChars) break;
+  }
+
+  const joined = parts.join(" ").trim();
+  return joined.length > maxChars ? `${joined.slice(0, maxChars).trimEnd()}…` : joined;
 }

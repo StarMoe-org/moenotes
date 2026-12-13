@@ -3278,8 +3278,8 @@ export const zhCN = {
     unavailable: "博客暂时无法加载，请稍后重试。",
     original: "查看原文",
     archive: "文章归档",
-    readMore: "展开全文",
-    collapse: "收起",
+    readMore: "阅读全文",
+    backToList: "返回文章列表",
   },
   seo: {
     blog: {

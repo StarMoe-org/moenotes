@@ -5,8 +5,8 @@ import HomeLayoutEditor from "../src/components/home/HomeLayoutEditor";
 import HomeUpdates from "../src/components/home/HomeUpdates";
 import { setBuildFetchTransportForTests } from "../src/lib/build/fetch";
 import { blogSource } from "../src/config/site";
-import { getBlogFeed, getHomeBlogFeed, normalizeBlogLocale, parseBlogFeed } from "../src/lib/home/blog";
-import BlogServerPage from "../src/server-pages/BlogServerPage";
+import { getBlogFeed, getBlogPost, getHomeBlogFeed, normalizeBlogLocale, parseBlogFeed } from "../src/lib/home/blog";
+import BlogServerPage, { BlogDetailServerPage } from "../src/server-pages/BlogServerPage";
 import { defaultHomeLayout, homeModuleRows, moveHomeModule, normalizeHomeLayout, toggleHomeModule } from "../src/lib/home/layout";
 import type { RewardEntrySummary } from "../src/lib/rewards/data";
 
@@ -43,7 +43,7 @@ describe("home blog", () => {
     expect(html).toContain('href="/en/blog"');
   });
 
-  test("shares the repository feed, renders published issues on site and hides withdrawn posts", async () => {
+  test("shares the repository feed, renders a preview list on /blog and full markdown on /blog/:id", async () => {
     const previous = process.env.MOENOTES_BLOG_FEED_URL;
     const now = Date.now();
     const calls: string[] = [];
@@ -68,22 +68,30 @@ describe("home blog", () => {
       expect(blog?.posts).toHaveLength(5);
       expect(home?.posts.map((entry) => entry.title)).toEqual(["Article 5", "Article 4", "Article 3", "Article 2"]);
       const html = renderToStaticMarkup(<HomeBlog locale="ja-JP" feed={home!} />);
-      expect(html).toContain('href="/ja/blog#post-5"');
+      expect(html).toContain('href="/ja/blog/5"');
       expect(html).not.toContain("Article 1");
-      const page = renderToStaticMarkup(await BlogServerPage({ locale: "en-US" }));
-      expect(page).toContain('id="post-5"');
-      expect(page).toContain('aria-expanded="false"');
-      expect(page).toContain('id="post-5-body" hidden=""');
-      expect(page).toContain("Read more");
-      expect(page).toContain(`href="${blogSource.post(5)}"`);
-      expect(page).toContain("<h3");
-      expect(page).toContain("<ol");
-      expect(page).toContain("<strong");
-      expect(page).toContain('href="https://bdon.moe/"');
-      expect(page).not.toContain('href="javascript:alert(1)"');
-      expect(page).toContain("&lt;script&gt;not HTML&lt;/script&gt;");
-      expect(page).not.toContain("example.org/other");
-      expect(page).toContain("Article 1");
+
+      const listPage = renderToStaticMarkup(await BlogServerPage({ locale: "en-US" }));
+      expect(listPage).toContain('href="/en/blog/5"');
+      expect(listPage).toContain("Read more");
+      expect(listPage).toContain("Article 1");
+      expect(listPage).not.toContain("<ol");
+      expect(listPage).not.toContain("example.org/other");
+
+      expect((await getBlogPost(5, "en-US"))?.title).toBe("Article 5");
+      expect(await getBlogPost(999, "en-US")).toBeNull();
+      const detailPage = renderToStaticMarkup(await BlogDetailServerPage({ locale: "en-US", pathname: "/blog/5", paramId: "5" }));
+      expect(detailPage).toContain("<h1");
+      expect(detailPage).toContain("Article 5");
+      expect(detailPage).toContain(`href="${blogSource.post(5)}"`);
+      expect(detailPage).toContain('href="/en/blog"');
+      expect(detailPage).toContain("<h3");
+      expect(detailPage).toContain("<ol");
+      expect(detailPage).toContain("<strong");
+      expect(detailPage).toContain('href="https://bdon.moe/"');
+      expect(detailPage).not.toContain('href="javascript:alert(1)"');
+      expect(detailPage).toContain("&lt;script&gt;not HTML&lt;/script&gt;");
+
       issues = [];
       setSystemTime(now + 301_000);
       expect(await getHomeBlogFeed("en-US")).toBeNull();
@@ -191,24 +199,22 @@ describe("home blog", () => {
       expect(enFeed?.posts[0]?.body).not.toContain("# English Title");
       expect(enFeed?.posts[0]?.body).not.toContain("---");
       expect(jaFeed?.posts[0]?.title).toBe("日本語タイトル");
-      // Missing ko-KR and non-core fr-FR both fall back to en-US.
       expect(koFeed?.posts[0]?.title).toBe("English Title");
       expect(koFeed?.posts[0]?.contentLocale).toBe("en-US");
       expect(frFeed?.posts[0]?.title).toBe("English Title");
       expect(frFeed?.posts[0]?.contentLocale).toBe("en-US");
-      // Missing zh-TW falls back to zh-CN.
       expect(twFeed?.posts[1]?.title).toBe("仅简体文章");
       expect(twFeed?.posts[1]?.contentLocale).toBe("zh-CN");
 
-      const frHtml = renderToStaticMarkup(await BlogServerPage({ locale: "fr-FR" }));
-      expect(frHtml).toContain('lang="en-US"');
-      expect(frHtml).toContain("English Title");
-      expect(frHtml).toContain("<h3");
-      expect(frHtml).toContain("Section I");
-      expect(frHtml).toContain("<ol");
-      expect(frHtml).toContain("Signature");
-      expect(frHtml).not.toContain("简体标题");
-      expect(frHtml).not.toContain("<hr");
+      const frDetailHtml = renderToStaticMarkup(await BlogDetailServerPage({ locale: "fr-FR", pathname: "/blog/1", paramId: "1" }));
+      expect(frDetailHtml).toContain('lang="en-US"');
+      expect(frDetailHtml).toContain("English Title");
+      expect(frDetailHtml).toContain("<h3");
+      expect(frDetailHtml).toContain("Section I");
+      expect(frDetailHtml).toContain("<ol");
+      expect(frDetailHtml).toContain("Signature");
+      expect(frDetailHtml).not.toContain("简体标题");
+      expect(frDetailHtml).not.toContain("<hr");
     } finally {
       setSystemTime();
       if (previous === undefined) delete process.env.MOENOTES_BLOG_FEED_URL;
