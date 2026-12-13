@@ -11,6 +11,7 @@ export const storageKeys = {
   accountState: "moenotes:account-state",
   filterDrawerOpen: "moenotes:filter-drawer-open",
   browserNoticeDismissed: "moenotes:browser-notice-dismissed",
+  jointStatementNoticeDismissed: "moenotes:notice-joint-statement-20261213",
   scrollPrefix: "moenotes:scroll:",
   assetCacheBypass: "moenotes:asset-cache-bypass",
   chartLiveSettings: "moenotes:chart-live-settings",
