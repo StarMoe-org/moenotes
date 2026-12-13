@@ -87,5 +87,31 @@ html[data-density="compact"] .list-card :is(.p-3, .p-4, .sm\:p-4) { padding: var
 html[data-density="compact"] .list-card.p-3, html[data-density="compact"] .list-card-row.p-3 { padding: var(--mn-density-card-pad); }
 html[data-density="compact"] [data-density-section] { gap: var(--mn-density-section-gap); }
 
+html { --mn-audio-dock-offset: 0px; }
+html[data-audio-dock="open"] { --mn-audio-dock-offset: 5.5rem; }
 html[data-audio-dock="open"] body { padding-bottom: 5.5rem; }
 html[data-audio-dock="open"] .mn-scroll-top { bottom: 6rem; }
+
+/* On short mobile landscape screens (< 1024px wide, <= 520px tall), scroll AssetPicker chrome + grid together and collapse category tabs into 1 scrollable row so thumbnails are never crushed. */
+@media (max-width: 1023px) and (max-height: 520px) {
+  .pm-asset-picker {
+    overflow-y: auto;
+  }
+  .pm-asset-picker-scroll {
+    overflow-y: visible;
+    flex: none;
+  }
+  .pm-category-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .pm-category-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .pm-category-tabs > button {
+    flex: 0 0 auto;
+    padding-inline: 10px;
+  }
+}

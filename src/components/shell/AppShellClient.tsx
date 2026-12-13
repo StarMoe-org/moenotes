@@ -63,12 +63,14 @@ export default function AppShellClient({
   const crumbs = buildHeaderCrumbs(pathname, locale, breadcrumbDetail);
   const activePath = breadcrumbDetail?.ancestors?.at(-1)?.path;
   const themeBands = themeBandsByLocale[locale] ?? defaultThemeBands;
+  const routeMatch = findRouteMatch(pathname);
+  const isFullBleedWorkspace = routeMatch?.item.id === "profile-maker";
 
   return (
     <>
       <ShellBootClient locale={locale} />
       <PageUpdateNotice locale={locale} />
-      <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} filterTitleKey={findRouteMatch(pathname)?.item.filterTitleKey} />
+      <TopAppBar locale={locale} homeHref={localizePath("/", locale)} crumbs={crumbs} filterTitleKey={routeMatch?.item.filterTitleKey} />
       <Sidebar locale={locale} pathname={pathname} activePath={activePath} />
       {sidebarScrollSlot}
       <FilterDrawerHost locale={locale} pathname={pathname} />
@@ -76,7 +78,15 @@ export default function AppShellClient({
         id="content"
         className="mn-shell-offset ml-[var(--mn-sidebar-offset)] mr-[var(--mn-filter-offset)] min-h-screen pt-[var(--app-bar-height)]"
       >
-        <div className="mx-auto max-w-7xl px-4 pb-8 pt-4 md:px-6 md:pt-6">{children}</div>
+        <div
+          className={
+            isFullBleedWorkspace
+              ? "w-full px-2 pb-2 pt-2 md:px-3 md:pt-2.5"
+              : "mx-auto max-w-7xl px-4 pb-8 pt-4 md:px-6 md:pt-6"
+          }
+        >
+          {children}
+        </div>
       </main>
       <Footer locale={locale} />
       <CommandPalette locale={locale} />
