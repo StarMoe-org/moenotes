@@ -479,6 +479,10 @@ describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", (
     expect(zhHtml).toContain("试炼跳过");
     expect(zhHtml).not.toContain("激走");
     expect(zhHtml).not.toContain("竞技场");
+    expect(zhHtml).not.toContain("撃奏");
+    expect(zhHtml).not.toContain("击奏");
+    expect(zhHtml).not.toContain("Arena");
+    expect(zhHtml).not.toContain("挑战 Live");
 
     expect(zhHtml).toContain("配置层级");
     expect(zhHtml).toContain("新手模式");
@@ -487,6 +491,8 @@ describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", (
     expect(zhHtml).toContain("选歌范围");
     expect(zhHtml).not.toContain("dc-play-style");
     expect(zhHtml).not.toContain("最长计算时间");
+    // Basic mode hides the advanced controls, so no active-advanced notice is shown by default.
+    expect(zhHtml).not.toContain("项高级条件");
 
     const basicCondHtml = renderThemed(
       <DeckGoalConditions locale="zh-CN" input={defaultDeckGoalInput()} capabilities={null} advanced={false} onChange={() => {}} />,

@@ -36,6 +36,7 @@ import { EVENT_REWARDS, defaultRewardPlan } from "@/lib/deck/reward-mix";
 import { challengeWorth } from "@/lib/deck/answer";
 import { useDeckSolver } from "./use-deck-solver";
 import { deckDataGap } from "@/lib/deck/data-coverage";
+import { countActiveAdvancedSettings } from "@/lib/deck/config-mode";
 import DeckResult, { type DeckRateBasis } from "./DeckResult";
 import { useCardBoxView } from "@/components/box/use-card-box";
 import BoxManager, { BoxArtwork, BoxCardEditor, cardTitle, cardSubtitle } from "@/components/box/BoxManager";
@@ -152,6 +153,10 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const [configMode, setConfigMode] = useState<DeckConfigMode>("basic");
   const isAdvancedMode = configMode === "advanced";
   const updateGoal = (patch: Partial<DeckGoalInput>) => setGoalInput(previous => ({ ...previous, ...patch }));
+  const selectConfigMode = (nextMode: DeckConfigMode) => {
+    setConfigMode(nextMode);
+    safeSetLocalStorage(CONFIG_MODE_STORAGE_KEY, nextMode);
+  };
   useEffect(() => {
     setConfigMode(readStoredConfigMode());
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -820,6 +825,8 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const missionConstraintCount = isGekisouInput ? minMissionMembers.filter(v => v > 0).length : 0;
   const requiredConstraintCount = new Set([...required, ...(leaderKey ? [leaderKey] : [])]).size;
   const activeConstraintCount = requiredConstraintCount + excluded.length + (noSnaps ? 1 : 0) + missionConstraintCount;
+  /** Advanced-only settings that keep shaping the search while the basic view hides their controls. */
+  const advancedActiveCount = countActiveAdvancedSettings({ goal: goalInput, theoreticalMode, arenaRuleSource, arenaCustomMissions });
   function engineNotice() {
     if (engine.status === "failed") {
       return (
@@ -962,14 +969,19 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               value={configMode}
               hint={tr(isAdvancedMode ? "configModeAdvancedNote" : "configModeBasicNote")}
               onChange={(nextMode: DeckConfigMode) => {
-                setConfigMode(nextMode);
-                safeSetLocalStorage(CONFIG_MODE_STORAGE_KEY, nextMode);
+                selectConfigMode(nextMode);
               }}
               options={[
                 { value: "basic" as const, label: tr("configModeBasic") },
                 { value: "advanced" as const, label: tr("configModeAdvanced") },
               ]}
             />
+            {!isAdvancedMode && advancedActiveCount > 0 && (
+              <div className="dc-advanced-active" role="status">
+                <span className="dc-advanced-active-badge">{tr("configModeAdvancedCount", { n: advancedActiveCount })}</span>
+                <Button variant="text" size="small" onClick={() => selectConfigMode("advanced")}>{tr("configModeReview")}</Button>
+              </div>
+            )}
           </div>
           {serverEvents.length > 0 && (isAdvancedMode || eventSourceMode !== "auto") && (
             <DeckEventSourceControls
@@ -1141,18 +1153,18 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               <p className="dc-field-hint" role="status">{tr("noTrySongs")}</p>
             )
           )
-            : (goal !== "power" || goalInput.powerSong) && (
+            : (goal !== "power" || goalInput.powerSong) && !effectiveInput.allSongs && (
               <div className="dc-song-picker-row">
-                <button type="button" className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} onClick={() => setSongPicker(true)} aria-haspopup="dialog">
+                <button type="button" className="dc-song-button interactive" onClick={() => setSongPicker(true)} aria-haspopup="dialog">
                   {selectedSong ? <img className="dc-song-cover" src={selectedSong.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" width="22" height="22"><path d="M12 23V9l15-3v14M12 9l15-3M12 23c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Zm15-3c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Z" /></svg></span>}
                   <span className="dc-song-summary">
-                    <small>{tr("song")}{selectedSong && !effectiveInput.allSongs ? ` · ${tr("selectedBadge")}` : ""}</small>
+                    <small>{tr("song")}{selectedSong ? ` · ${tr("selectedBadge")}` : ""}</small>
                     <strong>{selectedSong ? tr("selectedSongLabel", { title: selectedSong.title, difficulty: goalInput.difficulty.toUpperCase() }) : composer("emptySong")}</strong>
                   </span>
                   <span className="dc-song-action">{tr(selectedSong ? "changeSong" : "pickSongAction")}</span>
                   <Icon name="chevronRight" className="dc-song-chevron h-[18px] w-[18px]" />
                 </button>
-                {selectedSong && !effectiveInput.allSongs && (
+                {selectedSong && (
                   <Button
                     size="small"
                     variant="text"

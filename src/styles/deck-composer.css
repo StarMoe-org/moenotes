@@ -428,6 +428,15 @@
 .dr-timing-steps th { text-align: left; font-weight: 500; }
 .dr-timing-gain { text-align: right; font-weight: 500; color: var(--primary); }
 .dc-config-mode { display: grid; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.dc-advanced-active { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-width: 0; }
+.dc-advanced-active-badge {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--primary-light);
+  color: var(--primary-text);
+  font-size: 12px;
+  line-height: 18px;
+}
 .dc-song-picker-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dc-song-picker-row > .dc-song-button { flex: 1; min-width: 0; }
 .dc-song-action { flex: none; font-size: 12px; font-weight: 500; color: var(--primary); white-space: nowrap; }
