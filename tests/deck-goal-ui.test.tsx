@@ -406,4 +406,96 @@ describe("reward plan", () => {
     expect(searching).toContain("<strong>1 CP = 17.5 PT</strong>");
     expect((searching.match(/class="dr-team"/g) ?? []).length).toBe(1);
   });
+
+  test("solver failures, timeouts, and stalled runs surface actionable retry controls and partial results", () => {
+    const failedTimeout = shown({
+      status: "failed",
+      key: "timeout-run",
+      code: "timeout",
+      message: "Solver watchdog exceeded",
+      lastAnswer: mixedAnswer(),
+    });
+    expect(failedTimeout).toContain("exceeded the maximum wait time");
+    expect(failedTimeout).toContain("Retry calculation");
+    expect(failedTimeout).toContain("Candidate teams found before the error");
+    expect((failedTimeout.match(/class="dr-team"/g) ?? []).length).toBe(1);
+
+    const failedOom = shown({
+      status: "failed",
+      key: "oom-run",
+      code: "runtime",
+      message: "WebAssembly.Memory could not grow (out of memory)",
+    });
+    expect(failedOom).toContain(t("en-US", "deckWorkspace.solver.outOfMemory"));
+    expect(failedOom).toContain(t("en-US", "deckWorkspace.solver.retryCalculation"));
+
+    const stalledRun = shown({
+      status: "running",
+      key: "stalled-run",
+      startedAt: 0,
+      stage: "goal",
+      rate: null,
+      progress: null,
+      elapsedMs: 18_000,
+      stalled: true,
+    });
+    expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.elapsed", { n: "18.0" }));
+    expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.retryCalculation"));
+    expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.stalledTitle"));
+    expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.stalledNote"));
+  });
+});
+
+describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", () => {
+  test("renders official terminology, Novice default hierarchy, and tryLive goals when event defines tryMusics", () => {
+    const zhHtml = renderToStaticMarkup(
+      <DeckWorkspace
+        locale="zh-CN"
+        page="deck"
+        servers={["tw"]}
+        members={[]}
+        snaps={[]}
+        songs={[]}
+        deckEvents={[{
+          server: "tw",
+          events: [{
+            id: 8,
+            name: "Try Event",
+            startAt: "2000/01/01 00:00:00+08:00",
+            endAt: "2099/02/03 12:59:59+08:00",
+            itemId: 90,
+            challengeMusics: [],
+            tryMusics: [{ id: 101, musicId: 1001 }],
+          }],
+        }]}
+      />,
+    ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
+
+    expect(zhHtml).toContain("自由演出");
+    expect(zhHtml).toContain("激奏舞台");
+    expect(zhHtml).toContain("激奏演出");
+    expect(zhHtml).toContain("任务演出");
+    expect(zhHtml).toContain("试炼乐曲");
+    expect(zhHtml).toContain("试炼跳过");
+    expect(zhHtml).not.toContain("激走");
+    expect(zhHtml).not.toContain("竞技场");
+
+    expect(zhHtml).toContain("配置层级");
+    expect(zhHtml).toContain("新手模式");
+    expect(zhHtml).toContain("高级模式");
+    expect(zhHtml).toContain("结果数量");
+    expect(zhHtml).toContain("选歌范围");
+    expect(zhHtml).not.toContain("dc-play-style");
+    expect(zhHtml).not.toContain("最长计算时间");
+
+    const basicCondHtml = renderThemed(
+      <DeckGoalConditions locale="zh-CN" input={defaultDeckGoalInput()} capabilities={null} advanced={false} onChange={() => {}} />,
+    );
+    expect(basicCondHtml).not.toContain("最长计算时间");
+
+    const advCondHtml = renderThemed(
+      <DeckGoalConditions locale="zh-CN" input={defaultDeckGoalInput()} capabilities={null} advanced onChange={() => {}} />,
+    );
+    expect(advCondHtml).toContain("最长计算时间");
+  });
 });

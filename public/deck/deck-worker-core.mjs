@@ -55,6 +55,8 @@ function dataCatalog(data) {
   const normalRewards = rewardGroups('MasterLiveEventReward'), challengeRewards = rewardGroups('MasterChallengeLiveEventReward');
   const events = rows('MasterEvent');
   const scoreIds = new Set(Array.isArray(data?.charts) ? data.charts.filter(chart => record(chart) && positiveId(chart.scoreId)).map(chart => chart.scoreId) : []);
+  const tryMusics = rows('MasterTryMusic').filter(row => positiveId(row._eventId) && positiveId(row._liveMusicId))
+    .map(row => ({ id: row._id, eventId: row._eventId, musicId: row._liveMusicId }));
   return {
     eventIds: events.map(row => row._id),
     eventItemRewards: events.filter(row => positiveId(row._eventItemId)).map(row => ({
@@ -66,6 +68,7 @@ function dataCatalog(data) {
       difficulties: DIFFICULTIES.filter(([, column]) => positiveId(row[column]) && scoreIds.has(row[column])).map(([difficulty]) => difficulty) })),
     challengeMusics: rows('MasterChallengeMusic').filter(row => positiveId(row._eventId) && positiveId(row._liveMusicId))
       .map(row => ({ id: row._id, eventId: row._eventId, musicId: row._liveMusicId })),
+    ...(tryMusics.length > 0 ? { tryMusics } : {}),
     arenaMusics: rows('MasterArenaMusic').filter(row => positiveId(row._liveMusicId))
       .map(row => ({ id: row._id, musicId: row._liveMusicId })),
   };
@@ -414,7 +417,12 @@ export function createDeckWorkerCore({
       post({ type: 'failed', ...binding, code: 'runtime', message: 'DeckSolver.recommend returned no result text' });
       return;
     }
-    post({ type: 'result', jobId, inputRevision, resultJson });
+    try {
+      post({ type: 'result', jobId, inputRevision, resultJson });
+    } catch (error) {
+      crashed = true;
+      post({ type: 'failed', ...binding, code: 'protocol', message: describe(error) });
+    }
   }
 
   function growth(message) {

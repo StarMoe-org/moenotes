@@ -6,6 +6,7 @@ import { deckWorkerInit, isCurrentDeckWorkerReply, parseDeckWorkerEvent, type De
 export interface DeckWorkerPort {
   onmessage: ((event: MessageEvent) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
+  onmessageerror?: ((event: MessageEvent) => void) | null;
   postMessage(message: unknown): void;
   terminate(): void;
 }
@@ -179,6 +180,18 @@ export class DeckWorkerClient {
   /** End the current job as `stopped`, with its last intermediate result. */
   stop(): void { this.end("stopped"); }
 
+  /** Abort an active/initializing run as `failed` and terminate the Worker (e.g. watchdog timeout). */
+  abort(code: DeckWorkerFailureCode = "runtime", message = "The solver stopped responding"): void {
+    if (this.slot) {
+      this.fail(this.slot, code, message);
+      return;
+    }
+    if (this.active) {
+      const active = this.active;
+      this.finish(active, { status: "failed", code, message, ...this.binding(active), resultJson: active.lastProgress });
+    }
+  }
+
   /** Stop the current job and terminate the Worker. */
   dispose(): void {
     this.end("stopped");
@@ -227,6 +240,9 @@ export class DeckWorkerClient {
     const slot: Slot = { worker, key, ready, info: null, settle: (outcome) => { if (!settled) { settled = true; settle(outcome); } } };
     this.slot = slot;
     worker.onmessage = (event) => this.receive(slot, event.data);
+    worker.onmessageerror = () => {
+      this.fail(slot, slot.info ? "protocol" : "init", "Worker message could not be deserialized");
+    };
     worker.onerror = (event) => {
       event.preventDefault?.();
       this.fail(slot, slot.info ? "runtime" : "init", event.message || "Worker error");
@@ -239,7 +255,15 @@ export class DeckWorkerClient {
   private receive(slot: Slot, data: unknown): void {
     if (slot !== this.slot) return;
     const event = parseDeckWorkerEvent(data);
-    if (!event) return;
+    if (!event) {
+      if (data && typeof data === "object" && !Array.isArray(data) && "type" in data) {
+        const type = String((data as { type?: unknown }).type);
+        if (["ready", "progress", "result", "growthResult", "failed"].includes(type)) {
+          this.fail(slot, slot.info ? "protocol" : "init", `Malformed ${type} message from deck Worker`);
+        }
+      }
+      return;
+    }
     const active = this.active && this.active.slot === slot && this.active.posted ? this.active : null;
     switch (event.type) {
       case "ready":
@@ -293,6 +317,7 @@ export class DeckWorkerClient {
   private discard(slot: Slot): void {
     slot.settle({ status: "stopped" });
     slot.worker.onmessage = null;
+    slot.worker.onmessageerror = null;
     slot.worker.onerror = null;
     slot.worker.terminate();
     if (this.slot === slot) this.slot = null;

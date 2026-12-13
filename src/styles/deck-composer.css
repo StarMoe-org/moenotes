@@ -427,6 +427,12 @@
 .dr-timing-steps :is(th, td) { padding: 4px; vertical-align: middle; }
 .dr-timing-steps th { text-align: left; font-weight: 500; }
 .dr-timing-gain { text-align: right; font-weight: 500; color: var(--primary); }
+.dc-config-mode { display: grid; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.dc-song-picker-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dc-song-picker-row > .dc-song-button { flex: 1; min-width: 0; }
+.dc-song-action { flex: none; font-size: 12px; font-weight: 500; color: var(--primary); white-space: nowrap; }
+.dc-song-clear { flex: none; }
+.dc-song-selected-badge { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 500; color: var(--primary); }
 
 @container deck-composer (min-width: 880px) {
   .dc-bench { grid-template-columns: minmax(320px, 384px) minmax(0, 1fr); }

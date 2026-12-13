@@ -1,4 +1,4 @@
-import { challengeRateInput, isChallengeInput, playsGekisou, solverGoalKind, usesChallengeRate, usesEventData, usesEventItemRewards, type DeckArenaMusic, type DeckEvent, type DeckGoalInput, type DeckSolverCapabilities } from "./goals";
+import { challengeRateInput, isChallengeInput, isTryInput, playsGekisou, solverGoalKind, usesChallengeRate, usesEventData, usesEventItemRewards, type DeckArenaMusic, type DeckEvent, type DeckGoalInput, type DeckSolverCapabilities } from "./goals";
 import type { DeckDataCatalog } from "./worker-protocol";
 
 export type DeckDataGap = "catalog" | "event" | "eventItemRewards" | "song" | "luck" | "luckGreat" | "missions" | null;
@@ -27,6 +27,15 @@ export function deckDataGap(input: DeckGoalInput, event: DeckEvent | null, catal
     const selected = event?.challengeMusics.find(row => row.id === input.challengeMusicId);
     if (!selected) return null;
     const available = catalog.challengeMusics.find(row => row.id === selected.id);
+    if (!available || available.eventId !== event!.id || available.musicId !== selected.musicId) return "song";
+    musicId = selected.musicId;
+  } else if (isTryInput(input)) {
+    if (!input.tryMusicId) return null;
+    const selected = event?.tryMusics?.find(row => row.id === input.tryMusicId);
+    if (!selected) return null;
+    // The runtime catalogue reports `tryMusics` only when the dataset has Try rows; an absent list cannot cover a
+    // goal the live event offers, so keep the goal blocked as data-updating instead of sending a doomed request.
+    const available = (catalog.tryMusics ?? []).find(row => row.id === selected.id);
     if (!available || available.eventId !== event!.id || available.musicId !== selected.musicId) return "song";
     musicId = selected.musicId;
   } else if (kind === "arenaLive" && input.arenaRule !== undefined) {

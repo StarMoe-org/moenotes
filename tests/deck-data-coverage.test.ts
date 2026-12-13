@@ -177,3 +177,17 @@ test("challenge points rated by a challenge live need that live in the runtime d
   const stated = { ...input, rewards: { ...rewards, rates: { ...rewards.rates, challengePoints: { auto: false, rate: 2 } } } };
   expect(gap(stated, { ...updated, challengeMusics: catalog.challengeMusics })).toBeNull();
 });
+
+test("try goals and venues check MasterTryMusic coverage in runtime catalog", () => {
+  const tryEvent: DeckEvent = { ...event, tryMusics: [{ id: 101, musicId: 100111 }] };
+  const withTryCatalog: DeckDataCatalog = { ...updated, tryMusics: [{ id: 101, eventId: 2, musicId: 100111 }] };
+  expect(deckDataGap({ ...defaultDeckGoalInput("try"), tryMusicId: 101 }, tryEvent, withTryCatalog, [])).toBeNull();
+  expect(deckDataGap({ ...defaultDeckGoalInput("trySkip"), tryMusicId: 101 }, tryEvent, withTryCatalog, [])).toBeNull();
+  expect(deckDataGap({ ...defaultDeckGoalInput("eventPoints"), venue: "tryLive", tryMusicId: 101 }, tryEvent, withTryCatalog, [])).toBeNull();
+  // Missing from catalog.tryMusics blocks the solver when runtime reports tryMusics coverage.
+  expect(deckDataGap({ ...defaultDeckGoalInput("try"), tryMusicId: 101 }, tryEvent, { ...updated, tryMusics: [] }, [])).toBe("song");
+  expect(deckDataGap({ ...defaultDeckGoalInput("try"), tryMusicId: 101 }, tryEvent, { ...updated, tryMusics: [{ id: 101, eventId: 9, musicId: 100111 }] }, [])).toBe("song");
+  // A runtime that does not report tryMusics at all cannot cover a live event's Try songs either.
+  expect(deckDataGap({ ...defaultDeckGoalInput("try"), tryMusicId: 101 }, tryEvent, updated, [])).toBe("song");
+  expect(deckDataGap({ ...defaultDeckGoalInput("try"), tryMusicId: null }, tryEvent, { ...updated, tryMusics: [] }, [])).toBeNull();
+});

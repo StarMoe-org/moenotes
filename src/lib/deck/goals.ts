@@ -8,7 +8,7 @@ import { EVENT_REWARDS, MAX_TERM_WEIGHT, defaultRewardPlan, rewardLayout, reward
  * What a team is for, in the player's terms, and the solver request (`ournotes-deck.recommendation-request/2`) each
  * goal sends. Event goals exist only while an event is held.
  */
-export const EVENT_GOALS = ["challenge", "challengeSkip", "challengePoints", "eventPoints", "eventItems"] as const;
+export const EVENT_GOALS = ["challenge", "challengeSkip", "try", "trySkip", "challengePoints", "eventPoints", "eventItems"] as const;
 export const EVERYDAY_GOALS = ["battle", "mission", "arena", "free", "skip", "power"] as const;
 export const DECK_GOALS = [...EVENT_GOALS, ...EVERYDAY_GOALS] as const;
 export type DeckGoal = typeof DECK_GOALS[number];
@@ -34,7 +34,7 @@ export const isEventGoal = (goal: DeckGoal): boolean => (EVENT_GOALS as readonly
 export const isEventPayoffGoal = (goal: DeckGoal): boolean => goal === "challengePoints" || goal === "eventPoints" || goal === "eventItems";
 
 /** Where an event live is played. */
-export const DECK_VENUES = ["battleLive", "missionLive", "arenaLive", "freeLive", "challengeLive", "skip", "challengeSkip"] as const;
+export const DECK_VENUES = ["battleLive", "missionLive", "arenaLive", "freeLive", "challengeLive", "tryLive", "skip", "challengeSkip", "trySkip"] as const;
 export type DeckVenue = typeof DECK_VENUES[number];
 export const goalVenues = (goal: DeckGoal): readonly DeckVenue[] => goal === "challengePoints"
   ? DECK_VENUES.filter(venue => venue !== "challengeLive" && venue !== "challengeSkip") : DECK_VENUES;
@@ -44,8 +44,10 @@ export const CHALLENGE_POINT_COSTS = [200, 400, 800, 1600] as const;
 export type ChallengePointCost = typeof CHALLENGE_POINT_COSTS[number];
 
 export const REQUEST_FORMAT = "ournotes-deck.recommendation-request/2";
-/** Teams returned per run. */
+/** Default teams returned per run. */
 export const RECOMMENDATION_COUNT = 5;
+export const RESULT_COUNT_CHOICES = [1, 3, 5, 10, 20] as const;
+export const MAX_RESULT_COUNT = 100;
 /** Search time limits a player can choose, in seconds; null searches until the optimum is proven. */
 export const TIME_LIMIT_CHOICES = [30, 60, 120, 300, null] as const;
 export type DeckTimeLimit = typeof TIME_LIMIT_CHOICES[number];
@@ -60,40 +62,58 @@ export function eventHasChallengeSongs(event: Pick<DeckEvent, "challengeMusics">
   return (event?.challengeMusics.length ?? 0) > 0;
 }
 
-/** Whether a goal is available for the given event (`challenge` / `challengeSkip` need challenge songs). */
+/** Whether an event defines at least one trial song (`MasterTryMusic`). */
+export function eventHasTrySongs(event: Pick<DeckEvent, "tryMusics"> | null | undefined): boolean {
+  return (event?.tryMusics?.length ?? 0) > 0;
+}
+
+/** Whether a goal is available for the given event (`challenge*` need challenge songs; `try*` need trial songs). */
 export function isGoalAvailableForEvent(
   goal: DeckGoal,
-  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+  event: Pick<DeckEvent, "challengeMusics" | "tryMusics"> | null | undefined,
 ): boolean {
-  return eventHasChallengeSongs(event) || (goal !== "challenge" && goal !== "challengeSkip");
+  if (goal === "challenge" || goal === "challengeSkip") return eventHasChallengeSongs(event);
+  if (goal === "try" || goal === "trySkip") return eventHasTrySongs(event);
+  return true;
 }
 
-/** Whether an event payoff venue is available for the given event (`challengeLive` / `challengeSkip` need challenge songs). */
+/** Whether an event payoff venue is available for the given event (`challenge*` / `try*` need event songs). */
 export function isVenueAvailableForEvent(
   venue: DeckVenue,
-  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+  event: Pick<DeckEvent, "challengeMusics" | "tryMusics"> | null | undefined,
 ): boolean {
-  return eventHasChallengeSongs(event) || (venue !== "challengeLive" && venue !== "challengeSkip");
+  if (venue === "challengeLive" || venue === "challengeSkip") return eventHasChallengeSongs(event);
+  if (venue === "tryLive" || venue === "trySkip") return eventHasTrySongs(event);
+  return true;
 }
 
-/** Return a patch that switches away from challenge goals/venues when the active event has no challenge songs. */
+/** Return a patch that switches away from challenge/try goals or venues when the active event has no such songs. */
 export function reconcileGoalForEvent(
   input: Pick<DeckGoalInput, "goal" | "venue">,
-  event: Pick<DeckEvent, "challengeMusics"> | null | undefined,
+  event: Pick<DeckEvent, "challengeMusics" | "tryMusics"> | null | undefined,
 ): Partial<DeckGoalInput> | null {
-  if (!event || eventHasChallengeSongs(event)) return null;
-  if (input.goal === "challenge" || input.goal === "challengeSkip") {
-    return { goal: "eventPoints", venue: "freeLive" };
+  if (!event) return null;
+  if (!eventHasChallengeSongs(event)) {
+    if (input.goal === "challenge" || input.goal === "challengeSkip") {
+      return { goal: "eventPoints", venue: "freeLive" };
+    }
+    if (isEventPayoffGoal(input.goal) && (input.venue === "challengeLive" || input.venue === "challengeSkip")) {
+      return { venue: "freeLive" };
+    }
   }
-  if (isEventPayoffGoal(input.goal) && (input.venue === "challengeLive" || input.venue === "challengeSkip")) {
-    return { venue: "freeLive" };
+  if (!eventHasTrySongs(event)) {
+    if (input.goal === "try" || input.goal === "trySkip") {
+      return { goal: "eventPoints", venue: "freeLive" };
+    }
+    if (isEventPayoffGoal(input.goal) && (input.venue === "tryLive" || input.venue === "trySkip")) {
+      return { venue: "freeLive" };
+    }
   }
   return null;
 }
 
-/** Return the common song attribute (`1..5` or `99`) when a challenge event sets one on all challenge songs; else `0`. */
-export function challengeEventMusicType(event: Pick<DeckEvent, "challengeMusics"> | null | undefined): number {
-  const musics = event?.challengeMusics;
+/** Return the common song attribute (`1..5` or `99`) when a list of event songs shares one; else `0`. */
+function sharedEventMusicType(musics: readonly DeckChallengeMusic[] | undefined): number {
   if (!musics || !musics.length) return 0;
   const types = new Set(
     musics
@@ -101,6 +121,16 @@ export function challengeEventMusicType(event: Pick<DeckEvent, "challengeMusics"
       .filter((t): t is number => typeof t === "number" && ((t >= 1 && t <= 5) || t === 99)),
   );
   return types.size === 1 ? [...types][0]! : 0;
+}
+
+/** Return the common song attribute (`1..5` or `99`) when a challenge event sets one on all challenge songs; else `0`. */
+export function challengeEventMusicType(event: Pick<DeckEvent, "challengeMusics"> | null | undefined): number {
+  return sharedEventMusicType(event?.challengeMusics);
+}
+
+/** Return the common song attribute (`1..5` or `99`) when a try event sets one on all trial songs; else `0`. */
+export function tryEventMusicType(event: Pick<DeckEvent, "tryMusics"> | null | undefined): number {
+  return sharedEventMusicType(event?.tryMusics);
 }
 export interface DeckArenaMusic { id: number; musicId: number }
 /** A master event as the deck page reads it; times are master dates with their server offset. */
@@ -112,6 +142,7 @@ export interface DeckEvent {
   /** The event item an event live yields, or null. */
   itemId: number | null;
   challengeMusics: readonly DeckChallengeMusic[];
+  tryMusics?: readonly DeckChallengeMusic[];
   /** Optional raw event effect rows used as a template for simulated/manual event bonus planning. */
   effects?: readonly DeckEventEffect[];
 }
@@ -146,9 +177,13 @@ export interface DeckGoalInput {
   difficulty: MusicDifficulty;
   /** `MasterChallengeMusic._id` of the chosen challenge song: the venue's, or the one that rates challenge points. */
   challengeMusicId: number | null;
+  /** `MasterTryMusic._id` of the chosen trial song. */
+  tryMusicId?: number | null;
   /** The difficulty of the challenge live that rates challenge points. */
   rateDifficulty: MusicDifficulty;
   venue: DeckVenue;
+  /** Teams returned per run (`1..100`, default `5`). */
+  resultCount?: number;
   arenaMusicId: number | null;
   /** 1.1.0.100+ Gekiso Arena league/regulation rule; null when Auto schedule has no active season/regulation. */
   arenaRule?: DeckArenaRule | null;
@@ -201,11 +236,18 @@ export interface DeckGoalInput {
 }
 
 export const defaultDeckGoalInput = (goal: DeckGoal = DEFAULT_DECK_GOAL): DeckGoalInput => ({
-  goal, aggregation: "expected", rewards: defaultRewardPlan(), musicId: null, difficulty: "expert", challengeMusicId: null, rateDifficulty: "expert", venue: "freeLive", boosts: 0, challengePoints: 200, timeLimit: DEFAULT_TIME_LIMIT,
+  goal, aggregation: "expected", rewards: defaultRewardPlan(), musicId: null, difficulty: "expert", challengeMusicId: null, tryMusicId: null, rateDifficulty: "expert", venue: "freeLive", boosts: 0, challengePoints: 200, resultCount: RECOMMENDATION_COUNT, timeLimit: DEFAULT_TIME_LIMIT,
   arenaMusicId: null,
   playMode: "accuracy", missEvery: 0,
   greatPercent: 0, justPercent: 100, powerSong: false, eventParameter: true, othersAverageScore: null,
 });
+
+/** Effective Top-K result count (`1..MAX_RESULT_COUNT`). */
+export function effectiveResultCount(input: Partial<Pick<DeckGoalInput, "resultCount">>, overrideTeams?: number): number {
+  const raw = overrideTeams ?? input.resultCount ?? RECOMMENDATION_COUNT;
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return RECOMMENDATION_COUNT;
+  return Math.min(MAX_RESULT_COUNT, Math.max(1, Math.trunc(raw)));
+}
 
 /** The solver goal kind a goal input runs as. */
 export function solverGoalKind(input: Pick<DeckGoalInput, "goal" | "venue">): string {
@@ -213,11 +255,13 @@ export function solverGoalKind(input: Pick<DeckGoalInput, "goal" | "venue">): st
     case "battle": return "battleLive";
     case "mission": return "missionLive";
     case "arena": return "arenaLive";
-    case "skip": case "challengeSkip": return "skip";
+    case "skip": case "challengeSkip": case "trySkip": return "skip";
     case "free": return "freeLive";
     case "power": return "power";
     case "challenge": return "challengeLive";
-    case "challengePoints": case "eventPoints": case "eventItems": return input.venue === "challengeSkip" ? "skip" : input.venue;
+    case "try": return "tryLive";
+    case "challengePoints": case "eventPoints": case "eventItems":
+      return input.venue === "challengeSkip" || input.venue === "trySkip" ? "skip" : input.venue;
   }
 }
 /** The solver metric kind, or null for power: the event payoff of event goals, otherwise the score. */
@@ -227,12 +271,13 @@ export function solverMetricKind(goal: DeckGoal): string | null {
 /** Whether the goal input plays a live with Gekisou sections. */
 export const playsGekisou = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean => ["battleLive", "missionLive", "arenaLive"].includes(solverGoalKind(input));
 export const isChallengeInput = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean => input.goal === "challenge" || input.goal === "challengeSkip" || isEventPayoffGoal(input.goal) && ["challengeLive", "challengeSkip"].includes(input.venue);
+export const isTryInput = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean => input.goal === "try" || input.goal === "trySkip" || isEventPayoffGoal(input.goal) && ["tryLive", "trySkip"].includes(input.venue);
 export const isNetworkInput = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean => ["battleLive", "arenaLive"].includes(solverGoalKind(input));
 /** Whether the goal input reads a play style (a played live; not power or a skip). */
 export const readsAccuracy = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean => !["power", "skip"].includes(solverGoalKind(input));
 /** Whether a goal supports optimizing one shared formation for average score across all songs. */
 export const supportsCrossSongMean = (input: Pick<DeckGoalInput, "goal" | "venue">): boolean =>
-  !isEventPayoffGoal(input.goal) && ["freeLive", "challengeLive", "battleLive", "missionLive"].includes(solverGoalKind(input));
+  !isEventPayoffGoal(input.goal) && ["freeLive", "challengeLive", "tryLive", "battleLive", "missionLive"].includes(solverGoalKind(input));
 /** Retain the objective preference for supported non-Gekisou played lives. */
 export const effectiveAggregation = (input: Pick<DeckGoalInput, "goal" | "venue"> & Partial<Pick<DeckGoalInput, "aggregation" | "arenaRule" | "allSongs" | "multiSongMode">>): DeckAggregation =>
   readsAccuracy(input)
@@ -519,7 +564,7 @@ export function computesGoal(capabilities: DeckSolverCapabilities, goal: DeckGoa
 }
 
 /** What the goal input still needs before it can run. */
-export type DeckGoalGap = "song" | "challengeSong" | "event" | "eventItem" | "arenaSong" | "arenaSchedule" | "play" | "rewardMix" | "rateSong" | null;
+export type DeckGoalGap = "song" | "challengeSong" | "trySong" | "event" | "eventItem" | "arenaSong" | "arenaSchedule" | "play" | "rewardMix" | "rateSong" | null;
 export function goalGap(input: DeckGoalInput, event: DeckEvent | null): DeckGoalGap {
   if (isEventGoal(input.goal) && !event) return "event";
   const layout = rewardLayoutOf(input);
@@ -540,6 +585,7 @@ export function goalGap(input: DeckGoalInput, event: DeckEvent | null): DeckGoal
   if (input.allSongs && kind !== "power") return null;
   if (kind === "arenaLive") return input.arenaMusicId === null ? "arenaSong" : null;
   if (isChallengeInput(input)) return input.challengeMusicId !== null && event?.challengeMusics.some(row => row.id === input.challengeMusicId) ? null : "challengeSong";
+  if (isTryInput(input)) return input.tryMusicId != null && event?.tryMusics?.some(row => row.id === input.tryMusicId) ? null : "trySong";
   if (kind === "power") return input.powerSong && input.musicId === null ? "song" : null;
   return input.musicId === null ? "song" : null;
 }
@@ -601,7 +647,7 @@ export function challengeRateRequest(input: DeckGoalInput, context: DeckRecommen
  * takes its `worth` from the answer to `challengeRateRequest`.
  */
 export function recommendationRequest(input: DeckGoalInput, context: DeckRecommendationContext,
-  options: { worth?: ChallengeWorth | null; teams?: number; songScope?: { field: "musicIds" | "challengeMusicIds" | "arenaMusicIds"; ids: readonly number[] } } = {}): string {
+  options: { worth?: ChallengeWorth | null; teams?: number; songScope?: { field: "musicIds" | "challengeMusicIds" | "tryMusicIds" | "arenaMusicIds"; ids: readonly number[] } } = {}): string {
   if (input.goal === "challengePoints" && ["challengeLive", "challengeSkip"].includes(input.venue)) throw new Error("Challenge Live spends challenge points; choose an ordinary venue to earn them");
   const gap = goalGap(input, context.event);
   if (gap) throw new Error(`The goal still needs: ${gap}`);
@@ -676,7 +722,14 @@ export function recommendationRequest(input: DeckGoalInput, context: DeckRecomme
     }
     case "freeLive": goal = `{"kind":"freeLive",${song},${play}}`; break;
     case "challengeLive": goal = `{"kind":"challengeLive","challengeMusicId":${input.challengeMusicId},"difficulty":${JSON.stringify(input.difficulty)},${play}}`; break;
-    case "skip": goal = isChallengeInput(input) ? `{"kind":"skip","challengeMusicId":${input.challengeMusicId},"difficulty":${JSON.stringify(input.difficulty)}}` : `{"kind":"skip",${song}}`; break;
+    case "tryLive": goal = `{"kind":"tryLive"${options.songScope ? "" : `,"tryMusicId":${input.tryMusicId ?? null}`},"difficulty":${JSON.stringify(input.difficulty)},${play}}`; break;
+    case "skip":
+      goal = isChallengeInput(input)
+        ? `{"kind":"skip","challengeMusicId":${input.challengeMusicId},"difficulty":${JSON.stringify(input.difficulty)}}`
+        : isTryInput(input)
+          ? `{"kind":"skip"${options.songScope ? "" : `,"tryMusicId":${input.tryMusicId ?? null}`},"difficulty":${JSON.stringify(input.difficulty)}}`
+          : `{"kind":"skip",${song}}`;
+      break;
     default: goal = `{"kind":"power"${input.powerSong ? `,"musicId":${input.musicId}` : ""},"eventParameter":${input.eventParameter && !!event}}`;
   }
   if (options.songScope) {
@@ -725,6 +778,6 @@ export function recommendationRequest(input: DeckGoalInput, context: DeckRecomme
     : "";
   parts.push(`"eventIds":[${event && usesEventData(input) ? event.id : ""}]`,
     `"constraints":{"leader":${leaderJson},"includeMembers":[${ids(includeMembers).join(",")}]${requiredSnapsPart},"excludeMembers":[${ids(excludeMembers).join(",")}],"excludeSnaps":[${ids(excludeSnaps).join(",")}],"noSnaps":${noSnaps === true ? "true" : "false"}${missionPart}}`,
-    `"k":${options.teams ?? RECOMMENDATION_COUNT}`, `"limits":{"timeLimitMs":${input.timeLimit === null ? "null" : input.timeLimit * 1000}}`);
+    `"k":${effectiveResultCount(input, options.teams)}`, `"limits":{"timeLimitMs":${input.timeLimit === null ? "null" : input.timeLimit * 1000}}`);
   return `{${parts.join(",")}}`;
 }
