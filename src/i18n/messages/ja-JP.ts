@@ -3268,6 +3268,8 @@ export const jaJP = {
     unavailable: "記事を読み込めませんでした。しばらくしてからもう一度お試しください。",
     original: "原文を読む",
     archive: "記事一覧",
+    readMore: "全文を読む",
+    collapse: "折りたたむ",
   },
   seo: {
     blog: {

@@ -72,6 +72,9 @@ describe("home blog", () => {
       expect(html).not.toContain("Article 1");
       const page = renderToStaticMarkup(await BlogServerPage({ locale: "en-US" }));
       expect(page).toContain('id="post-5"');
+      expect(page).toContain('aria-expanded="false"');
+      expect(page).toContain('id="post-5-body" hidden=""');
+      expect(page).toContain("Read more");
       expect(page).toContain(`href="${blogSource.post(5)}"`);
       expect(page).toContain("<h3");
       expect(page).toContain("<ol");

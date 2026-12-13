@@ -3222,6 +3222,8 @@ export const koKR = {
     unavailable: "블로그 글을 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.",
     original: "원문 보기",
     archive: "전체 글 보기",
+    readMore: "전문 보기",
+    collapse: "접기",
   },
   seo: {
     blog: {

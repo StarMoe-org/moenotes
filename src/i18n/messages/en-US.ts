@@ -3233,6 +3233,8 @@ export const enUS = {
     unavailable: "Blog posts couldn’t be loaded. Please try again later.",
     original: "Read original",
     archive: "Post archive",
+    readMore: "Read more",
+    collapse: "Collapse",
   },
   seo: {
     blog: {
