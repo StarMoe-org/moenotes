@@ -8,12 +8,12 @@ import {
 } from "../src/i18n/announcements/joint-statement";
 
 describe("joint statement site notice", () => {
-  test("stays active through 2026-12-15 23:59 UTC+8 and expires at midnight", () => {
-    expect(isJointStatementNoticeActive(Date.parse("2026-12-13T22:00:00+08:00"))).toBe(true);
-    expect(isJointStatementNoticeActive(Date.parse("2026-12-15T23:59:00+08:00"))).toBe(true);
-    expect(isJointStatementNoticeActive(Date.parse("2026-12-15T23:59:59+08:00"))).toBe(true);
-    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T00:00:00+08:00"))).toBe(false);
-    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T00:00:01+08:00"))).toBe(false);
+  test("stays active until 2026-12-16 08:00 UTC+8 and expires at that time", () => {
+    expect(isJointStatementNoticeActive(Date.parse("2026-12-14T02:20:00+08:00"))).toBe(true);
+    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T07:59:00+08:00"))).toBe(true);
+    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T07:59:59+08:00"))).toBe(true);
+    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T08:00:00+08:00"))).toBe(false);
+    expect(isJointStatementNoticeActive(Date.parse("2026-12-16T08:00:01+08:00"))).toBe(false);
   });
 
   test("resolves localized copy for core locales and falls back to en-US for others", () => {

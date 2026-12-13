@@ -8,8 +8,8 @@ export interface JointStatementNotice {
 
 export const JOINT_STATEMENT_POST_NUMBER = 1;
 
-// Active through 2026-12-15 23:59 (UTC+8); stops at 2026-12-16 00:00 (UTC+8).
-export const JOINT_STATEMENT_POPUP_END_MS = Date.parse("2026-12-16T00:00:00+08:00");
+// Active until 2026-12-16 08:00 (UTC+8).
+export const JOINT_STATEMENT_POPUP_END_MS = Date.parse("2026-12-16T08:00:00+08:00");
 
 const zhCN: JointStatementNotice = {
   title: "東雪（Exmeaning）与 Haneoka 团队的联合声明与致歉",
