@@ -1,5 +1,5 @@
 import SectionHeading, { SectionLink } from "@/components/shared/SectionHeading";
-import type { AppLocale } from "@/config/locales";
+import { HTML_LANG, type AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import type { BlogFeed } from "@/lib/home/blog";
@@ -20,7 +20,12 @@ export default function HomeBlog({ locale, feed }: { locale: AppLocale; feed: Bl
               <time dateTime={post.published} className="shrink-0 text-caption tabular-nums text-muted">
                 {date.format(new Date(post.published.slice(0, 10)))}
               </time>
-              <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{post.title}</span>
+              <span
+                lang={post.contentLocale && post.contentLocale !== locale ? HTML_LANG[post.contentLocale] : undefined}
+                className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]"
+              >
+                {post.title}
+              </span>
             </a>
           </li>
         ))}

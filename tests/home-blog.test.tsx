@@ -5,7 +5,7 @@ import HomeLayoutEditor from "../src/components/home/HomeLayoutEditor";
 import HomeUpdates from "../src/components/home/HomeUpdates";
 import { setBuildFetchTransportForTests } from "../src/lib/build/fetch";
 import { blogSource } from "../src/config/site";
-import { getBlogFeed, getHomeBlogFeed, parseBlogFeed } from "../src/lib/home/blog";
+import { getBlogFeed, getHomeBlogFeed, normalizeBlogLocale, parseBlogFeed } from "../src/lib/home/blog";
 import BlogServerPage from "../src/server-pages/BlogServerPage";
 import { defaultHomeLayout, homeModuleRows, moveHomeModule, normalizeHomeLayout, toggleHomeModule } from "../src/lib/home/layout";
 import type { RewardEntrySummary } from "../src/lib/rewards/data";
@@ -49,7 +49,8 @@ describe("home blog", () => {
     const calls: string[] = [];
     const issue = (number: number) => ({
       number, title: `Article ${number}`, labels: [{ name: "published" }], created_at: post(number).date_published,
-      body_text: "First line\n\n<script>not HTML</script>", html_url: "https://example.org/other",
+      body: "First line\n\n## Section\n\n1. One\n2. **Two**\n\n[Safe](https://bdon.moe) [Bad](javascript:alert(1))\n\n<script>not HTML</script>",
+      html_url: "https://example.org/other",
     });
     let issues: unknown[] = [
       ...[2, 1, 3, 5, 4].map(issue), { ...issue(6), labels: [] }, { ...issue(7), pull_request: {} },
@@ -62,8 +63,8 @@ describe("home blog", () => {
         calls.push(String(input), new Headers(init?.headers).get("accept") ?? "");
         return Response.json(issues);
       });
-      const [blog, home] = await Promise.all([getBlogFeed(), getHomeBlogFeed()]);
-      expect(calls).toEqual([blogSource.issues, "application/vnd.github.text+json"]);
+      const [blog, home] = await Promise.all([getBlogFeed("en-US"), getHomeBlogFeed("ja-JP")]);
+      expect(calls).toEqual([blogSource.issues, "application/vnd.github+json"]);
       expect(blog?.posts).toHaveLength(5);
       expect(home?.posts.map((entry) => entry.title)).toEqual(["Article 5", "Article 4", "Article 3", "Article 2"]);
       const html = renderToStaticMarkup(<HomeBlog locale="ja-JP" feed={home!} />);
@@ -72,12 +73,17 @@ describe("home blog", () => {
       const page = renderToStaticMarkup(await BlogServerPage({ locale: "en-US" }));
       expect(page).toContain('id="post-5"');
       expect(page).toContain(`href="${blogSource.post(5)}"`);
+      expect(page).toContain("<h3");
+      expect(page).toContain("<ol");
+      expect(page).toContain("<strong");
+      expect(page).toContain('href="https://bdon.moe/"');
+      expect(page).not.toContain('href="javascript:alert(1)"');
       expect(page).toContain("&lt;script&gt;not HTML&lt;/script&gt;");
       expect(page).not.toContain("example.org/other");
       expect(page).toContain("Article 1");
       issues = [];
       setSystemTime(now + 301_000);
-      expect(await getHomeBlogFeed()).toBeNull();
+      expect(await getHomeBlogFeed("en-US")).toBeNull();
       expect(renderToStaticMarkup(await BlogServerPage({ locale: "en-US" }))).toContain("No posts yet.");
       setBuildFetchTransportForTests(async () => new Response(null, { status: 503 }));
       setSystemTime(now + 602_000);
@@ -90,11 +96,129 @@ describe("home blog", () => {
     }
   });
 
+  test("resolves multilingual issue sections per locale, shares one fetch and applies fallback rules", async () => {
+    const previous = process.env.MOENOTES_BLOG_FEED_URL;
+    const now = Date.now() + 900_000;
+    let fetches = 0;
+    const multilingualBody = [
+      "<!-- locale:zh-CN -->",
+      "# 简体标题",
+      "",
+      "简体正文。",
+      "",
+      "---",
+      "",
+      "<!-- locale:zh-TW -->",
+      "# 繁體標題",
+      "",
+      "繁體正文。",
+      "",
+      "---",
+      "",
+      "<!-- locale:en -->",
+      "# English Title",
+      "",
+      "## Section I",
+      "",
+      "English paragraph.",
+      "",
+      "1. First item",
+      "2. Second item",
+      "",
+      "**Signature**",
+      "",
+      "---",
+      "",
+      "<!-- lang:ja -->",
+      "# 日本語タイトル",
+      "",
+      "日本語本文。",
+    ].join("\n");
+
+    const zhOnlyBody = [
+      "<!-- locale:zh -->",
+      "# 仅简体文章",
+      "",
+      "只有简体中文。",
+    ].join("\n");
+
+    try {
+      delete process.env.MOENOTES_BLOG_FEED_URL;
+      setSystemTime(now);
+      setBuildFetchTransportForTests(async () => {
+        fetches += 1;
+        return Response.json([
+          {
+            number: 1,
+            title: "Fallback Issue Title",
+            labels: [{ name: "published" }],
+            created_at: "2026-12-13T14:00:00Z",
+            body: multilingualBody,
+          },
+          {
+            number: 2,
+            title: "Fallback Second Title",
+            labels: [{ name: "published" }],
+            created_at: "2026-12-12T14:00:00Z",
+            body: zhOnlyBody,
+          },
+        ]);
+      });
+
+      expect(normalizeBlogLocale("zh")).toBe("zh-CN");
+      expect(normalizeBlogLocale("ZH_TW")).toBe("zh-TW");
+      expect(normalizeBlogLocale("en")).toBe("en-US");
+      expect(normalizeBlogLocale("ja-JP")).toBe("ja-JP");
+      expect(normalizeBlogLocale("ko")).toBe("ko-KR");
+      expect(normalizeBlogLocale("unknown-xx")).toBeNull();
+
+      const zhFeed = await getBlogFeed("zh-CN");
+      const twFeed = await getBlogFeed("zh-TW");
+      const enFeed = await getBlogFeed("en-US");
+      const jaFeed = await getBlogFeed("ja-JP");
+      const koFeed = await getBlogFeed("ko-KR");
+      const frFeed = await getBlogFeed("fr-FR");
+
+      expect(fetches).toBe(1);
+      expect(zhFeed?.posts[0]?.title).toBe("简体标题");
+      expect(zhFeed?.posts[0]?.body).toBe("简体正文。");
+      expect(zhFeed?.posts[0]?.contentLocale).toBe("zh-CN");
+      expect(twFeed?.posts[0]?.title).toBe("繁體標題");
+      expect(enFeed?.posts[0]?.title).toBe("English Title");
+      expect(enFeed?.posts[0]?.body).not.toContain("# English Title");
+      expect(enFeed?.posts[0]?.body).not.toContain("---");
+      expect(jaFeed?.posts[0]?.title).toBe("日本語タイトル");
+      // Missing ko-KR and non-core fr-FR both fall back to en-US.
+      expect(koFeed?.posts[0]?.title).toBe("English Title");
+      expect(koFeed?.posts[0]?.contentLocale).toBe("en-US");
+      expect(frFeed?.posts[0]?.title).toBe("English Title");
+      expect(frFeed?.posts[0]?.contentLocale).toBe("en-US");
+      // Missing zh-TW falls back to zh-CN.
+      expect(twFeed?.posts[1]?.title).toBe("仅简体文章");
+      expect(twFeed?.posts[1]?.contentLocale).toBe("zh-CN");
+
+      const frHtml = renderToStaticMarkup(await BlogServerPage({ locale: "fr-FR" }));
+      expect(frHtml).toContain('lang="en-US"');
+      expect(frHtml).toContain("English Title");
+      expect(frHtml).toContain("<h3");
+      expect(frHtml).toContain("Section I");
+      expect(frHtml).toContain("<ol");
+      expect(frHtml).toContain("Signature");
+      expect(frHtml).not.toContain("简体标题");
+      expect(frHtml).not.toContain("<hr");
+    } finally {
+      setSystemTime();
+      if (previous === undefined) delete process.env.MOENOTES_BLOG_FEED_URL;
+      else process.env.MOENOTES_BLOG_FEED_URL = previous;
+      setBuildFetchTransportForTests(undefined);
+    }
+  });
+
   test("supports a JSON Feed override, coalesces requests and tolerates unavailable or oversized feeds", async () => {
     const previous = process.env.MOENOTES_BLOG_FEED_URL;
     const calls: string[] = [];
     const items = [...feed.items];
-    const now = Date.now();
+    const now = Date.now() + 1_800_000;
     let signal: AbortSignal | null | undefined;
     try {
       setSystemTime(now);

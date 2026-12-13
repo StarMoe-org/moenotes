@@ -1062,7 +1062,7 @@ async function renderComponentMarkdown(
     }
 
     case "blog": {
-      const feed = await getBlogFeed();
+      const feed = await getBlogFeed(locale);
       const out = [`# ${defaultTitle}`, ""];
       if (!feed?.posts.length) out.push(t(locale, feed ? "blog.empty" : "blog.unavailable"));
       for (const post of feed?.posts ?? []) {
