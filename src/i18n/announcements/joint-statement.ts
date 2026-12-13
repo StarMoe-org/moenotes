@@ -24,19 +24,19 @@ const zhTW: JointStatementNotice = {
 };
 
 const enUS: JointStatementNotice = {
-  title: "Joint Statement and Apology by Exmeaning and the Haneoka Team",
+  title: "Joint Statement and Apology from Exmeaning and the Haneoka Team",
   viewDetails: "View details",
   close: "Close",
 };
 
 const jaJP: JointStatementNotice = {
-  title: "Exmeaning と Haneoka チームによる共同声明とお詫び",
+  title: "Exmeaning および Haneoka チームによる共同声明とお詫び",
   viewDetails: "詳細を見る",
   close: "閉じる",
 };
 
 const koKR: JointStatementNotice = {
-  title: "Exmeaning과 Haneoka 팀의 공동 성명 및 사과",
+  title: "Exmeaning 및 Haneoka 팀 공동 성명 및 사과문",
   viewDetails: "자세히 보기",
   close: "닫기",
 };
