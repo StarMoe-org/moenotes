@@ -24,7 +24,7 @@ export default async function HomeServerPage({ locale }: { locale: AppLocale }) 
     getBuildMusic(locale),
     getBuildCards(locale),
     getBuildSupportCards(locale),
-    getHomeBlogFeed(),
+    getHomeBlogFeed(locale),
   ]);
 
   const slides = pickFacet(data, ["slides"]);

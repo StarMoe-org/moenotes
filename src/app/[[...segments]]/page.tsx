@@ -26,6 +26,7 @@ interface CatchAllPageProps {
 }
 
 const ENTITY_DETAIL_COMPONENTS = new Set([
+  "blog-detail",
   "card-detail",
   "support-card-detail",
   "song-detail",

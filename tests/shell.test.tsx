@@ -65,6 +65,10 @@ describe("site navigation", () => {
       expect(links.filter(([tag]) => tag.includes('aria-current="page"')).map(([, href]) => href)).toEqual([pathname]);
       expect(html).toContain(`>${t(locale, "nav.blog")}<`);
       expect(buildHeaderCrumbs(pathname, locale).map((crumb) => crumb.label)).toEqual([t(locale, "nav.blog")]);
+      const detailPath = localizePath("/blog/1", locale);
+      const detailSidebar = renderToString(<Sidebar locale={locale} pathname={detailPath} />);
+      expect(detailSidebar).toContain(`href="${pathname}"`);
+      expect(buildHeaderCrumbs("/blog/1", locale, { label: "Post 1" }).map((crumb) => crumb.label)).toEqual([t(locale, "nav.blog"), "Post 1"]);
     }
   });
 

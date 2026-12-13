@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { getAssetUrl } from "@/lib/assets/url";
 import { getCardFullUrl, type CardRarity, type CardType } from "@/lib/cards/assets";
+import { blogExcerpt, getBlogPost } from "@/lib/home/blog";
 import { getSupportCardFullUrl } from "@/lib/support-cards/assets";
 import {
   getBuildCardDetail,
@@ -635,6 +636,17 @@ export async function resolveEntitySeo(
           sections: detail.topic.body.text ? [{ title: "Guide", items: [detail.topic.body.text] }] : [],
           links: [{ label: t(locale, "nav.items.help"), href: localizePath(getRoutePathById("help"), locale) }],
         },
+      };
+    }
+
+    case "blog-detail": {
+      const postId = Number(paramId);
+      const post = await getBlogPost(postId, locale);
+      if (!post) return null;
+      const summary = truncateText(blogExcerpt(post.body, 220) || post.title);
+      return {
+        meta: { title: post.title, description: summary || post.title },
+        semantic: null,
       };
     }
 
