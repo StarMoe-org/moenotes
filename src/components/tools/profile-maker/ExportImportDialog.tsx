@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { memo, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Switch from "@mui/material/Switch";
 import Modal from "@/components/shared/Modal";
 import type { GameServer } from "@/config/servers";
@@ -49,7 +49,7 @@ export interface ExportImportDialogProps {
   strings: ProfileMakerStrings;
 }
 
-export default function ExportImportDialog({
+export default memo(function ExportImportDialog({
   isOpen,
   onClose,
   document: doc,
@@ -272,6 +272,7 @@ export default function ExportImportDialog({
       title={strings.exportImportTitle}
       closeLabel={strings.close}
       size="md"
+      historyNavigation={false}
     >
       <div className="flex flex-col gap-4">
         <div role="tablist" className="tabs">
@@ -469,4 +470,4 @@ export default function ExportImportDialog({
       </div>
     </Modal>
   );
-}
+});

@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import dynamic from "next/dynamic";
 import Modal from "@/components/shared/Modal";
 import Popover from "@/components/shared/Popover";
 import { Icon } from "@/components/shared/icons";
@@ -46,13 +45,10 @@ import type {
   ProfileTextAlign,
 } from "@/types/profile-maker";
 import AssetPickerPanel from "./AssetPickerPanel";
+import ExportImportDialog from "./ExportImportDialog";
 import LayerInspectorPanel from "./LayerInspectorPanel";
 import LayerListPanel from "./LayerListPanel";
 import ProfileCanvasViewport from "./ProfileCanvasViewport";
-
-const ExportImportDialog = dynamic(() => import("./ExportImportDialog"), {
-  ssr: false,
-});
 
 export interface ProfileMakerStrings {
   toolbarAriaLabel: string;
@@ -573,6 +569,11 @@ export default function ProfileMakerTool({
     strings.copyPngUnsupported,
     strings.exportPartialWarning,
   ]);
+
+  const dialogDocumentRef = useRef(state.document);
+  if (exportImportOpen) {
+    dialogDocumentRef.current = state.document;
+  }
 
   const atLayerLimit = state.document.layers.length >= PROFILE_MAX_ITEMS;
   const zoomPercent = Math.round(state.viewport.zoom * 100);
@@ -1254,6 +1255,7 @@ export default function ProfileMakerTool({
         title={strings.resetConfirmTitle}
         closeLabel={strings.close}
         size="sm"
+        historyNavigation={false}
       >
         <div className="flex flex-col gap-4">
           <p className="text-sm text-ink">{strings.resetConfirmMessage}</p>
@@ -1281,20 +1283,18 @@ export default function ProfileMakerTool({
         </div>
       </Modal>
 
-      {/* Export / Import dialog (lazy-loaded on demand) */}
-      {exportImportOpen && (
-        <ExportImportDialog
-          isOpen={exportImportOpen}
-          onClose={handleCloseExportImport}
-          document={state.document}
-          imageLoader={imageLoader}
-          resolvedCatalog={resolvedCatalog}
-          server={server}
-          resolveSourceUrl={resolveSourceUrl}
-          onImportDocument={handleImportDocument}
-          strings={strings}
-        />
-      )}
+      {/* Export / Import dialog (pre-mounted & memoized when closed for instant open) */}
+      <ExportImportDialog
+        isOpen={exportImportOpen}
+        onClose={handleCloseExportImport}
+        document={dialogDocumentRef.current}
+        imageLoader={imageLoader}
+        resolvedCatalog={resolvedCatalog}
+        server={server}
+        resolveSourceUrl={resolveSourceUrl}
+        onImportDocument={handleImportDocument}
+        strings={strings}
+      />
     </div>
   );
 }
