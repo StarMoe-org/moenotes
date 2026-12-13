@@ -17,28 +17,27 @@ import { useOverlayLayer } from "@/lib/overlay/use-overlay-layer";
 import { buildDynamicPath, getRoutePathById } from "@/lib/route/registry";
 import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/storage/safe-storage";
 
+export function shouldShowJointStatementNotice(
+  pathname: string,
+  dismissed: boolean,
+  now: number = Date.now(),
+): boolean {
+  return pathname === getRoutePathById("home") && !dismissed && isJointStatementNoticeActive(now);
+}
+
 export default function SiteNoticeDialog({ locale, pathname }: { locale: AppLocale; pathname: string }) {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const actionRef = useRef<HTMLAnchorElement>(null);
-  const blogPath = getRoutePathById("blog");
   const notice = getJointStatementNotice(locale);
   const noticeLocale = jointStatementNoticeLocale(locale);
   const detailHref = localizePath(buildDynamicPath(getRoutePathById("blog-detail"), { id: String(JOINT_STATEMENT_POST_NUMBER) }), locale);
 
   useEffect(() => {
     setMounted(true);
-    if (pathname === blogPath || pathname.startsWith(`${blogPath}/`)) {
-      setOpen(false);
-      return;
-    }
-    if (!isJointStatementNoticeActive()) {
-      setOpen(false);
-      return;
-    }
-    if (safeGetLocalStorage(storageKeys.jointStatementNoticeDismissed) === "1") return;
-    setOpen(true);
-  }, [blogPath, pathname]);
+    const dismissed = safeGetLocalStorage(storageKeys.jointStatementNoticeDismissed) === "1";
+    setOpen(shouldShowJointStatementNotice(pathname, dismissed));
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;

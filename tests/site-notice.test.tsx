@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import SiteNoticeDialog from "../src/components/shell/SiteNoticeDialog";
+import SiteNoticeDialog, { shouldShowJointStatementNotice } from "../src/components/shell/SiteNoticeDialog";
 import {
   getJointStatementNotice,
   isJointStatementNoticeActive,
@@ -28,6 +28,17 @@ describe("joint statement site notice", () => {
     expect(getJointStatementNotice("ko-KR").viewDetails).toBe("자세히 보기");
     expect(jointStatementNoticeLocale("fr-FR")).toBe("en-US");
     expect(getJointStatementNotice("fr-FR")).toEqual(getJointStatementNotice("en-US"));
+  });
+
+  test("only opens on the home page while active and not dismissed", () => {
+    const activeTime = Date.parse("2026-12-14T02:35:00+08:00");
+    const expiredTime = Date.parse("2026-12-16T08:00:00+08:00");
+    expect(shouldShowJointStatementNotice("/", false, activeTime)).toBe(true);
+    expect(shouldShowJointStatementNotice("/", true, activeTime)).toBe(false);
+    expect(shouldShowJointStatementNotice("/", false, expiredTime)).toBe(false);
+    expect(shouldShowJointStatementNotice("/blog", false, activeTime)).toBe(false);
+    expect(shouldShowJointStatementNotice("/blog/1", false, activeTime)).toBe(false);
+    expect(shouldShowJointStatementNotice("/cards", false, activeTime)).toBe(false);
   });
 
   test("renders nothing on the server so cached HTML never freezes an open dialog", () => {
