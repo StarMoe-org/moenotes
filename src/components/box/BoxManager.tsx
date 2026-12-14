@@ -249,11 +249,11 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
       <div className="cb-save-context"><span className={`cb-save-status ${mode === "temporary" ? "is-temporary" : ""}`} role="status" aria-live="polite"><CollectionIcon name={mode === "local" ? "check" : "storage"} />{collection(busy ? "saving" : mode === "local" ? "saved" : "temporary")}</span><span>{collection("updated", { date: new Date(box.updatedAt).toLocaleDateString(locale) })}</span></div>
       <div className="cb-collection-actions">
         {onImportSave && !view && <button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={onImportSave}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button>}
-        {onRecognize && !view && <button type="button" className={onImportSave ? "cb-secondary-action" : "dw-primary cb-import-action"} disabled={busy} onClick={onRecognize}><CollectionIcon name="image" />{tr("screenshotImport")}</button>}
-        {onGuide && !view && <button type="button" className="cb-secondary-action" onClick={onGuide}><CollectionIcon name="guide" />{collection("guide")}</button>}
         {!view && <button type="button" className="cb-secondary-action" disabled={busy || submitting} onClick={openAdding}><CollectionIcon name="add" />{tr("addCardsAction")}</button>}
+        {onRecognize && !view && <button type="button" className={onImportSave ? "cb-secondary-action" : "dw-primary cb-import-action"} disabled={busy} onClick={onRecognize}><CollectionIcon name="image" />{tr("screenshotImport")}</button>}
         {!view && <button type="button" className="cb-secondary-action" disabled={busy} onClick={() => file.current?.click()}><CollectionIcon name="import" />{tr("importCardBoxAction")}</button>}
-        <CollectionActionMenu locale={locale} busy={busy} onAdd={view ? undefined : openAdding} onExport={exportBox} onImport={view ? undefined : () => file.current?.click()} onStorage={onStorage} onDelete={onDelete} />
+        {onGuide && !view && <button type="button" className="cb-secondary-action" onClick={onGuide}><CollectionIcon name="guide" />{collection("guide")}</button>}
+        <CollectionActionMenu locale={locale} busy={busy} onExport={exportBox} onImport={view ? undefined : () => file.current?.click()} onStorage={onStorage} onDelete={onDelete} />
       </div>
     </div>
     {notice}

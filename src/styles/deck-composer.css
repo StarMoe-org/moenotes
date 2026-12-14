@@ -179,6 +179,7 @@
 .dc-team-body { min-width: 0; scroll-margin-top: calc(var(--app-bar-height, 64px) + 40px); }
 .dc-empty-team { display: grid; gap: 4px; padding-block: 16px; border-top: 1px solid var(--divider); }
 .dc-empty-team p { max-width: 60ch; color: var(--muted); }
+.dc-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .dc-stage { width: 100%; min-width: 0; overflow: hidden; }
 .dc-stage .mn-cd-native-formation-art { width: 100%; min-width: 0; }
 .dr-result, .dr-team-body, .dr-status, .dr-orders, .dr-timing, .dr-timing-guide-body, .dr-timing-window, .dc-bulk-skills {

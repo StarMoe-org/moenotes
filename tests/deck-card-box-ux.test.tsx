@@ -51,7 +51,20 @@ describe("deck card-box UX", () => {
     expect(html).toContain('<strong>0</strong><span>Members</span>');
     expect(html).toContain('<strong>1</strong><span>Snaps</span>');
     expect(html).toContain(t("en-US", "deckWorkspace.solver.membersRequired"));
+    expect(html).toContain(t("en-US", "deckWorkspace.composer.emptyTitleMembers"));
+    expect(html).toContain(t("en-US", "deckWorkspace.composer.emptyDescriptionSnapsOnly"));
     expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*>[\s\S]*?Build team<\/button>/);
+  });
+
+  test("an empty result panel offers manual entry and both import paths", () => {
+    const html = renderThemed(<DeckWorkspace locale="en-US" page="deck" servers={["tw"]} members={[]} snaps={[]} songs={[]} />);
+    expect(html).toContain(t("en-US", "deckWorkspace.composer.emptyDescription"));
+    const start = html.indexOf('class="dc-empty-team"');
+    expect(start).toBeGreaterThan(-1);
+    const panel = html.slice(start, html.indexOf("</section>", start));
+    expect(panel).toContain(t("en-US", "deckWorkspace.addCardsAction"));
+    expect(panel).toContain(t("en-US", "deckWorkspace.gameSave.importAction"));
+    expect(panel).toContain(t("en-US", "deckWorkspace.screenshotImport"));
   });
 
   test("the manager exposes batch add and card-box import, while a linked view stays read-only", () => {
@@ -118,9 +131,11 @@ describe("deck card-box UX", () => {
     expect(writes).toBe(1);
   });
 
-  test("batch-add and Snap-only guidance copy exists in all five core locales", () => {
+  test("batch-add and empty-state guidance copy exists in all five core locales", () => {
     const locales = ["zh-CN", "zh-TW", "ja-JP", "en-US", "ko-KR"] as const;
-    const keys = ["addCardsAction", "addCardsSelectedCount", "addCardsConfirm", "importCardBoxAction", "solver.membersRequired", "solver.emptyBox"];
+    const keys = ["addCardsAction", "addCardsSelectedCount", "addCardsConfirm", "importCardBoxAction", "solver.membersRequired", "solver.emptyBox",
+      "composer.emptyTitle", "composer.emptyDescription", "composer.emptyDescriptionLinked", "composer.emptyTitleMembers", "composer.emptyDescriptionSnapsOnly",
+      "createBoxForCards", "addCardsAfterSetup", "continueAddCards", "storagePromptCreate", "manualSupplement", "collection.emptyCardsNote"];
     for (const locale of locales) for (const key of keys) {
       const path = `deckWorkspace.${key}`;
       expect(getMessageByPath(messagesByLocale[locale], path)).toBeDefined();

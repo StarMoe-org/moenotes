@@ -907,7 +907,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       event.preventDefault(); importImages(files);
     }}>
       {stored && box ? <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} autoAddCards={addCardsOnOpen} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={openStorage} onDelete={() => setDeleting(true)} {...catalog} /> : <>
-        <div className="cb-collection-tools"><span className="cb-save-status" role="status">{collection(busy ? "loading" : "noBox")}</span><div className="cb-collection-actions"><button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={openSavePicker}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openScreenshotImport}><CollectionIcon name="image" />{tr("screenshotImport")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={() => emptyBackup.current?.click()}><CollectionIcon name="import" />{tr("importCardBoxAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openAddCards}><CollectionIcon name="add" />{tr("addCardsAction")}</button><button type="button" className="cb-secondary-action" onClick={openGuide}><CollectionIcon name="guide" />{collection("guide")}</button><CollectionActionMenu locale={locale} busy={busy} onAdd={openAddCards} onImport={() => emptyBackup.current?.click()} onStorage={openStorage} /></div></div>
+        <div className="cb-collection-tools"><span className="cb-save-status" role="status">{collection(busy ? "loading" : "noBox")}</span><div className="cb-collection-actions"><button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={openSavePicker}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openAddCards}><CollectionIcon name="add" />{tr("addCardsAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openScreenshotImport}><CollectionIcon name="image" />{tr("screenshotImport")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={() => emptyBackup.current?.click()}><CollectionIcon name="import" />{tr("importCardBoxAction")}</button><button type="button" className="cb-secondary-action" onClick={openGuide}><CollectionIcon name="guide" />{collection("guide")}</button><CollectionActionMenu locale={locale} busy={busy} onImport={() => emptyBackup.current?.click()} onStorage={openStorage} /></div></div>
         {saveNotice}
         <input className="dw-hidden" ref={emptyBackup} type="file" accept="application/json,.json" aria-label={collection("import")} onChange={event => void restoreBackup(event.target.files?.[0])} />
         <div className="cb-empty-collection"><div className="cb-empty-copy"><h2>{collection("emptyTitle")}</h2><p>{collection("emptyDescription")}</p></div><div className="cb-empty-art" aria-hidden="true">{members.filter(card => card.rarity === 4).slice(0, 3).map(card => <div key={card.id}><MemberSquareArtwork card={card} locale={locale} /></div>)}</div></div>
@@ -951,10 +951,10 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           </div> : <div className="dc-pool" data-empty="true">
             <p className="dc-pool-empty">{linked ? tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady") : tr("solver.emptyBox")}</p>
             <div className="dc-pool-actions">{linked ? <Button variant="text" size="small" disabled={busy} onClick={openManagement}>{tr("manage")}</Button> : <>
-              <Button size="small" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
+              <Button variant="contained" size="small" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
+              <Button variant="outlined" size="small" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>
               <Button variant="text" size="small" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
               <Button variant="text" size="small" disabled={busy} onClick={() => emptyBackup.current?.click()} startIcon={<CollectionIcon name="import" />}>{tr("importCardBoxAction")}</Button>
-              <Button variant="text" size="small" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>
             </>}</div>
           </div>}
           <DeckSwitchRow
@@ -1638,21 +1638,29 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {capabilities?.resume && job.status === "done" && job.answer.status === "ok" && job.answer.result && !job.answer.result.optimality.proven && !stale && (
             <Button variant="text" fullWidth disabled={busy || !canRun} onClick={solver.resume}>{tr("solver.resumeSearch")}</Button>
           )}
-          {job.status !== "running" && ownedMembers.length > 0 && blocker && <small className="dc-blocker">{blocker}</small>}
+          {job.status !== "running" && (blocker ? <small className="dc-blocker">{blocker}</small> : !ownedMembers.length && <small className="dc-blocker">{tr("solver.membersRequired")}</small>)}
         </>}
         results={<div ref={teamPanel} className="dc-team-body">
           {job.status !== "idle" ? <DeckResult locale={locale} model={engineModel} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
             theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={capabilities?.teamGrowth ? solver.evaluateGrowth : undefined}
             onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={setEditingCardKey} onPlayer={() => setPlayerSettings(true)} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
           : <div className="dc-empty-team">
-              <h3>{composer(ownedMembers.length ? "readyTitle" : "emptyTitle")}</h3>
-              <p>{composer(ownedMembers.length ? "readyDescription" : "emptyDescription")}</p>
+              <h3>{composer(ownedMembers.length ? "readyTitle" : ownedSnaps.length ? "emptyTitleMembers" : "emptyTitle")}</h3>
+              <p>{ownedMembers.length ? composer("readyDescription")
+                : linked ? (linkedSave.state.status === "ready" ? composer("emptyDescriptionLinked") : tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady"))
+                : ownedSnaps.length ? composer("emptyDescriptionSnapsOnly") : composer("emptyDescription")}</p>
+              {!ownedMembers.length && !linked && <div className="dc-empty-actions">
+                <Button size="small" variant="contained" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
+                <Button size="small" variant="outlined" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>
+                <Button size="small" variant="text" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
+              </div>}
             </div>}
         </div>}
       />}
-    <Modal historyNavigation={false} isOpen={setup} onClose={() => { setSetup(false); setAddCardsOnOpen(false); }} title={tr(box ? "storageChoice" : "createBox")} closeLabel={tr("close")}>
+    <Modal historyNavigation={false} isOpen={setup} onClose={() => { setSetup(false); setAddCardsOnOpen(false); }} title={tr(box ? "storageChoice" : addCardsOnOpen ? "createBoxForCards" : "createBox")} closeLabel={tr("close")}>
       <div className="dw-dialog">
-        <p className="dw-dialog-lead">{tr("storagePrompt")}</p>
+        <p className="dw-dialog-lead">{tr(box ? "storagePrompt" : "storagePromptCreate")}</p>
+        {addCardsOnOpen && <p className="dc-field-hint">{tr("addCardsAfterSetup")}</p>}
         <div className="dw-storage-options">
           {(["local", "temporary"] as const).map((value) => (
             <button
@@ -1686,7 +1694,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               }
             }}
           >
-            {tr(box ? "save" : "continue")}
+            {tr(box ? "save" : addCardsOnOpen ? "continueAddCards" : "continue")}
           </Button>
         </div>
       </div>

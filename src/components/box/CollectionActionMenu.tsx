@@ -6,8 +6,8 @@ import { t } from "@/i18n";
 import Popover from "@/components/shared/Popover";
 import CollectionIcon from "./CollectionIcon";
 
-export default function CollectionActionMenu({ locale, busy, onAdd, onExport, onImport, onStorage, onDelete }: {
-  locale: AppLocale; busy: boolean; onAdd?: (() => void) | undefined; onImport?: (() => void) | undefined;
+export default function CollectionActionMenu({ locale, busy, onExport, onImport, onStorage, onDelete }: {
+  locale: AppLocale; busy: boolean; onImport?: (() => void) | undefined;
   onExport?: (() => void) | undefined; onStorage?: (() => void) | undefined; onDelete?: (() => void) | undefined;
 }) {
   const label = (key: string) => t(locale, `deckWorkspace.collection.${key}`);
@@ -27,8 +27,6 @@ export default function CollectionActionMenu({ locale, busy, onAdd, onExport, on
         if (next === null) return;
         event.preventDefault(); entries[next]!.focus();
       }}>
-        {onAdd && <button type="button" role="menuitem" className="menu-item" disabled={busy} onClick={() => finish(onAdd)}><CollectionIcon name="add" />{label("add")}</button>}
-        <div className="cb-menu-label">{label("backup")}</div>
         {onExport && <button type="button" role="menuitem" className="menu-item" disabled={busy} onClick={() => finish(onExport)}><CollectionIcon name="export" />{label("export")}</button>}
         {onImport && <button type="button" role="menuitem" className="menu-item" disabled={busy} onClick={() => finish(onImport)}><CollectionIcon name="import" />{label("import")}</button>}
         <p>{label("backupNote")}</p>

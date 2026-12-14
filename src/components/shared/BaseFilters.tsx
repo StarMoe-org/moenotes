@@ -28,6 +28,8 @@ export interface BaseFiltersProps {
   expandLabel?: string;
   children: ReactNode;
   disableCollapse?: boolean;
+  /** Hide the built-in search when the caller already renders its own. */
+  hideSearch?: boolean;
 }
 
 export interface FilterSectionProps {
@@ -78,7 +80,7 @@ interface FilterSearchInputProps {
   placeholder?: string;
 }
 
-function FilterSearchInput({ id, value, onChange, placeholder }: FilterSearchInputProps) {
+export function FilterSearchInput({ id, value, onChange, placeholder }: FilterSearchInputProps) {
   const [localValue, setLocalValue] = useState(value);
   const [prevValue, setPrevValue] = useState(value);
   const isComposingRef = useRef(false);
@@ -144,6 +146,7 @@ export default function BaseFilters({
   expandLabel = "",
   children,
   disableCollapse = false,
+  hideSearch = false,
 }: BaseFiltersProps) {
   const [collapsed, setCollapsed] = useState(!disableCollapse);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -165,11 +168,11 @@ export default function BaseFilters({
 
   const filterControls = (
     <div className="space-y-4">
-      <div className="relative">
+      {!hideSearch && <div className="relative">
         <label className="sr-only" htmlFor={`${contentId}-search`}>{searchLabel || searchPlaceholder}</label>
         <Icon name="search" className="pointer-events-none absolute left-1 top-1/2 h-6 w-6 -translate-y-1/2 text-muted" />
         <FilterSearchInput id={`${contentId}-search`} placeholder={searchPlaceholder ?? searchLabel} value={searchValue} onChange={onSearchChange} />
-      </div>
+      </div>}
 
       {(totalCount !== undefined || hasActiveFilters) && (
         <div className="flex min-h-10 items-center justify-between gap-3 px-1" aria-live="polite">
@@ -179,7 +182,7 @@ export default function BaseFilters({
               type="button"
               className="button button-flat"
               onClick={() => {
-                document.getElementById(`${contentId}-search`)?.focus({ preventScroll: true });
+                if (!hideSearch) document.getElementById(`${contentId}-search`)?.focus({ preventScroll: true });
                 onReset();
               }}
             >
