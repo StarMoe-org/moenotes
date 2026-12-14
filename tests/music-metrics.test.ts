@@ -12,7 +12,7 @@ import {
   serializeMusicFilters,
   type MusicFilterState,
 } from "../src/lib/music/filter";
-import { buildComboTiers, buildExpRewards, buildScoreRewards, fullComboRewards } from "../src/lib/music/live-rewards";
+import { buildComboTiers, buildExpRewards, buildGekisouRankRewards, buildLiveDropModes, buildScoreRewards, fullComboRewards } from "../src/lib/music/live-rewards";
 import { buildMetricsIndex, chartMetrics, formatBpm, formatDuration, lookupMetrics } from "../src/lib/music/metrics";
 import { songTitle } from "../src/lib/music/title-preference";
 import { songMetaRows } from "../src/lib/music/song-meta";
@@ -183,6 +183,37 @@ describe("live rewards", () => {
     expect(exp.ranks.map((rank) => rank.rank)).toEqual(["D", "SS"]);
     expect(exp.fields).toEqual(["playerExp", "memberCardExp", "eventPoint"]);
     expect(buildExpRewards([]).ranks).toEqual([]);
+  });
+
+  const drop = (id: number, liveScoreRank: number, group: number, resourceId: number, probability: number, type?: number) =>
+    ({ id, liveScoreRank, group, probability, type, resourceType: 1, resourceId, resourceCount: 1 });
+
+  test("drop modes keep ranks, groups and probabilities apart", () => {
+    const modes = buildLiveDropModes({
+      free: [drop(1, 7, 1, 3, 10000), drop(2, 7, 7, 22, 30), drop(3, 2, 1, 3, 10000), drop(4, 7, 8, 23, 0)],
+      battle: [drop(5, 7, 8, 23, 10)],
+      arena: [],
+    }, resolve);
+    expect(modes.map((mode) => mode.id)).toEqual(["free", "battle"]);
+    expect(modes[0]!.ranks.map((rank) => rank.rank)).toEqual(["D", "SS"]);
+    expect(modes[0]!.ranks[1]!.groups.map((group) => group.group)).toEqual([1, 7]);
+    expect(modes[0]!.ranks[1]!.groups[1]!.rewards[0]!.probabilityPercent).toBe(0.3);
+    expect(buildLiveDropModes({ free: [], battle: [], arena: [] }, resolve)).toEqual([]);
+  });
+
+  test("gekisou rank rewards split by type and skip unknown types", () => {
+    const gekisou = (id: number, liveScoreRank: number, type: number, probability: number) =>
+      drop(id, liveScoreRank, 1, 6, probability, type);
+    const ranks = buildGekisouRankRewards([
+      gekisou(1, 7, 1, 10000),
+      gekisou(2, 7, 2, 10000),
+      gekisou(3, 7, 0, 10000),
+      gekisou(4, 7, 3, 0),
+      gekisou(5, 6, 4, 10000),
+    ], resolve);
+    expect(ranks.map((rank) => rank.rank)).toEqual(["S", "SS"]);
+    expect(ranks[1]!.groups.map((group) => group.type)).toEqual([1, 2]);
+    expect(ranks[1]!.groups[0]!.rewards[0]!.probabilityPercent).toBe(100);
   });
 });
 

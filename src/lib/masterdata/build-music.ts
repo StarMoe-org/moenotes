@@ -14,8 +14,13 @@ import {
 import {
   buildComboTiers,
   buildExpRewards,
+  buildGekisouRankRewards,
+  buildLiveDropModes,
+  type LiveDropModeModel,
+  type LiveDropRankModel,
   type MusicComboTiersModel,
   type MusicExpRewardsModel,
+  type RawLiveDropReward,
   type RawLiveMusicComboReward,
   type RawLiveMusicExpReward,
 } from "@/lib/music/live-rewards";
@@ -64,6 +69,36 @@ export function musicLiveExtrasOn(server: GameServer, locale: AppLocale, songId:
 
 export function getBuildMusicLiveExtras(locale: AppLocale, songId: number): Promise<ServerFacetedValue<MusicLiveExtras> | null> {
   return mergedValue(`music-extras:${locale}:${songId}`, (server) => musicLiveExtrasOn(server, locale, songId));
+}
+
+export interface MusicLiveDropRewards {
+  modes: LiveDropModeModel[];
+  /** Gekisou section rank rewards, granted on top of the battle and arena pools. */
+  gekisouRankRewards: LiveDropRankModel[];
+}
+
+export function musicLiveDropRewardsOn(server: GameServer, locale: AppLocale): Promise<MusicLiveDropRewards> {
+  return memo(`music-live-drop-rewards:${server}:${locale}`, async () => {
+    const [free, battle, arena, gekisou, resolve] = await Promise.all([
+      optionalTable<RawLiveDropReward>("MasterLiveFreeReward.json", server),
+      optionalTable<RawLiveDropReward>("MasterBattleLiveReward.json", server),
+      optionalTable<RawLiveDropReward>("MasterLiveArenaReward.json", server),
+      optionalTable<RawLiveDropReward>("MasterGekisouLiveRankReward.json", server),
+      rewardResolverOn(server, locale),
+    ]);
+    return {
+      modes: buildLiveDropModes({
+        free: free._allData,
+        battle: battle._allData,
+        arena: arena._allData,
+      }, resolve),
+      gekisouRankRewards: buildGekisouRankRewards(gekisou._allData, resolve),
+    };
+  });
+}
+
+export function getBuildMusicLiveDropRewards(locale: AppLocale): Promise<ServerFacetedValue<MusicLiveDropRewards> | null> {
+  return mergedValue(`music-live-drop-rewards:${locale}`, (server) => musicLiveDropRewardsOn(server, locale));
 }
 
 /** A MasterLiveMusicCategory with its localized name. */
