@@ -595,6 +595,10 @@ export const zhTW = {
     "cards": "卡池卡片",
     "review": "要處理",
     "addCard": "手動新增",
+    "addCardsAction": "新增卡片",
+    "addCardsSelectedCount": "已選 {count} 張",
+    "addCardsConfirm": "新增所選卡片",
+    "importCardBoxAction": "匯入卡池備份",
     "searchCards": "搜尋卡片",
     "export": "匯出",
     "import": "匯入並合併",
@@ -876,7 +880,8 @@ export const zhTW = {
       "luckGreatUnsupported": "該譜面含 LUCK 段：演奏含 Great 時，判定轉換技能會改變 LUCK 抽籤，暫不支援。請在「演奏假設」裡把 Great 率設為 0%。",
       "missionsUnavailable": "無法確認此譜面的激奏任務，請重新整理組卡資料後再試。",
       "saveNotReady": "存檔還沒有讀好，請稍候。",
-      "emptyBox": "卡池還是空的，請先從遊戲存檔或截圖匯入卡牌。",
+      "emptyBox": "卡池還是空的。可匯入卡池備份、遊戲存檔或截圖，也可手動新增卡片。",
+      "membersRequired": "至少新增一張成員卡才能組隊。",
       "tablesUnavailable": "此區服的等級表暫不可用，無法計算。",
       "tablesStale": "開啟頁面後卡牌資料已更新，等級表與卡池不一致。請重新整理頁面後再計算。",
       "tablesLevelMissing": "填寫的等級在該區服的等級表裡沒有對應列。請重新選擇卡片等級；如果卡牌資料剛更新，請重新整理頁面。",
@@ -929,7 +934,8 @@ export const zhTW = {
         "identity": "組卡資料與引擎版本不一致，請稍後重試。",
         "init": "組卡引擎載入失敗。",
         "runtime": "組卡引擎執行出錯。",
-        "protocol": "組卡引擎通訊出錯。"
+        "protocol": "組卡引擎通訊出錯。",
+        "timeout": "組卡引擎初始化逾時，請重試。"
       },
       "gap": {
         "rewardMix": "請為折算計入的獎勵填寫大於 0 的換算率，並選擇平均表現。",

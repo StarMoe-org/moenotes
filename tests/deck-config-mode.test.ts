@@ -10,7 +10,7 @@ const count = (
 describe("deck advanced settings count", () => {
   test("defaults count nothing", () => {
     expect(count()).toBe(0);
-    expect(count({}, { theoreticalMode: false, arenaRuleSource: "auto" })).toBe(0);
+    expect(count({}, { arenaRuleSource: "auto" })).toBe(0);
   });
 
   test("hidden play assumptions count once each", () => {
@@ -25,7 +25,7 @@ describe("deck advanced settings count", () => {
     expect(count({ goal: "battle", frameRate: 30 })).toBe(0);
   });
 
-  test("time limit, song rules, room grading, theoretical pool and arena missions count", () => {
+  test("time limit, song rules, room grading and arena missions count", () => {
     expect(count({ timeLimit: 300 })).toBe(1);
     expect(count({ timeLimit: null })).toBe(1);
     expect(count({ songRules: { musicType: 1, missions: [0, 0, 0] } })).toBe(1);
@@ -35,7 +35,6 @@ describe("deck advanced settings count", () => {
     expect(count({ goal: "eventPoints", venue: "battleLive", rewardRoomMode: "solo" })).toBe(1);
     expect(count({ goal: "eventPoints", venue: "battleLive", rewardPlayers: 3 })).toBe(1);
     expect(count({ goal: "eventPoints", venue: "battleLive", othersAverageScore: 1_200_000 })).toBe(1);
-    expect(count({}, { theoreticalMode: true })).toBe(1);
     expect(count(
       { goal: "arena", venue: "arenaLive" },
       { arenaRuleSource: "custom", arenaCustomMissions: [1, 0, 0] },
@@ -55,7 +54,6 @@ describe("deck advanced settings count", () => {
   test("counts every active setting together", () => {
     expect(count(
       { greatPercent: 5, timeLimit: 300, songRules: { musicType: 2, missions: [0, 0, 0] } },
-      { theoreticalMode: true },
-    )).toBe(4);
+    )).toBe(3);
   });
 });

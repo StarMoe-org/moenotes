@@ -17,6 +17,7 @@ import {
   MUSIC_DIFFICULTIES,
   type MusicDifficulty,
 } from "@/lib/music/difficulty";
+import { pickerDraftActions, togglePickEntry } from "@/lib/music/picker-draft";
 
 export interface MusicSelection {
   song: MusicViewModel;
@@ -106,16 +107,7 @@ export default function MusicSelectDialog({
 
   const pick = (song: MusicViewModel, difficulty: MusicDifficulty) => {
     if (multiple) {
-      setDraftEntries((prev) => {
-        const exists = prev.some((item) => item.musicId === song.id && item.difficulty === difficulty);
-        if (exists) {
-          return prev.filter((item) => !(item.musicId === song.id && item.difficulty === difficulty));
-        }
-        if (prev.length >= multiple.max) {
-          return multiple.max === 1 ? [{ musicId: song.id, difficulty }] : prev;
-        }
-        return [...prev, { musicId: song.id, difficulty }];
-      });
+      setDraftEntries((prev) => togglePickEntry(prev, { musicId: song.id, difficulty }, multiple.max));
       return;
     }
     if (confirmSelection) {
@@ -182,6 +174,7 @@ export default function MusicSelectDialog({
                     locale={locale}
                     song={song}
                     current={activeDiff}
+                    multiple={Boolean(multiple)}
                     selectedDifficulties={multiple ? entryDiffs : activeDiff ? [activeDiff] : []}
                     preferred={confirmSelection ? (draft?.difficulty ?? current?.difficulty ?? "expert") : (current?.difficulty ?? "expert")}
                     songOnly={songOnly}
@@ -219,16 +212,13 @@ export default function MusicSelectDialog({
                     {t(locale, "music.picker.clear")}
                   </Button>
                 )}
-                <Button variant="text" size="small" onClick={onClose}>
+                <Button variant="text" size="small" onClick={() => pickerDraftActions(draftEntries, multiple.onConfirm, onClose).cancel()}>
                   {t(locale, "music.picker.cancel")}
                 </Button>
                 <Button
                   variant="contained"
                   size="small"
-                  onClick={() => {
-                    multiple.onConfirm(draftEntries);
-                    onClose();
-                  }}
+                  onClick={() => pickerDraftActions(draftEntries, multiple.onConfirm, onClose).confirm()}
                 >
                   {t(locale, "music.picker.confirm")}
                 </Button>
@@ -272,10 +262,11 @@ export default function MusicSelectDialog({
   );
 }
 
-function SongOption({ locale, song, current, selectedDifficulties, preferred, songOnly, onPick, onDoubleConfirm }: {
+function SongOption({ locale, song, current, multiple, selectedDifficulties, preferred, songOnly, onPick, onDoubleConfirm }: {
   locale: AppLocale;
   song: MusicViewModel;
   current: MusicDifficulty | null;
+  multiple: boolean;
   selectedDifficulties: readonly MusicDifficulty[];
   preferred: MusicDifficulty;
   songOnly: boolean;
@@ -299,6 +290,7 @@ function SongOption({ locale, song, current, selectedDifficulties, preferred, so
         onClick={() => coverDifficulty && onPick(coverDifficulty)}
         onDoubleClick={() => coverDifficulty && onDoubleConfirm?.(coverDifficulty)}
         aria-label={t(locale, "music.picker.pickSong", { title })}
+        aria-pressed={multiple ? Boolean(coverDifficulty && selectedDifficulties.includes(coverDifficulty)) : undefined}
         className="block w-full text-left focus-visible:outline-offset-[-2px]"
       >
         <span className="relative block aspect-square w-full overflow-hidden bg-subtle">

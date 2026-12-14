@@ -594,6 +594,10 @@ export const koKR = {
     "cards": "목록 카드",
     "review": "확인 필요",
     "addCard": "카드 추가",
+    "addCardsAction": "카드 추가",
+    "addCardsSelectedCount": "{count}개 선택됨",
+    "addCardsConfirm": "선택한 카드 추가",
+    "importCardBoxAction": "카드 목록 백업 가져오기",
     "searchCards": "카드 검색",
     "export": "내보내기",
     "import": "가져와서 병합",
@@ -875,7 +879,8 @@ export const koKR = {
       "luckGreatUnsupported": "이 채보에는 LUCK 구간이 있습니다. Great 판정이 있으면 판정 변환 스킬이 LUCK 추첨을 바꾸므로 아직 지원하지 않습니다. 「플레이 조건」에서 Great 비율을 0%로 설정하세요.",
       "missionsUnavailable": "이 채보의 격주 미션을 확인할 수 없습니다. 편성 데이터를 새로고침한 뒤 다시 시도하세요.",
       "saveNotReady": "세이브 데이터를 불러오는 중입니다.",
-      "emptyBox": "보유 카드가 없습니다. 먼저 게임 세이브나 스크린샷에서 가져오세요.",
+      "emptyBox": "카드 목록이 비어 있습니다. 카드 목록 백업, 게임 세이브 또는 스크린샷을 가져오거나 카드를 직접 추가하세요.",
+      "membersRequired": "팀을 만들려면 멤버 카드가 한 장 이상 필요합니다.",
       "tablesUnavailable": "이 서버의 레벨 표를 불러올 수 없어 계산할 수 없습니다.",
       "tablesStale": "이 페이지를 연 뒤 카드 데이터가 갱신되어 레벨 표가 더 이상 일치하지 않습니다. 페이지를 새로 고친 뒤 다시 계산하세요.",
       "tablesLevelMissing": "입력한 레벨이 이 서버의 레벨 표에 없습니다. 카드 레벨을 다시 선택하거나, 카드 데이터가 방금 갱신되었다면 페이지를 새로 고치세요.",
@@ -928,7 +933,8 @@ export const koKR = {
         "identity": "편성 데이터와 엔진 버전이 다릅니다. 잠시 후 다시 시도해 주세요.",
         "init": "편성 엔진을 불러오지 못했습니다.",
         "runtime": "편성 엔진 실행 중 오류가 발생했습니다.",
-        "protocol": "편성 엔진과의 통신에 실패했습니다."
+        "protocol": "편성 엔진과의 통신에 실패했습니다.",
+        "timeout": "편성 엔진 초기화 시간이 초과되었습니다. 다시 시도해 주세요."
       },
       "gap": {
         "rewardMix": "환산해 합산할 보상에 0보다 큰 환산율을 입력하고 평균 성능을 선택하세요.",

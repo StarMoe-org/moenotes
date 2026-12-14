@@ -3,12 +3,11 @@ import type { GameServer } from "@/config/servers";
 import {
   buildDeckChartsOverlayUrl,
   buildDeckMasterOverlayUrl,
-  resolveDeckRuntime,
-  resolveLiveDeckRuntimeFallback,
   type DeckRuntimeFailureCode,
   type DeckRuntimeUnavailableReason,
   type DeckSolverRuntime,
 } from "@/lib/deck/runtime-source";
+import { DECK_RUNTIME_INIT_TIMEOUT_MS, resolveDeckRuntimeForInit } from "@/lib/deck/runtime-init";
 import { DeckWorkerClient } from "@/lib/deck/worker-client";
 import type { DeckDataCatalog, DeckWorkerFailureCode } from "@/lib/deck/worker-protocol";
 import { parseCapabilities, type DeckSolverCapabilities } from "@/lib/deck/goals";
@@ -19,7 +18,6 @@ import { getLocalServerMasterDataVersion } from "@/lib/masterdata/client-version
 /** Progress reports arrive at most this often. */
 const PROGRESS_INTERVAL_MS = 250;
 const STALL_WARNING_MS = 15_000;
-const INIT_WATCHDOG_MS = 120_000;
 const WATCHDOG_GRACE_MS = 30_000;
 const WATCHDOG_TIMEOUT_SENTINEL = "WATCHDOG_TIMEOUT";
 
@@ -53,6 +51,8 @@ export type DeckJobState =
       key: string;
       code: DeckWorkerFailureCode | "answer" | "timeout";
       message: string;
+      /** The stage the last answer belongs to; only a goal-stage answer is a partial result of the goal. */
+      lastStage?: "rate" | "goal";
       lastAnswer?: DeckAnswer | null;
     };
 
@@ -95,25 +95,19 @@ export function useDeckSolver(server: GameServer, active: boolean) {
     const abort = new AbortController();
     setEngine({ status: "loading" }); setJob({ status: "idle" }); setGrowthByTeam({});
     void (async () => {
-      let resolved = await resolveDeckRuntime(server, { signal: abort.signal }).catch(error => {
-        if (abort.signal.aborted) return null;
-        return { status: "failed" as const, code: "network" as const, message: error instanceof Error ? error.message : String(error) };
-      });
-      if (!resolved || abort.signal.aborted) return;
-      if (resolved.status !== "available") {
-        const fallback = await resolveLiveDeckRuntimeFallback(server, { signal: abort.signal }).catch(() => null);
-        if (abort.signal.aborted) return;
-        if (fallback) resolved = { status: "available", runtime: fallback };
-      }
-      if (resolved.status === "unavailable") { setEngine({ status: "unavailable", reason: resolved.reason }); return; }
-      if (resolved.status === "failed") { setEngine({ status: "failed", code: resolved.code, message: resolved.message }); return; }
+      const resolution = await resolveDeckRuntimeForInit(server, { signal: abort.signal });
+      if (resolution.status === "aborted" || abort.signal.aborted) return;
+      if (resolution.status === "unavailable") { setEngine({ status: "unavailable", reason: resolution.reason }); return; }
+      if (resolution.status === "failed") { setEngine({ status: "failed", code: resolution.code, message: resolution.message }); return; }
       const localVersion = getLocalServerMasterDataVersion(server);
       const runtime: DeckSolverRuntime = {
-        ...resolved.runtime,
-        masterOverlayUrl: buildDeckMasterOverlayUrl(server, localVersion, undefined, attempt, resolved.runtime.engine.model),
+        ...resolution.runtime,
+        masterOverlayUrl: buildDeckMasterOverlayUrl(server, localVersion, undefined, attempt, resolution.runtime.engine.model),
         chartsOverlayUrl: buildDeckChartsOverlayUrl(server, localVersion, undefined, attempt),
       };
-      const ready = await worker.prepare(runtime);
+      // The Worker gets its own deadline, so a slow runtime download cannot eat its initialization budget.
+      const initTimer = setTimeout(() => worker.abort("init", "Worker initialization timed out"), DECK_RUNTIME_INIT_TIMEOUT_MS);
+      const ready = await worker.prepare(runtime).finally(() => clearTimeout(initTimer));
       if (abort.signal.aborted) return;
       if (ready.status === "ready") setEngine({ status: "ready", runtime, datasetId: ready.datasetId, capabilities: parseCapabilities(ready.capabilitiesJson), catalog: ready.catalog });
       else if (ready.status === "failed") setEngine({ status: "failed", code: ready.code, message: ready.message });
@@ -122,13 +116,6 @@ export function useDeckSolver(server: GameServer, active: boolean) {
   }, [server, active, attempt]);
 
   useEffect(() => () => client.current?.dispose(), []);
-
-  /** A Worker that never finishes initializing must fail instead of leaving the page loading forever. */
-  useEffect(() => {
-    if (!active || engine.status !== "loading") return;
-    const timer = setTimeout(() => client.current?.abort("init", "Worker initialization timed out"), INIT_WATCHDOG_MS);
-    return () => clearTimeout(timer);
-  }, [active, server, attempt, engine.status]);
 
   useEffect(() => {
     if (job.status !== "running") return;
@@ -205,6 +192,7 @@ export function useDeckSolver(server: GameServer, active: boolean) {
             key,
             code: isWatchdog ? "timeout" : outcome.code,
             message: isWatchdog ? "Solver exceeded time limit without responding" : outcome.message,
+            lastStage: "rate",
             lastAnswer: readAnswer(outcome.resultJson) ?? monitorRef.current?.lastProgressAnswer ?? null,
           });
           return;
@@ -237,6 +225,7 @@ export function useDeckSolver(server: GameServer, active: boolean) {
           key,
           code: isWatchdog ? "timeout" : outcome.code,
           message: isWatchdog ? "Solver exceeded time limit without responding" : outcome.message,
+          lastStage: "goal",
           lastAnswer: readAnswer(outcome.resultJson) ?? monitorRef.current?.lastProgressAnswer ?? null,
         });
         return;

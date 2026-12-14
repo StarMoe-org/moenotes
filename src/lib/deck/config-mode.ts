@@ -3,8 +3,6 @@ import { DEFAULT_TIME_LIMIT, effectiveFrameRate, isEventPayoffGoal, isNetworkInp
 
 export interface DeckAdvancedSettingsInput {
   goal: DeckGoalInput;
-  /** The all-card theoretical pool is an advanced toggle, hidden while the basic view is selected. */
-  theoreticalMode?: boolean;
   arenaRuleSource?: DeckArenaRuleSource;
   arenaCustomMissions?: DeckArenaMissions;
 }
@@ -17,7 +15,6 @@ export interface DeckAdvancedSettingsInput {
  */
 export function countActiveAdvancedSettings({
   goal,
-  theoreticalMode = false,
   arenaRuleSource = "auto",
   arenaCustomMissions = [0, 0, 0],
 }: DeckAdvancedSettingsInput): number {
@@ -41,6 +38,5 @@ export function countActiveAdvancedSettings({
     goal.timeLimit !== DEFAULT_TIME_LIMIT,
     kind !== "power" && kind !== "arenaLive" && activeSongRules(goal.songRules, gekisou) !== undefined,
     kind === "arenaLive" && arenaRuleSource === "custom" && arenaCustomMissions.some(mission => mission !== 0),
-    theoreticalMode,
   ].filter(Boolean).length;
 }

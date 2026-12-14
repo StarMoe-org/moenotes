@@ -32,10 +32,30 @@ export interface BoxManagerProps extends BoxCatalog {
   onStorage?: (() => void) | undefined; onDelete?: (() => void) | undefined;
   /** Opens the game save picker; it then becomes the primary import action. */
   onImportSave?: (() => void) | undefined;
+  /** Open batch card selection when the manager becomes available. */
+  autoAddCards?: boolean | undefined;
   /** The Box as its linked game save describes it. Cards are then shown read-only; edits still go to `box`. */
   view?: CardBox | undefined;
   /** Shown under the toolbar, e.g. the linked save or a sign-in hint. */
   notice?: ReactNode;
+}
+
+export function updateSelectionByKind(current: Record<CardKind, readonly string[]>, kind: CardKind, selectedIds: readonly string[]): Record<CardKind, string[]> {
+  return {
+    member: [...(kind === "member" ? selectedIds : current.member)],
+    snap: [...(kind === "snap" ? selectedIds : current.snap)],
+  };
+}
+
+export async function commitSelectedCards(box: CardBox, kind: CardKind, selectedIds: readonly string[], catalog: BoxCatalog,
+  commit: BoxManagerProps["commit"]): Promise<boolean> {
+  const choices = kind === "member" ? catalog.members : catalog.snaps;
+  const available = new Set(choices.map(card => String(card.id)));
+  const existing = new Set(box.cards.filter(card => card.kind === kind).map(card => card.identity.value).filter((id): id is string => id !== null));
+  const added = [...new Set(selectedIds)].filter(id => available.has(id) && !existing.has(id))
+    .map(id => createCard(kind, crypto.randomUUID(), id));
+  if (!added.length) return false;
+  return commit({ ...box, cards: [...box.cards, ...added] }, box.revision);
 }
 export interface BoxCardEditorProps extends BoxCatalog { locale: AppLocale; box: CardBox; cardKey: string | null; busy: boolean; commit: (box: CardBox, expectedRevision?: number) => Promise<boolean>; onClose: () => void;
   /** Shows the card's values without editing, for cards read from a game save. */
@@ -153,7 +173,7 @@ export function BoxCardEditor({ locale, box, cardKey, busy, commit, onClose, mem
     </Modal>
   </>;
 }
-export default function BoxManager({ locale, box, mode, busy, commit, members, snaps, playerCatalogue, onRecognize, onGuide, onStorage, onDelete, onImportSave, view, notice }: BoxManagerProps) {
+export default function BoxManager({ locale, box, mode, busy, commit, members, snaps, playerCatalogue, onRecognize, onGuide, onStorage, onDelete, onImportSave, autoAddCards = false, view, notice }: BoxManagerProps) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.${key}`, values);
   const collection = (key: string, values?: Record<string, string | number>) => tr(`collection.${key}`, values);
   const [tab, setTab] = useState<CardKind | "review" | "player">("member");
@@ -172,9 +192,13 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<CardKind>("member");
+  const [selectedByKind, setSelectedByKind] = useState<Record<CardKind, string[]>>({ member: [], snap: [] });
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [invalid, setInvalid] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (autoAddCards && !view) { setAdding(true); setInvalid(false); setSaveError(false); } }, [autoAddCards, view]);
   const catalog = { members, snaps };
   const review = (card: BoxCard) => card.identity.needsReview || card.identity.value === null || CARD_FIELDS.some(name => card.fields[name].needsReview);
   const inTab = shown.cards.filter(card => tab === "review" ? review(card) : card.kind === tab);
@@ -202,12 +226,23 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
     catch { setInvalid(true); }
     if (file.current) file.current.value = "";
   }
-  async function addCard(identity: string | null) {
-    if (!identity || !(kind === "member" ? members : snaps).some(item => String(item.id) === identity)
-      || box.cards.some(card => card.kind === kind && card.identity.value === identity)) { setInvalid(true); return; }
-    const saved = await commit({ ...box, cards: [...box.cards, createCard(kind, crypto.randomUUID(), identity)] });
-    setSaveError(!saved);
-    if (saved) setAdding(false);
+  function openAdding() {
+    if (view) return;
+    setSelectedByKind({ member: [], snap: [] }); setAdding(true); setInvalid(false); setSaveError(false);
+  }
+  function closeAdding() {
+    setAdding(false); setSelectedByKind({ member: [], snap: [] }); setInvalid(false); setSaveError(false);
+  }
+  async function addSelected() {
+    const selected = selectedByKind[kind];
+    if (view || busy || submitting || submitLock.current || !selected.length) return;
+    submitLock.current = true; setSubmitting(true); setSaveError(false);
+    let saved = false;
+    try { saved = await commitSelectedCards(box, kind, selected, catalog, commit); }
+    catch { saved = false; }
+    finally { submitLock.current = false; setSubmitting(false); }
+    if (!saved) { setSaveError(true); return; }
+    setTab(kind); setSelectedByKind({ member: [], snap: [] }); setAdding(false); setInvalid(false);
   }
   return <section className="dw-box-manager cb-manager">
     <div className="cb-collection-tools">
@@ -216,11 +251,13 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
         {onImportSave && !view && <button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={onImportSave}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button>}
         {onRecognize && !view && <button type="button" className={onImportSave ? "cb-secondary-action" : "dw-primary cb-import-action"} disabled={busy} onClick={onRecognize}><CollectionIcon name="image" />{tr("screenshotImport")}</button>}
         {onGuide && !view && <button type="button" className="cb-secondary-action" onClick={onGuide}><CollectionIcon name="guide" />{collection("guide")}</button>}
-        <CollectionActionMenu locale={locale} busy={busy} onAdd={view ? undefined : () => { setAdding(true); setInvalid(false); }} onExport={exportBox} onImport={view ? undefined : () => file.current?.click()} onStorage={onStorage} onDelete={onDelete} />
+        {!view && <button type="button" className="cb-secondary-action" disabled={busy || submitting} onClick={openAdding}><CollectionIcon name="add" />{tr("addCardsAction")}</button>}
+        {!view && <button type="button" className="cb-secondary-action" disabled={busy} onClick={() => file.current?.click()}><CollectionIcon name="import" />{tr("importCardBoxAction")}</button>}
+        <CollectionActionMenu locale={locale} busy={busy} onAdd={view ? undefined : openAdding} onExport={exportBox} onImport={view ? undefined : () => file.current?.click()} onStorage={onStorage} onDelete={onDelete} />
       </div>
     </div>
     {notice}
-    <input className="dw-hidden" ref={file} type="file" accept="application/json,.json" aria-label={collection("import")} onChange={event => void importBox(event.target.files?.[0])} />
+    <input className="dw-hidden" ref={file} type="file" accept="application/json,.json" aria-label={collection("import")} disabled={busy || !!view} onChange={event => void importBox(event.target.files?.[0])} />
     <div className="cb-navigation-row">
       <div className="dw-tabs cb-tabs" role="tablist" aria-label={tr("boxTitle")}>
       {tabs.map(value => <button key={value} type="button" role="tab" id={`${tabId}-${value}`} data-box-tab={value} aria-controls={`${tabId}-panel`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => { if (tab !== value) setRarity(null); setTab(value); }} onKeyDown={event => {
@@ -252,7 +289,7 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
       </Collapse>
     )}
     {invalid && <p role="alert" className="dw-alert">{tr("importError")}</p>}
-    {saveError && <p role="alert" className="dw-alert">{tr("saveError")}</p>}
+    {saveError && !adding && <p role="alert" className="dw-alert">{tr("saveError")}</p>}
     <div className="cb-collection-content" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
     {tab === "player" ? <PlayerStateManager locale={locale} box={box} view={view} catalogue={playerCatalogue ?? null} busy={busy} commit={commit} /> : <>
     {visible.length > 0 && (boxView === "grid" ? <ul className="cb-grid" data-kind={tab === "snap" ? "snap" : "member"}>{visible.map(card => <li key={card.key} className="cb-tile interactive" data-review={review(card) || undefined}>
@@ -285,10 +322,13 @@ export default function BoxManager({ locale, box, mode, busy, commit, members, s
     {view ? <p className="cb-coverage cb-save-coverage"><CollectionIcon name="check" />{tr("gameSave.coverageNote")}</p> : <div className="dw-coverage cb-coverage">{(["member", "snap"] as const).map(value => <label key={value}><input type="checkbox" className="checkbox" disabled={busy} checked={box.coverage[value].complete} onChange={event => void commit({ ...box, coverage: { ...box.coverage, [value]: { complete: event.target.checked, declaredAt: Date.now() } } })} />{tr(value === "member" ? "allMembers" : "allSnaps")}</label>)}<p>{tr("unknownPreserved")}</p></div>}
     </>}
     </div>
-    <Modal historyNavigation={false} isOpen={adding} onClose={() => setAdding(false)} title={tr("addCard")} closeLabel={tr("close")} size="xl">
-      <div className="dw-dialog"><p>{tr("manualSupplement")}</p><div className="dw-tabs" role="group" aria-label={tr("cardKind")}>{(["member", "snap"] as const).map(value => <button key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>{tr(value)}</button>)}</div>
-        <CardIdentitySelection key={kind} locale={locale} kind={kind} catalog={catalog} value={null} allowUnknown={false} confirmLabel={tr("addCard")}
-          disabledIds={box.cards.filter(card => card.kind === kind).flatMap(card => card.identity.value ? [card.identity.value] : [])} onChange={value => !busy && void addCard(value)} />
+    <Modal historyNavigation={false} isOpen={adding} onClose={closeAdding} title={tr("addCardsAction")} closeLabel={tr("close")} size="xl">
+      <div className="dw-dialog"><p>{tr("manualSupplement")}</p><div className="dw-tabs" role="group" aria-label={tr("cardKind")}>{(["member", "snap"] as const).map(value => <button type="button" key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>{tr(value)}</button>)}</div>
+        {saveError && <p role="alert" className="dw-alert">{tr("saveError")}</p>}
+        <CardIdentitySelection key={kind} locale={locale} kind={kind} catalog={catalog} value={null} allowUnknown={false} multiple selectedIds={selectedByKind[kind]}
+          onSelectionChange={ids => { setSelectedByKind(previous => updateSelectionByKind(previous, kind, ids)); setSaveError(false); }} onConfirmMultiple={() => void addSelected()}
+          confirmDisabled={busy || submitting} confirmBusy={submitting} confirmBusyLabel={collection("saving")} confirmLabel={tr("addCardsConfirm")} onChange={() => {}} onCancel={closeAdding}
+          disabledIds={box.cards.filter(card => card.kind === kind).flatMap(card => card.identity.value ? [card.identity.value] : [])} />
         <p className="dw-muted">{tr("unknownPreserved")}</p></div>
     </Modal>
     <BoxCardEditor locale={locale} box={shown} cardKey={editingKey} busy={busy} commit={commit} onClose={() => setEditingKey(null)} readOnly={!!view} {...catalog} />

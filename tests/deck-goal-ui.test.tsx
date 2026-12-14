@@ -8,7 +8,7 @@ import DeckObjective from "../src/components/deck/DeckObjective";
 import DeckResult from "../src/components/deck/DeckResult";
 import DeckRewardMix from "../src/components/deck/DeckRewardMix";
 import DeckWorkspace from "../src/components/deck/DeckWorkspace";
-import { defaultDeckGoalInput, parseCapabilities, type DeckSolverCapabilities } from "../src/lib/deck/goals";
+import { defaultDeckGoalInput, parseCapabilities, recommendationRequest, type DeckSolverCapabilities } from "../src/lib/deck/goals";
 import { defaultRewardPlan, withRewardRate, withRewardRole, type EventReward, type RewardPlan, type RewardRole } from "../src/lib/deck/reward-mix";
 import { parseDeckAnswer } from "../src/lib/deck/answer";
 
@@ -413,6 +413,7 @@ describe("reward plan", () => {
       key: "timeout-run",
       code: "timeout",
       message: "Solver watchdog exceeded",
+      lastStage: "goal",
       lastAnswer: mixedAnswer(),
     });
     expect(failedTimeout).toContain("exceeded the maximum wait time");
@@ -444,10 +445,43 @@ describe("reward plan", () => {
     expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.stalledTitle"));
     expect(stalledRun).toContain(t("en-US", "deckWorkspace.solver.stalledNote"));
   });
+
+  test("only a goal-stage answer is partial progress, and a stale failure says its inputs changed", () => {
+    // Teams from the challenge-rating request are not the goal's teams.
+    const ratingFailure = shown({
+      status: "failed", key: "rate-failed", code: "timeout", message: "Solver watchdog exceeded",
+      lastStage: "rate", lastAnswer: mixedAnswer(),
+    });
+    expect(ratingFailure).not.toContain("Candidate teams found before the error");
+    expect((ratingFailure.match(/class="dr-team"/g) ?? []).length).toBe(0);
+
+    const goalFailure = shown({
+      status: "failed", key: "goal-failed", code: "timeout", message: "Solver watchdog exceeded",
+      lastStage: "goal", lastAnswer: mixedAnswer(),
+    });
+    expect(goalFailure).toContain("Candidate teams found before the error");
+    expect((goalFailure.match(/class="dr-team"/g) ?? []).length).toBe(1);
+
+    // The inputs changed after the failed run: its partial teams belong to the old settings.
+    const staleFailure = shown({
+      status: "failed", key: "stale-failed", code: "timeout", message: "Solver watchdog exceeded",
+      lastStage: "goal", lastAnswer: mixedAnswer(),
+    }, null, true);
+    expect(staleFailure).toContain(t("en-US", "deckWorkspace.solver.stale"));
+  });
 });
 
 describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", () => {
   test("renders official terminology, Novice default hierarchy, and tryLive goals when event defines tryMusics", () => {
+    const tryEvent = {
+      id: 8,
+      name: "Try Event",
+      startAt: "2000/01/01 00:00:00+08:00",
+      endAt: "2099/02/03 12:59:59+08:00",
+      itemId: 90,
+      challengeMusics: [],
+      tryMusics: [{ id: 101, musicId: 1001 }],
+    };
     const zhHtml = renderToStaticMarkup(
       <DeckWorkspace
         locale="zh-CN"
@@ -456,18 +490,7 @@ describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", (
         members={[]}
         snaps={[]}
         songs={[]}
-        deckEvents={[{
-          server: "tw",
-          events: [{
-            id: 8,
-            name: "Try Event",
-            startAt: "2000/01/01 00:00:00+08:00",
-            endAt: "2099/02/03 12:59:59+08:00",
-            itemId: 90,
-            challengeMusics: [],
-            tryMusics: [{ id: 101, musicId: 1001 }],
-          }],
-        }]}
+        deckEvents={[{ server: "tw", events: [tryEvent] }]}
       />,
     ).replace(/<style[^>]*>[\s\S]*?<\/style>/g, "");
 
@@ -503,5 +526,15 @@ describe("DeckWorkspace #130 terminology, hierarchy, and tryLive integration", (
       <DeckGoalConditions locale="zh-CN" input={defaultDeckGoalInput()} capabilities={null} advanced onChange={() => {}} />,
     );
     expect(advCondHtml).toContain("最长计算时间");
+
+    // The try-song button passes row.id; the solver request carries that same value.
+    const chosen = tryEvent.tryMusics[0]!;
+    const request = JSON.parse(recommendationRequest(
+      { ...defaultDeckGoalInput("try"), tryMusicId: chosen.id, difficulty: "expert" },
+      { event: tryEvent, now: Date.parse("2026-12-14T00:00:00Z"), constraints: { includeMembers: [], excludeMembers: [], excludeSnaps: [] } },
+    ));
+    expect(request.goal.kind).toBe("tryLive");
+    expect(request.goal.tryMusicId).toBe(chosen.id);
+    expect(request.goal.difficulty).toBe("expert");
   });
 });

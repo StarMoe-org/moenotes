@@ -604,6 +604,10 @@ export const enUS = {
     "cards": "Collection cards",
     "review": "Needs review",
     "addCard": "Add card",
+    "addCardsAction": "Add cards",
+    "addCardsSelectedCount": "{count} selected",
+    "addCardsConfirm": "Add selected",
+    "importCardBoxAction": "Import card box",
     "searchCards": "Search collection",
     "export": "Export",
     "import": "Import and merge",
@@ -885,7 +889,8 @@ export const enUS = {
       "luckGreatUnsupported": "This chart has a LUCK section. With Great judgements, judgement conversion skills change the LUCK draws, which is not supported yet. Set Great to 0% under Play assumptions.",
       "missionsUnavailable": "The Gekisou missions for this chart could not be confirmed. Refresh the team data and try again.",
       "saveNotReady": "The game save is still loading.",
-      "emptyBox": "Your card box is empty. Import cards from a game save or screenshots first.",
+      "emptyBox": "Your card box is empty. Import a card-box backup, game save or screenshots, or add cards manually.",
+      "membersRequired": "Add at least one member card to build a team.",
       "tablesUnavailable": "Level tables for this server are unavailable, so the team cannot be calculated.",
       "tablesStale": "The card data has been updated since this page loaded, so its level tables no longer match. Reload the page and calculate again.",
       "tablesLevelMissing": "A level you entered has no row in this server's level table. Choose the card's level again, or reload the page if the card data was just updated.",
@@ -938,7 +943,8 @@ export const enUS = {
         "identity": "Team data and engine versions differ. Please try again later.",
         "init": "The team engine failed to load.",
         "runtime": "The team engine crashed.",
-        "protocol": "Communication with the team engine failed."
+        "protocol": "Communication with the team engine failed.",
+        "timeout": "The team engine took too long to load. Please retry."
       },
       "gap": {
         "rewardMix": "Enter a rate above 0 for every reward that is added in, with Average performance selected.",

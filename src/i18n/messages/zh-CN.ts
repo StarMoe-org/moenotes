@@ -596,6 +596,10 @@ export const zhCN = {
     "cards": "卡池卡片",
     "review": "要处理",
     "addCard": "手动添加",
+    "addCardsAction": "添加卡牌",
+    "addCardsSelectedCount": "已选 {count} 张",
+    "addCardsConfirm": "添加所选卡牌",
+    "importCardBoxAction": "导入卡池备份",
     "searchCards": "搜索卡片",
     "export": "导出",
     "import": "导入并合并",
@@ -877,7 +881,8 @@ export const zhCN = {
       "luckGreatUnsupported": "该谱面含 LUCK 段：演奏含 Great 时，判定转换技能会改变 LUCK 抽签，暂不支持。请在「演奏假设」里把 Great 率设为 0%。",
       "missionsUnavailable": "无法确认该谱面的激奏任务，请刷新组卡数据后重试。",
       "saveNotReady": "存档还没有读好，请稍候。",
-      "emptyBox": "卡池还是空的，请先从游戏存档或截图导入卡牌。",
+      "emptyBox": "卡池还是空的。可以导入卡池备份、游戏存档或截图，也可以手动添加卡牌。",
+      "membersRequired": "至少添加一张成员卡才能组队。",
       "tablesUnavailable": "此区服的等级表暂不可用，无法计算。",
       "tablesStale": "打开页面后卡牌数据已更新，等级表与卡池不一致。请刷新页面后重新计算。",
       "tablesLevelMissing": "填写的等级在该区服的等级表里没有对应行。请重新选择卡片等级；如果卡牌数据刚更新，请刷新页面。",
@@ -930,7 +935,8 @@ export const zhCN = {
         "identity": "组卡数据与引擎版本不一致，请稍后重试。",
         "init": "组卡引擎加载失败。",
         "runtime": "组卡引擎运行出错。",
-        "protocol": "组卡引擎通信出错。"
+        "protocol": "组卡引擎通信出错。",
+        "timeout": "组卡引擎初始化超时，请重试。"
       },
       "gap": {
         "rewardMix": "请为折算计入的奖励填写大于 0 的换算率，并选择平均表现。",

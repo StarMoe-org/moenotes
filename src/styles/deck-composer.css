@@ -59,7 +59,8 @@
 .dc-pool-source { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .dc-pool-source > svg { width: 16px; height: 16px; flex: none; color: var(--primary); }
 .dc-pool-source > span { min-width: 0; }
-.dc-pool-manage { grid-column: 2; grid-row: 1 / span 2; }
+.dc-pool-manage { grid-column: 2; grid-row: 1; }
+.dc-pool-add { grid-column: 2; grid-row: 2; }
 .dc-pool[data-empty] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .dc-pool-actions { gap: 4px; }
 

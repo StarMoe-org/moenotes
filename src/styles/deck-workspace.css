@@ -214,8 +214,8 @@
 .dw-card-identity-columns { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .dw-card-identity-columns > .MuiCollapse-root { grid-column: 2; grid-row: 1; min-width: 0; overflow-x: clip; }
 .dw-card-identity-results, .dw-card-identity-grid > li { min-width: 0; }
-.dw-card-identity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.dw-card-identity-grid--square { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dw-card-identity-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dw-card-identity-grid--square { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 .dw-card-identity-grid button { width: 100%; }
 .dw-card-identity-grid button[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: 2px; }
 .dw-card-identity-grid button:disabled { opacity: .4; cursor: default; }
@@ -291,8 +291,7 @@
   .dw-edit .dw-actions { align-items: stretch; flex-direction: column; }
   .dw-recognized-edit { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .dw-card-identity-columns { display: block; }
-  .dw-card-identity-grid, .dw-recognition-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .dw-card-identity-grid--square { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dw-recognition-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .dw-card-identity-confirm > span, .dw-recognition-save > div:first-child { flex-basis: 100%; }
   .dw-card-identity-confirm > button, .dw-recognition-save > button { flex: 1 1 auto; min-width: 0; }
   .dw-screenshot-upload { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; }

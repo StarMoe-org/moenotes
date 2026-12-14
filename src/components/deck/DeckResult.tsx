@@ -82,10 +82,12 @@ export default function DeckResult(props: DeckResultProps) {
     [props.catalog.snaps],
   );
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
+  const staleNotice = props.stale ? <div className="dr-stale" role="status"><strong>{tr("stale")}</strong><Button variant="text" size="small" onClick={props.onRerun}>{tr("rerun")}</Button></div> : null;
   if (job.status === "failed") {
     const memory = job.code === "runtime" && isOutOfMemory(job.message);
     const isTimeout = job.code === "timeout";
-    const partialResult = job.lastAnswer?.status === "ok" ? job.lastAnswer.result : null;
+    // The challenge live's rating teams are not the goal's teams, so only a goal-stage answer is partial progress.
+    const partialResult = job.lastAnswer?.status === "ok" && job.lastStage === "goal" ? job.lastAnswer.result : null;
     const partialTeams = partialResult?.teams ?? [];
     const partialMetric = partialResult?.metric ?? (props.goal === "power" ? "power" : ["eventPoints", "challengePoints", "eventItems"].includes(props.goal) ? props.goal : "score");
     const partialAggregation = partialResult?.aggregation ?? "expected";
@@ -107,6 +109,7 @@ export default function DeckResult(props: DeckResultProps) {
             </>
           )}
         </div>
+        {staleNotice}
         {partialTeams.length > 0 && (
           <>
             <p className="dr-note" role="status">{tr("partialProgressNote")}</p>
@@ -171,7 +174,7 @@ export default function DeckResult(props: DeckResultProps) {
         <strong>{t(locale, "deckWorkspace.theoretical.resultNotice")}</strong>
       </div>
     )}
-    {props.stale && !running && <div className="dr-stale" role="status"><strong>{tr("stale")}</strong><Button variant="text" size="small" onClick={props.onRerun}>{tr("rerun")}</Button></div>}
+    {staleNotice}
     <div className="dr-status" data-proof={running ? "running" : optimality?.proven && rateProven ? "proven" : "unproven"}>
       {running ? <>
         <div className="dr-phase"><CircularProgress size={18} thickness={5} /><strong>{rating ? t(locale, "deckWorkspace.rewardMix.rating") : tr(`phase.${result?.phase ?? "preprocess"}`)}</strong>
