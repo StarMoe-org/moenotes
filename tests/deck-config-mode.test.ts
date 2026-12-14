@@ -25,6 +25,25 @@ describe("deck advanced settings count", () => {
     expect(count({ goal: "battle", frameRate: 30 })).toBe(0);
   });
 
+  test("a lower Just rate or a COMBO floor counts only when the request reads it", () => {
+    expect(count({ justPercent: 50 })).toBe(1);
+    expect(count({ minComboBonus: 50 })).toBe(1);
+    expect(count({ justPercent: 50, minComboBonus: 50 })).toBe(2);
+    // Greats already leave only 40% Just; a 50% Just rate does not change the effective share.
+    expect(count({ greatPercent: 60, justPercent: 50 })).toBe(1);
+    expect(count({ justPercent: 100, minComboBonus: 1 })).toBe(0);
+    // Neither setting exists outside a Gekisou live.
+    expect(count({ goal: "free", justPercent: 50, minComboBonus: 50 })).toBe(0);
+  });
+
+  test("settings the request ignores do not inflate the count", () => {
+    expect(count({ goal: "battle", luckSamplingMode: "manual", luckSamples: 0 })).toBe(0);
+    expect(count({ goal: "battle", justWindowMode: "steady", justWindowPercent: 0 })).toBe(0);
+    // A free live's solo room is the default; its player count and rival scores are not read.
+    expect(count({ goal: "eventPoints", venue: "freeLive", rewardRoomMode: "solo", rewardPlayers: 3 })).toBe(0);
+    expect(count({ goal: "eventPoints", venue: "freeLive", rewardRoomMode: "solo", othersAverageScore: 1_200_000 })).toBe(0);
+  });
+
   test("time limit, song rules, room grading and arena missions count", () => {
     expect(count({ timeLimit: 300 })).toBe(1);
     expect(count({ timeLimit: null })).toBe(1);

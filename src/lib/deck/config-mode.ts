@@ -1,5 +1,5 @@
 import { activeSongRules, type DeckArenaMissions, type DeckArenaRuleSource } from "./arena";
-import { DEFAULT_TIME_LIMIT, effectiveFrameRate, isEventPayoffGoal, isNetworkInput, playsGekisou, readsAccuracy, solverGoalKind, supportsFrameRate, type DeckGoalInput } from "./goals";
+import { DEFAULT_TIME_LIMIT, effectiveFrameRate, effectiveJustWindowPolicy, effectiveMinJustWindowMs, isEventPayoffGoal, isNetworkInput, playsGekisou, readsAccuracy, solverGoalKind, supportsFrameRate, type DeckGoalInput } from "./goals";
 
 export interface DeckAdvancedSettingsInput {
   goal: DeckGoalInput;
@@ -21,19 +21,27 @@ export function countActiveAdvancedSettings({
   const accuracy = readsAccuracy(goal);
   const gekisou = playsGekisou(goal);
   const kind = solverGoalKind(goal);
-  const justWindowMode = goal.justWindowMode
-    ?? ((goal.justWindowPercent ?? 0) > 0 || (goal.justWindowMs ?? 0) > 0 ? "steady" : "off");
+  const network = isNetworkInput(goal);
+  const defaultRoomMode = network ? "battle" : "solo";
+  const roomMode = goal.rewardRoomMode ?? defaultRoomMode;
   return [
     accuracy && goal.playMode === "pattern",
     accuracy && goal.greatPercent > 0,
+    // The effective Just share is min(justPercent, 100 - greatPercent); a lower Just rate still shapes the search.
+    gekisou && goal.justPercent < 100 - goal.greatPercent,
     accuracy && !gekisou && ((goal.goodPercent ?? 0) > 0 || (goal.badPercent ?? 0) > 0 || (goal.missPercent ?? 0) > 0),
     supportsFrameRate(goal) && effectiveFrameRate(goal) !== 60,
-    gekisou && justWindowMode !== "off",
-    gekisou && goal.luckSamplingMode === "manual",
+    // Only a positive JUST window target reaches the request.
+    gekisou && (effectiveJustWindowPolicy(goal) !== null || effectiveMinJustWindowMs(goal) > 0),
+    gekisou && (goal.minComboBonus ?? 1) > 1,
+    // A manual LUCK mode without samples is ignored by the request.
+    gekisou && goal.luckSamplingMode === "manual" && (goal.luckSamples ?? 0) > 0,
     isEventPayoffGoal(goal.goal) && (
-      (goal.rewardRoomMode !== undefined && goal.rewardRoomMode !== (isNetworkInput(goal) ? "battle" : "solo"))
-      || (goal.rewardPlayers !== undefined && goal.rewardPlayers !== 5)
-      || goal.othersAverageScore !== null
+      (goal.rewardRoomMode !== undefined && goal.rewardRoomMode !== defaultRoomMode)
+      || (roomMode !== "solo" && (
+        (goal.rewardPlayers !== undefined && goal.rewardPlayers !== 5)
+        || goal.othersAverageScore !== null
+      ))
     ),
     goal.timeLimit !== DEFAULT_TIME_LIMIT,
     kind !== "power" && kind !== "arenaLive" && activeSongRules(goal.songRules, gekisou) !== undefined,
