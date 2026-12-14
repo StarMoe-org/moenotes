@@ -7,7 +7,7 @@ import {
   type DeckRuntimeUnavailableReason,
   type DeckSolverRuntime,
 } from "@/lib/deck/runtime-source";
-import { DECK_RUNTIME_INIT_TIMEOUT_MS, resolveDeckRuntimeForInit } from "@/lib/deck/runtime-init";
+import { resolveDeckRuntimeForInit } from "@/lib/deck/runtime-init";
 import { DeckWorkerClient } from "@/lib/deck/worker-client";
 import type { DeckDataCatalog, DeckWorkerFailureCode } from "@/lib/deck/worker-protocol";
 import { parseCapabilities, type DeckSolverCapabilities } from "@/lib/deck/goals";
@@ -105,9 +105,8 @@ export function useDeckSolver(server: GameServer, active: boolean) {
         masterOverlayUrl: buildDeckMasterOverlayUrl(server, localVersion, undefined, attempt, resolution.runtime.engine.model),
         chartsOverlayUrl: buildDeckChartsOverlayUrl(server, localVersion, undefined, attempt),
       };
-      // The Worker gets its own deadline, so a slow runtime download cannot eat its initialization budget.
-      const initTimer = setTimeout(() => worker.abort("init", "Worker initialization timed out"), DECK_RUNTIME_INIT_TIMEOUT_MS);
-      const ready = await worker.prepare(runtime).finally(() => clearTimeout(initTimer));
+      // DeckWorkerClient gives every new Worker (including one rebuilt after a stop or failure) the same deadline.
+      const ready = await worker.prepare(runtime);
       if (abort.signal.aborted) return;
       if (ready.status === "ready") setEngine({ status: "ready", runtime, datasetId: ready.datasetId, capabilities: parseCapabilities(ready.capabilitiesJson), catalog: ready.catalog });
       else if (ready.status === "failed") setEngine({ status: "failed", code: ready.code, message: ready.message });

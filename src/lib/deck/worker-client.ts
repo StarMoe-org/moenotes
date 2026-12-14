@@ -72,6 +72,8 @@ interface ActiveJob {
 
 const detached: DeckWorkerPort = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => undefined };
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Every new Worker, including one rebuilt after a stop or failure, must report `ready` within this deadline. */
+export const DECK_WORKER_INIT_TIMEOUT_MS = 120_000;
 
 function invalidJob(job: DeckRecommendJob): string | null {
   if (!job || typeof job !== "object" || !job.runtime) return "Missing runtime";
@@ -95,6 +97,7 @@ export class DeckWorkerClient {
   constructor(
     private readonly factory: (url: string) => DeckWorkerPort = (url) => new globalThis.Worker(url),
     private readonly workerUrl: string = assetConfig.deck.workerUrl,
+    private readonly initTimeoutMs: number = DECK_WORKER_INIT_TIMEOUT_MS,
   ) {}
 
   /** A job is waiting for the Worker or running. */
@@ -237,7 +240,13 @@ export class DeckWorkerClient {
       return { worker: detached, key, ready, settle: () => undefined, info: null };
     }
     let settled = false;
-    const slot: Slot = { worker, key, ready, info: null, settle: (outcome) => { if (!settled) { settled = true; settle(outcome); } } };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const slot: Slot = { worker, key, ready, info: null, settle: (outcome) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      settle(outcome);
+    } };
     this.slot = slot;
     worker.onmessage = (event) => this.receive(slot, event.data);
     worker.onmessageerror = () => {
@@ -247,6 +256,7 @@ export class DeckWorkerClient {
       event.preventDefault?.();
       this.fail(slot, slot.info ? "runtime" : "init", event.message || "Worker error");
     };
+    timer = setTimeout(() => this.fail(slot, "init", "Worker initialization timed out"), this.initTimeoutMs);
     try { worker.postMessage(init); }
     catch (error) { this.fail(slot, "init", describe(error)); }
     return slot;

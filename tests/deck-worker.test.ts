@@ -328,9 +328,9 @@ class ScriptedPort implements DeckWorkerPort {
   terminate() { this.terminated = true; }
   emit(data: Message) { this.onmessage?.({ data } as MessageEvent); }
 }
-function scripted() {
+function scripted(initTimeoutMs?: number) {
   const ports: ScriptedPort[] = [];
-  const client = new DeckWorkerClient((url) => { expect(url).toMatch(/\/deck\/deck-worker\.js$/); const port = new ScriptedPort(); ports.push(port); return port; }, "https://site.example.invalid/deck/deck-worker.js");
+  const client = new DeckWorkerClient((url) => { expect(url).toMatch(/\/deck\/deck-worker\.js$/); const port = new ScriptedPort(); ports.push(port); return port; }, "https://site.example.invalid/deck/deck-worker.js", initTimeoutMs);
   return { client, ports };
 }
 const DATASET = "d".repeat(64);
@@ -391,6 +391,42 @@ describe("deck Worker client", () => {
     await tick();
     ports[1]!.emit({ type: "result", jobId: "job-2", inputRevision: 2, resultJson: "fresh" });
     expect(await next).toMatchObject({ status: "complete", resultJson: "fresh" });
+  });
+
+  test("a Worker that never reports ready fails the job instead of hanging", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const outcome = client.run(await job(runtime, "job-1", 1));
+    expect(ports).toHaveLength(1);
+    expect(await outcome).toMatchObject({ status: "failed", code: "init", message: "Worker initialization timed out" });
+    expect(ports[0]!.terminated).toBe(true);
+    expect(client.running).toBe(false);
+  });
+
+  test("the initialization deadline covers the Worker rebuilt after a stop", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const first = client.run(await job(runtime, "job-1", 1));
+    ports[0]!.emit(ready);
+    await tick();
+    client.stop();
+    expect((await first).status).toBe("stopped");
+    expect(ports[0]!.terminated).toBe(true);
+
+    const second = client.run(await job(runtime, "job-2", 2));
+    expect(ports).toHaveLength(2);
+    expect(await second).toMatchObject({ status: "failed", code: "init" });
+    expect(ports[1]!.terminated).toBe(true);
+  });
+
+  test("a ready Worker is not terminated by the initialization deadline", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const outcome = client.run(await job(runtime, "job-1", 1));
+    ports[0]!.emit(ready);
+    await tick();
+    ports[0]!.emit({ type: "result", jobId: "job-1", inputRevision: 1, resultJson: "final" });
+    expect((await outcome).status).toBe("complete");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(ports[0]!.terminated).toBe(false);
+    expect(client.running).toBe(false);
   });
 
   test("a new run supersedes a running one; stopping during initialization keeps the Worker for the next run", async () => {
