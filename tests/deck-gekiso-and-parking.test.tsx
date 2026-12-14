@@ -5,6 +5,7 @@ import DeckArenaControls from "@/components/deck/DeckArenaControls";
 import DeckParkingPanel from "@/components/deck/DeckParkingPanel";
 import DeckResult from "@/components/deck/DeckResult";
 import { CORE_LOCALES } from "@/config/build-locales";
+import { t } from "@/i18n";
 import {
   hasActionableOrderTiming,
   hasAlternateFrameOrigin,
@@ -482,6 +483,9 @@ describe("Gekiso timing, Arena sections and event point parking", () => {
       expect(html).toContain("deck-parking-panel");
       expect(html).toContain("+8.3");
       expect(html).toContain("92.0%");
+      expect(html).toContain(t(locale, "deckWorkspace.solver.sectionSummaryTitle"));
+      if (locale === "zh-CN") expect(html).toContain("激奏舞台区间表现");
+      if (locale === "zh-TW") expect(html).toContain("激奏舞台區間表現");
     }
   });
 });

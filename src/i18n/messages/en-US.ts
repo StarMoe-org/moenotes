@@ -36,7 +36,7 @@ export const enUS = {
     },
     manualEvent: {
       title: "Event source & simulated bonuses",
-      modeAuto: "Live event",
+      modeAuto: "Current event",
       modeTemplate: "Past event",
       modeCustom: "Custom bonus",
       configure: "Configure bonuses",

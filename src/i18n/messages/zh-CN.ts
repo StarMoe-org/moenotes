@@ -842,7 +842,7 @@ export const zhCN = {
       "justWindowTargetMet": "达标",
       "justWindowTargetMissed": "未达标",
       "justWindowCoverageRange": "区间 {n}：覆盖 {pct}% · {coveredSec}s · 最长连续 {longestSec}s · 峰值 ±{peakMs} ms",
-      "sectionSummaryTitle": "竞技场区间表现",
+      "sectionSummaryTitle": "激奏舞台区间表现",
       "sectionRangeWin": "区间 {n} 胜率",
       "sectionAllWin": "三区间全胜",
       "sectionBaseScore": "基础分均值",

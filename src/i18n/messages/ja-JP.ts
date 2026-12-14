@@ -771,7 +771,7 @@ export const jaJP = {
       "objectiveScore": "総合スコア重視",
       "objectiveSections": "区間勝率重視",
       "objectiveScoreNote": "期待総合スコアを直接最大化します。",
-      "objectiveSectionsNote": "許容基礎スコア低下率の範囲内で、3つの激奏区間の勝率とボーナスを優先します。",
+      "objectiveSectionsNote": "許容基礎スコア低下率の範囲内で、3つの撃奏区間の勝率とボーナスを優先します。",
       "maxBaseLossLabel": "最大基礎スコア低下 (%)",
       "poolCountShared": "対象楽曲（{n}/5）",
       "poolCountIndividual": "選択楽曲（{n}）",

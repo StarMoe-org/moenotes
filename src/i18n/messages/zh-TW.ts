@@ -841,7 +841,7 @@ export const zhTW = {
       "justWindowTargetMet": "達標",
       "justWindowTargetMissed": "未達標",
       "justWindowCoverageRange": "區間 {n}：覆蓋 {pct}% · {coveredSec}s · 最長連續 {longestSec}s · 峰值 ±{peakMs} ms",
-      "sectionSummaryTitle": "競技場區間表現",
+      "sectionSummaryTitle": "激奏舞台區間表現",
       "sectionRangeWin": "區間 {n} 勝率",
       "sectionAllWin": "三區間全勝",
       "sectionBaseScore": "基礎分均值",
