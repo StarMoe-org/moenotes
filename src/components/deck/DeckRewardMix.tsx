@@ -108,12 +108,14 @@ export default function DeckRewardMix({
   capabilities,
   challengeSongs,
   onChange,
+  showAdvanced = true,
 }: {
   locale: AppLocale;
   input: DeckGoalInput;
   capabilities: DeckSolverCapabilities | null;
   challengeSongs: readonly RewardChallengeSong[];
   onChange: (patch: Partial<DeckGoalInput>) => void;
+  showAdvanced?: boolean;
 }) {
   const id = useId();
   if (!isEventPayoffGoal(input.goal)) return null;
@@ -203,8 +205,10 @@ export default function DeckRewardMix({
         <p className="dc-field-hint">{t(locale, `deckWorkspace.goalNotes.${base}`)}</p>
       </div>
 
-      <div className="rm-section">
-        <p className="rm-part">{tr("others")}</p>
+      {(showAdvanced || layout !== null) && (
+        <>
+          <div className="rm-section">
+            <p className="rm-part">{tr("others")}</p>
         <ul className="rm-rows">
           {EVENT_REWARDS.filter((kind) => kind !== base).map((kind) => {
             const available = offered.includes(kind);
@@ -351,26 +355,28 @@ export default function DeckRewardMix({
         </ul>
       </div>
 
-      <p className="rm-formula" role="status">
-        <span className="rm-formula-label">{tr("formula")}</span>
-        {sum && layout ? (
-          <span className="rm-summary">
-            <RewardSum locale={locale} terms={sum.filter((term) => term.rate === null || Number.isFinite(term.rate))} />
-            {layout.ties.map((kind) => (
-              <Fragment key={kind}>
-                <span className="rm-then">{tr("then")}</span>
-                <span className="rm-chip" data-reward={kind}>{short(kind)}</span>
-              </Fragment>
-            ))}
-          </span>
-        ) : (
-          <span className="rm-chip" data-reward={base}>{short(base)}</span>
-        )}
-      </p>
-      {layout && !stated && <p className="rm-issue" role="status">{tr("rateMissing")}</p>}
-      {issue && <p className="rm-issue" role="status">{tr(issue)}</p>}
-      {!!capabilities && !combined && <p className="dc-field-hint" role="status">{tr("unsupported")}</p>}
-      {layout && playsGekisou(input) && <p className="dc-field-hint">{tr("luckNote")}</p>}
+          <p className="rm-formula" role="status">
+            <span className="rm-formula-label">{tr("formula")}</span>
+            {sum && layout ? (
+              <span className="rm-summary">
+                <RewardSum locale={locale} terms={sum.filter((term) => term.rate === null || Number.isFinite(term.rate))} />
+                {layout.ties.map((kind) => (
+                  <Fragment key={kind}>
+                    <span className="rm-then">{tr("then")}</span>
+                    <span className="rm-chip" data-reward={kind}>{short(kind)}</span>
+                  </Fragment>
+                ))}
+              </span>
+            ) : (
+              <span className="rm-chip" data-reward={base}>{short(base)}</span>
+            )}
+          </p>
+          {layout && !stated && <p className="rm-issue" role="status">{tr("rateMissing")}</p>}
+          {issue && <p className="rm-issue" role="status">{tr(issue)}</p>}
+          {!!capabilities && !combined && <p className="dc-field-hint" role="status">{tr("unsupported")}</p>}
+          {layout && playsGekisou(input) && <p className="dc-field-hint">{tr("luckNote")}</p>}
+        </>
+      )}
     </section>
   );
 }

@@ -58,10 +58,11 @@ export interface DeckArenaControlsProps {
   onMaxBaseLossPercentChange?: (percent: number) => void;
   onEntriesChange: (entries: DeckArenaSongEntry[]) => void;
   onOpenSongPicker: () => void;
+  advanced?: boolean;
 }
 
 export default function DeckArenaControls(props: DeckArenaControlsProps) {
-  const { locale, catalog, period, rule, ruleSource, mode, entries, eligibleSongs, bandNames } = props;
+  const { locale, catalog, period, rule, ruleSource, mode, entries, eligibleSongs, bandNames, advanced = true } = props;
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.arena.${key}`, values);
   const bandLabel = (bandId: number) => bandNames.get(bandId) ?? tr("bandFallback", { id: bandId });
   const attributeLabel = (musicType: number) => {
@@ -163,24 +164,26 @@ export default function DeckArenaControls(props: DeckArenaControlsProps) {
               }))}
             />
           </div>
-          <div className="dc-arena-missions">
-            {([0, 1, 2] as const).map((index) => (
-              <DeckSelect
-                key={index}
-                label={tr("missionSlotLabel", { n: index + 1 })}
-                value={props.customMissions[index]}
-                onChange={(mission) => props.onCustomMissionChange(index, mission)}
-                options={ARENA_MISSION_TYPES.map((mission) => ({
-                  value: mission,
-                  label: missionLabel(mission),
-                }))}
-              />
-            ))}
-          </div>
+          {advanced && (
+            <div className="dc-arena-missions">
+              {([0, 1, 2] as const).map((index) => (
+                <DeckSelect
+                  key={index}
+                  label={tr("missionSlotLabel", { n: index + 1 })}
+                  value={props.customMissions[index]}
+                  onChange={(mission) => props.onCustomMissionChange(index, mission)}
+                  options={ARENA_MISSION_TYPES.map((mission) => ({
+                    value: mission,
+                    label: missionLabel(mission),
+                  }))}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {props.canChooseMode && (
+      {props.canChooseMode && (advanced || mode !== "shared") && (
         <DeckSegmented
           label={tr("modeLabel")}
           value={mode}
@@ -193,7 +196,7 @@ export default function DeckArenaControls(props: DeckArenaControlsProps) {
         />
       )}
 
-      {props.canChooseObjective && props.onObjectiveChange && (
+      {props.canChooseObjective && props.onObjectiveChange && (advanced || props.objective === "sections") && (
         <div className="dc-sub-stack">
           <DeckSegmented
             label={tr("objectiveLabel")}

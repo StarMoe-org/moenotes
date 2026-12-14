@@ -328,9 +328,9 @@ class ScriptedPort implements DeckWorkerPort {
   terminate() { this.terminated = true; }
   emit(data: Message) { this.onmessage?.({ data } as MessageEvent); }
 }
-function scripted() {
+function scripted(initTimeoutMs?: number) {
   const ports: ScriptedPort[] = [];
-  const client = new DeckWorkerClient((url) => { expect(url).toMatch(/\/deck\/deck-worker\.js$/); const port = new ScriptedPort(); ports.push(port); return port; }, "https://site.example.invalid/deck/deck-worker.js");
+  const client = new DeckWorkerClient((url) => { expect(url).toMatch(/\/deck\/deck-worker\.js$/); const port = new ScriptedPort(); ports.push(port); return port; }, "https://site.example.invalid/deck/deck-worker.js", initTimeoutMs);
   return { client, ports };
 }
 const DATASET = "d".repeat(64);
@@ -391,6 +391,42 @@ describe("deck Worker client", () => {
     await tick();
     ports[1]!.emit({ type: "result", jobId: "job-2", inputRevision: 2, resultJson: "fresh" });
     expect(await next).toMatchObject({ status: "complete", resultJson: "fresh" });
+  });
+
+  test("a Worker that never reports ready fails the job instead of hanging", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const outcome = client.run(await job(runtime, "job-1", 1));
+    expect(ports).toHaveLength(1);
+    expect(await outcome).toMatchObject({ status: "failed", code: "init", message: "Worker initialization timed out" });
+    expect(ports[0]!.terminated).toBe(true);
+    expect(client.running).toBe(false);
+  });
+
+  test("the initialization deadline covers the Worker rebuilt after a stop", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const first = client.run(await job(runtime, "job-1", 1));
+    ports[0]!.emit(ready);
+    await tick();
+    client.stop();
+    expect((await first).status).toBe("stopped");
+    expect(ports[0]!.terminated).toBe(true);
+
+    const second = client.run(await job(runtime, "job-2", 2));
+    expect(ports).toHaveLength(2);
+    expect(await second).toMatchObject({ status: "failed", code: "init" });
+    expect(ports[1]!.terminated).toBe(true);
+  });
+
+  test("a ready Worker is not terminated by the initialization deadline", async () => {
+    const { runtime } = await fixture(), { client, ports } = scripted(20);
+    const outcome = client.run(await job(runtime, "job-1", 1));
+    ports[0]!.emit(ready);
+    await tick();
+    ports[0]!.emit({ type: "result", jobId: "job-1", inputRevision: 1, resultJson: "final" });
+    expect((await outcome).status).toBe("complete");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(ports[0]!.terminated).toBe(false);
+    expect(client.running).toBe(false);
   });
 
   test("a new run supersedes a running one; stopping during initialization keeps the Worker for the next run", async () => {
@@ -491,6 +527,52 @@ describe("deck Worker client", () => {
     expect((await client.run({ ...base, jobId: "job-3", inputRevision: 3, requestJson: '{"progress":0}' })).status).toBe("complete");
     expect(ports).toHaveLength(2);
   });
+
+  test("onmessageerror, corrupted messages, and abort() fail fast and terminate the Worker", async () => {
+    const { files, init, runtime } = await fixture();
+    const ports: DeckWorkerPort[] = [];
+    const client = new DeckWorkerClient(() => {
+      const port: DeckWorkerPort = { onmessage: null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: () => undefined };
+      ports.push(port);
+      return port;
+    }, "https://site.example.invalid/deck/deck-worker.js");
+    const prepared = client.prepare(runtime);
+    ports[0]!.onmessageerror?.(new Event("messageerror") as MessageEvent);
+    expect(await prepared).toEqual({ status: "failed", code: "init", message: "Worker message could not be deserialized" });
+
+    // Corrupted known-type messages fail the active job immediately instead of hanging silently.
+    const runningPorts: (DeckWorkerPort & { terminated?: boolean })[] = [];
+    const client2 = new DeckWorkerClient(() => {
+      const port: DeckWorkerPort & { terminated?: boolean } = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        terminated: false,
+        terminate() { this.terminated = true; },
+        postMessage(message) {
+          const msg = message as { type?: string };
+          if (msg.type === "init") {
+            setTimeout(() => port.onmessage?.({ data: { type: "ready", datasetId: init.deckDataSha256, initMs: 1, capabilitiesJson: "{}", catalog: null } } as MessageEvent), 0);
+          }
+        },
+      };
+      runningPorts.push(port);
+      return port;
+    }, "https://site.example.invalid/deck/deck-worker.js");
+    const badRun = client2.run({ runtime, accountJson: "{}", jobId: "bad-1", inputRevision: 1, requestJson: "{}", progressIntervalMs: 50 });
+    await tick();
+    runningPorts[0]!.onmessage?.({ data: { type: "result", jobId: "bad-1", inputRevision: "broken" } } as MessageEvent);
+    expect(await badRun).toMatchObject({ status: "failed", code: "protocol", message: "Malformed result message from deck Worker" });
+    expect(runningPorts[0]!.terminated).toBe(true);
+
+    // Watchdog abort() terminates the Worker and fails with the supplied failure code.
+    const abortedRun = client2.run({ runtime, accountJson: "{}", jobId: "hang-1", inputRevision: 1, requestJson: "{}", progressIntervalMs: 50 });
+    await tick();
+    client2.abort("runtime", "Watchdog timeout");
+    expect(await abortedRun).toMatchObject({ status: "failed", code: "runtime", message: "Watchdog timeout" });
+    expect(runningPorts[1]!.terminated).toBe(true);
+    void files;
+  });
 });
 
 describe("deck Worker protocol and files", () => {
@@ -499,13 +581,17 @@ describe("deck Worker protocol and files", () => {
     expect(parseDeckWorkerEvent({ ...ready, catalog: null })).toEqual({ ...ready, catalog: null });
     expect(parseDeckWorkerEvent({ ...ready, catalog: CATALOG })).toEqual({ ...ready, catalog: CATALOG });
     expect(parseDeckWorkerEvent({ ...ready, catalog: EMPTY_CATALOG })).toEqual({ ...ready, catalog: EMPTY_CATALOG });
+    const withTry = { ...CATALOG, tryMusics: [{ id: 101, eventId: 2, musicId: 100111 }] };
+    expect(parseDeckWorkerEvent({ ...ready, catalog: withTry })).toEqual({ ...ready, catalog: withTry });
   });
 
   test("ready rejects malformed catalogues instead of accepting their availability claims", () => {
     for (const catalog of [false, {}, { ...CATALOG, eventIds: [2, 2] }, { ...CATALOG, eventIds: [Number.MAX_SAFE_INTEGER + 1] },
       { ...CATALOG, musics: [{ id: 100111, difficulties: ["master"], hasLuck: false }] }, { ...CATALOG, musics: [{ id: 100111, difficulties: ["easy", "easy"], hasLuck: false }] },
       ...[undefined, 0, 1, "false", "true"].map(hasLuck => ({ ...CATALOG, musics: [{ id: 100111, difficulties: ["easy"], hasLuck }] })),
-      { ...CATALOG, challengeMusics: [{ id: 4, eventId: "2", musicId: 100111 }] }, { ...CATALOG, arenaMusics: [{ id: 7, musicId: 0 }] }]) {
+      { ...CATALOG, challengeMusics: [{ id: 4, eventId: "2", musicId: 100111 }] },
+      { ...CATALOG, tryMusics: [{ id: 101, eventId: 2, musicId: 0 }] },
+      { ...CATALOG, arenaMusics: [{ id: 7, musicId: 0 }] }]) {
       expect(parseDeckWorkerEvent({ ...ready, catalog })).toBeNull();
     }
   });

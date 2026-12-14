@@ -814,9 +814,12 @@ export function getBuildEvents(locale: AppLocale): Promise<ServerFaceted<EventVi
 /** Per server, the events the deck page offers event goals for, with their challenge songs and effect templates. */
 export function getBuildDeckEvents(locale: AppLocale): Promise<{ server: GameServer; events: DeckEvent[] }[]> {
   return memo(`deck-events:${locale}`, async () => (await eachServer(async (server) => {
-    const [events, challengeMusics, rawEffects, summaries] = await Promise.all([
+    const [events, challengeMusics, tryMusics, rawEffects, summaries] = await Promise.all([
       table<RawEvent>("MasterEvent.json", server),
       table<RawChallengeMusic>("MasterChallengeMusic.json", server),
+      table<{ id: number; eventId: number; liveMusicId: number; liveMusicType?: number }>("MasterTryMusic.json", server).catch(() => ({
+        _allData: [] as { id: number; eventId: number; liveMusicId: number; liveMusicType?: number }[],
+      })),
       table<RawEventEffect>("MasterEventEffect.json", server).catch(() => ({ _allData: [] as RawEventEffect[] })),
       eventsOn(server, locale),
     ]);
@@ -840,6 +843,13 @@ export function getBuildDeckEvents(locale: AppLocale): Promise<{ server: GameSer
             row.rank5EffectValue,
           ] as const,
         }));
+      const eventTryMusics = tryMusics._allData.filter((row) => row.eventId === event.id).map((row) => ({
+        id: row.id,
+        musicId: row.liveMusicId,
+        ...(typeof row.liveMusicType === "number" && ((row.liveMusicType >= 1 && row.liveMusicType <= 5) || row.liveMusicType === 99)
+          ? { musicType: row.liveMusicType }
+          : {}),
+      }));
       return {
         id: event.id,
         name: summaries.find((summary) => summary.id === event.id)?.name ?? String(event.id),
@@ -853,6 +863,7 @@ export function getBuildDeckEvents(locale: AppLocale): Promise<{ server: GameSer
             ? { musicType: row.musicType }
             : {}),
         })),
+        ...(eventTryMusics.length > 0 ? { tryMusics: eventTryMusics } : {}),
         ...(effects.length > 0 ? { effects } : {}),
       };
     });

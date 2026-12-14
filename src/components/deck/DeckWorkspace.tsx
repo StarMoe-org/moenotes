@@ -19,11 +19,12 @@ import { EMPTY_CARD_FILTERS, memberCardSubject, supportCardSubject, type CardFil
 import { mergeBoxBackup, parseBox, type BoxCard, type BoxSaveLink, type CardBox, type CardFieldName, type CardKind } from "@/lib/box/model";
 import { answerDeckFields } from "@/lib/box/deck-answers";
 import { boxAccountJson, DeckAccountTablesError, gameSaveAccountJson } from "@/lib/deck/account-envelope";
-import { CHALLENGE_POINT_COSTS, DECK_FRAME_RATES, DEFAULT_DECK_GOAL, DEFAULT_JUST_WINDOW_COVERAGE_PERCENT, EVENT_GOALS, EVERYDAY_GOALS, MAX_BOOST, MAX_GEKISO_INPUT_COUNT, challengeEventMusicType, computes, computesGoal, defaultDeckGoalInput, effectiveFrameRate, effectiveJustWindowPolicy, effectiveMinJustWindowMs, eventHasChallengeSongs, goalGap, heldEvent,
-  playsGekisou, readsAccuracy, effectiveAggregation, supportsFrameRate, usesEventData, usesEventItemRewards, rewardLayoutOf, isChallengeInput, isGoalAvailableForEvent, isNetworkInput, isVenueAvailableForEvent, challengeRateRequest, reconcileGoalForEvent, recommendationRequest, solverGoalKind, supportsCrossSongMean, goalVenues, isEventPayoffGoal, type ChallengePointCost, type DeckEvent, type DeckFrameRate, type DeckGoal, type DeckGoalInput, type DeckJustWindowMode, type DeckVenue, type DeckArenaMusic } from "@/lib/deck/goals";
+import { CHALLENGE_POINT_COSTS, DECK_FRAME_RATES, DEFAULT_DECK_GOAL, DEFAULT_JUST_WINDOW_COVERAGE_PERCENT, EVENT_GOALS, EVERYDAY_GOALS, MAX_BOOST, MAX_GEKISO_INPUT_COUNT, RESULT_COUNT_CHOICES, challengeEventMusicType, computes, computesGoal, defaultDeckGoalInput, effectiveFrameRate, effectiveJustWindowPolicy, effectiveMinJustWindowMs, effectiveResultCount, eventHasChallengeSongs, eventHasTrySongs, goalGap, heldEvent,
+  playsGekisou, readsAccuracy, effectiveAggregation, supportsFrameRate, tryEventMusicType, usesEventData, usesEventItemRewards, rewardLayoutOf, isChallengeInput, isGoalAvailableForEvent, isNetworkInput, isTryInput, isVenueAvailableForEvent, challengeRateRequest, reconcileGoalForEvent, recommendationRequest, solverGoalKind, supportsCrossSongMean, goalVenues, isEventPayoffGoal, type ChallengePointCost, type DeckEvent, type DeckFrameRate, type DeckGoal, type DeckGoalInput, type DeckJustWindowMode, type DeckVenue, type DeckArenaMusic } from "@/lib/deck/goals";
 import { reconcileCardSelections, toggleLeaderSelection, toggleRequiredSelection } from "@/lib/deck/card-selection";
 import { checkGekisoConstraintFeasibility } from "@/lib/deck/feasibility";
 import { DEFAULT_ARENA_MAX_BASE_LOSS_PERCENT, DEFAULT_SONG_RULES, arenaPeriod, arenaSongMatchesBand, resolveArenaRule, type DeckArenaCatalog, type DeckArenaMode, type DeckArenaObjective, type DeckArenaRuleSource } from "@/lib/deck/arena";
+import { mergeArenaPool } from "@/lib/deck/arena-pool";
 import DeckArenaControls, { type DeckArenaSongEntry } from "./DeckArenaControls";
 import DeckManualEventDialog, { DeckEventSourceControls, type DeckEventSourceMode, type NamedEntityOption } from "./DeckManualEventDialog";
 import { buildManualEventEffects, extractManualEventTemplate, type ManualEventDraft } from "@/lib/deck/manual-event";
@@ -36,6 +37,7 @@ import { EVENT_REWARDS, defaultRewardPlan } from "@/lib/deck/reward-mix";
 import { challengeWorth } from "@/lib/deck/answer";
 import { useDeckSolver } from "./use-deck-solver";
 import { deckDataGap } from "@/lib/deck/data-coverage";
+import { countActiveAdvancedSettings } from "@/lib/deck/config-mode";
 import DeckResult, { type DeckRateBasis } from "./DeckResult";
 import { useCardBoxView } from "@/components/box/use-card-box";
 import BoxManager, { BoxArtwork, BoxCardEditor, cardTitle, cardSubtitle } from "@/components/box/BoxManager";
@@ -82,6 +84,11 @@ export interface DeckWorkspaceProps {
   deckArenas?: readonly { server: GameServer; songs: readonly DeckArenaMusic[]; catalog?: DeckArenaCatalog }[];
 }
 const GOAL_STORAGE_KEY = "moenotes.deck.goal";
+const CONFIG_MODE_STORAGE_KEY = "moenotes.deck.configMode";
+type DeckConfigMode = "basic" | "advanced";
+function readStoredConfigMode(): DeckConfigMode {
+  return safeGetLocalStorage(CONFIG_MODE_STORAGE_KEY) === "advanced" ? "advanced" : "basic";
+}
 /** Set per server after the user unlinks the uploaded save: the Box then keeps its own facts until a save is linked again. */
 const OWN_FACTS_KEY = "moenotes.box.own-facts";
 /** One automatic save action, keyed by the listed version it acts on. */
@@ -100,6 +107,7 @@ function finishAttempt(attempt: AutoAttempt, done: boolean): void {
 const GOAL_ICONS: Readonly<Record<DeckGoal, string>> = {
   challenge: "M5 21V4m0 0h11l-2 4 2 4H5", challengePoints: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v10m-3-5h6", eventPoints: "m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z", eventItems: "M4 8h16v12H4zM2 4h20v4H2zM12 4v16",
   mission: "M4 4h16v16H4zM8 12l3 3 5-6", arena: "M4 20V8l8-5 8 5v12M8 20v-8h8v8", skip: "m4 4 12 8-12 8V4Zm16 0v16", challengeSkip: "m4 4 12 8-12 8V4Zm16 0v16",
+  try: "M12 3l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4Z", trySkip: "m4 4 12 8-12 8V4Zm16 0v16",
   battle: "M4 19 19 4M9 4h10v10", free: "m8 4 12 8-12 8V4Z", power: "m12 3 9 9-9 9-9-9 9-9Z",
 };
 /** The goal card of the three event rewards; the reward plan chooses which of them is the goal. */
@@ -143,8 +151,15 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     catch (error) { return { context: undefined, issue: error instanceof Error ? error.message : "Invalid card catalogue" }; }
   }, [rawRecognitionSource, catalog]);
   const [goalInput, setGoalInput] = useState<DeckGoalInput>(() => defaultDeckGoalInput());
+  const [configMode, setConfigMode] = useState<DeckConfigMode>("basic");
+  const isAdvancedMode = configMode === "advanced";
   const updateGoal = (patch: Partial<DeckGoalInput>) => setGoalInput(previous => ({ ...previous, ...patch }));
+  const selectConfigMode = (nextMode: DeckConfigMode) => {
+    setConfigMode(nextMode);
+    safeSetLocalStorage(CONFIG_MODE_STORAGE_KEY, nextMode);
+  };
   useEffect(() => {
+    setConfigMode(readStoredConfigMode());
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     if (params?.get("goal") === "arena") {
       updateGoal({ goal: "arena", venue: "arenaLive" });
@@ -235,10 +250,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     [eventSourceMode, canCustomEvent, activeCustomTemplate, effectiveCustomDraft],
   );
   const event = useMemo(
-    () => (rawEvent && customEventEffects !== undefined ? { ...rawEvent, challengeMusics: [] } : rawEvent),
+    () => (rawEvent && customEventEffects !== undefined ? { ...rawEvent, challengeMusics: [], tryMusics: [] } : rawEvent),
     [rawEvent, customEventEffects],
   );
   const hasChallengeSongs = eventHasChallengeSongs(event);
+  const hasTrySongs = eventHasTrySongs(event);
   useEffect(() => {
     const patch = reconcileGoalForEvent(goalInput, event);
     if (patch) updateGoal(patch);
@@ -293,6 +309,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const [arenaPickerOpen, setArenaPickerOpen] = useState(false);
   const [setup, setSetup] = useState(false);
   const [management, setManagement] = useState(false);
+  const [addCardsOnOpen, setAddCardsOnOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
   const [constraintFilter, setConstraintFilter] = useState<"all" | "required" | "excluded">("all");
@@ -377,17 +394,30 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     if (isEventPayoffGoal(goal)) return list.slice(0, 1);
     return effectiveArenaMode === "shared" ? list.slice(0, 5) : list;
   }, [useModernArena, arenaEligibleSongs, arenaPool, goal, effectiveArenaMode]);
+  /** Edits only see `filteredArenaPool`; the entries another band, rule, mode or goal hides stay in the pool. */
+  const changeArenaPool = (next: DeckArenaSongEntry[]) => setArenaPool(previous => mergeArenaPool(next, previous, filteredArenaPool));
   const canAllSongs = !!capabilities?.crossSong && goal !== "power" && !missingArenaRules && !(useModernArena && effectiveArenaMode === "shared");
   const challengeAutoMusicType = useMemo(() => {
-    if (!capabilities?.songRules || !event || !isChallengeInput(goalInput)) return 0;
+    if (!capabilities?.songRules || !event) return 0;
     if (touchedChallengeAttrEventId === event.id) return 0;
     if ((goalInput.songRules?.musicType ?? 0) !== 0) return 0;
-    const chosen = goalInput.challengeMusicId !== null
-      ? event.challengeMusics.find(row => row.id === goalInput.challengeMusicId)
-      : undefined;
-    const direct = chosen?.musicType;
-    if (typeof direct === "number" && ((direct >= 1 && direct <= 5) || direct === 99)) return direct;
-    return challengeEventMusicType(event);
+    if (isChallengeInput(goalInput)) {
+      const chosen = goalInput.challengeMusicId !== null
+        ? event.challengeMusics.find(row => row.id === goalInput.challengeMusicId)
+        : undefined;
+      const direct = chosen?.musicType;
+      if (typeof direct === "number" && ((direct >= 1 && direct <= 5) || direct === 99)) return direct;
+      return challengeEventMusicType(event);
+    }
+    if (isTryInput(goalInput)) {
+      const chosen = goalInput.tryMusicId != null
+        ? event.tryMusics?.find(row => row.id === goalInput.tryMusicId)
+        : undefined;
+      const direct = chosen?.musicType;
+      if (typeof direct === "number" && ((direct >= 1 && direct <= 5) || direct === 99)) return direct;
+      return tryEventMusicType(event);
+    }
+    return 0;
   }, [capabilities?.songRules, event, goalInput, touchedChallengeAttrEventId]);
   const effectiveSongRules = challengeAutoMusicType !== 0
     ? { musicType: challengeAutoMusicType, missions: (goalInput.songRules ?? DEFAULT_SONG_RULES).missions }
@@ -417,6 +447,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       ? { field: "musicIds" as const, ids: eligibleSongs.filter(song => arenaEligibleIdSet.has(song.id)).map(song => song.id) }
       : { field: "arenaMusicIds" as const, ids: scopeCatalog?.arenaMusics.filter(song => eligibleIds.has(song.musicId)).map(song => song.id) ?? [] })
     : isChallengeInput(effectiveInput) ? { field: "challengeMusicIds" as const, ids: scopeCatalog?.challengeMusics.filter(song => song.eventId === event?.id && eligibleIds.has(song.musicId)).map(song => song.id) ?? [] }
+    : isTryInput(effectiveInput) ? { field: "tryMusicIds" as const, ids: (scopeCatalog?.tryMusics ?? []).filter(song => song.eventId === event?.id && eligibleIds.has(song.musicId)).map(song => song.id) }
     : { field: "musicIds" as const, ids: eligibleSongs.map(song => song.id) } : undefined;
   const gap = songScope && !songScope.ids.length ? "song" : goalGap(effectiveInput, event);
   const dataGap = solver.engine.status === "ready" ? deckDataGap(effectiveInput, event, solver.engine.catalog,
@@ -516,6 +547,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       return;
     }
     const allowChallenge = !forCustom && hasChallengeSongs;
+    const allowTry = !forCustom && hasTrySongs;
     const nextVenue = goal === "battle"
       ? "battleLive"
       : goal === "mission"
@@ -528,7 +560,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               ? "challengeLive"
               : allowChallenge && goal === "challengeSkip"
                 ? "challengeSkip"
-                : "freeLive";
+                : allowTry && goal === "try"
+                  ? "tryLive"
+                  : allowTry && goal === "trySkip"
+                    ? "trySkip"
+                    : "freeLive";
     updateGoal({ goal: "eventPoints", venue: nextVenue });
     safeSetLocalStorage(GOAL_STORAGE_KEY, "eventPoints");
   }
@@ -560,7 +596,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         if (!answer) return recommendationRequest(effectiveInput, context, { ...(songScope ? { songScope } : {}) });
         const worth = challengeWorth(answer, cost);
         return worth ? recommendationRequest(effectiveInput, context, { worth, ...(songScope ? { songScope } : {}) }) : null;
-      } });
+      } }, undefined, undefined, effectiveInput.timeLimit);
       requestAnimationFrame(() => teamPanel.current?.closest<HTMLElement>(".dc-team")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     } catch (error) {
       // A known level the page's save tables cannot encode is a data-version problem, not a Box answer to fill.
@@ -587,12 +623,19 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   }, [locale]);
   useEffect(() => { setExcluded([]); setRequired([]); setLeaderKey(null); setNoSnaps(false); setMinMissionMembers([0, 0, 0]); setUserArenaSource(null); setArenaLeagueId(1); setArenaCustomBandId(1); setArenaCustomMusicType(0); setArenaCustomMissions([0, 0, 0]); setArenaPool([]); setArenaPickerOpen(false);
     setEventSourceMode("auto"); setSelectedEventId(null); setCustomEventDraft(null); setCustomEventModalOpen(false);
-    updateGoal({ musicId: null, challengeMusicId: null, arenaMusicId: null }); setRunError(""); setManagement(false); setSetup(false); setDeleting(false); setImporting(false);
+    updateGoal({ musicId: null, challengeMusicId: null, tryMusicId: null, arenaMusicId: null }); setRunError(""); setManagement(false); setAddCardsOnOpen(false); setSetup(false); setDeleting(false); setImporting(false);
     setConstraintsOpen(false); setEditingCardKey(null); setPlayerSettings(false); setGuideOpen(false); setBackupError(false); setSongPicker(false); setConstraintFilter("all");
     setConstraintKind("member"); setConstraintCardFilters(EMPTY_CARD_FILTERS); setPendingScreenshots([]); setDraggingScreenshots(false); setSavePicker(false); }, [server]);
   function openScreenshotImport() { if (linked) return; setManagement(false); setGuideOpen(false); setImporting(true); }
   function openGuide() { setManagement(false); setGuideOpen(true); }
-  function openStorage() { setChoice(mode); setSetup(true); }
+  function openStorage() { setAddCardsOnOpen(false); setChoice(mode); setSetup(true); }
+  function openAddCards() {
+    if (linked) return;
+    setBackupError(false); setAddCardsOnOpen(true);
+    if (box) setManagement(true);
+    else { setManagement(false); setChoice("local"); setSetup(true); }
+  }
+  function openManagement() { setAddCardsOnOpen(false); setManagement(true); }
   function importImages(files: readonly File[]) {
     if (!files.length || busy || linked) return;
     setPendingScreenshots(files); openScreenshotImport();
@@ -618,7 +661,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     return () => document.removeEventListener("paste", paste);
   }, [page, importing, busy]);
   async function restoreBackup(input: File | undefined) {
-    if (!input) return;
+    if (!input || busy || linked) return;
     setBackupError(false);
     try {
       if (input.size > 20_000_000) throw new Error("size");
@@ -739,9 +782,11 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const saveNotice = saveBanner ?? <GameSaveHint locale={locale} server={server} list={saveList} returnTo={returnTo} onPick={pickPrompt ? openSavePicker : undefined} />;
   const selectedSong = songs.find(item => item.id === (isChallengeInput(effectiveInput)
     ? event?.challengeMusics.find(row => row.id === goalInput.challengeMusicId)?.musicId
-    : solverGoalKind(effectiveInput) === "arenaLive"
-      ? (useModernArena ? filteredArenaPool[0]?.musicId : arenas.find(row => row.id === goalInput.arenaMusicId)?.musicId)
-      : goalInput.musicId));
+    : isTryInput(effectiveInput)
+      ? event?.tryMusics?.find(row => row.id === goalInput.tryMusicId)?.musicId
+      : solverGoalKind(effectiveInput) === "arenaLive"
+        ? (useModernArena ? filteredArenaPool[0]?.musicId : arenas.find(row => row.id === goalInput.arenaMusicId)?.musicId)
+        : goalInput.musicId));
   const challengeSongs = (event?.challengeMusics ?? []).map(row => {
     const music = songs.find(item => item.id === row.musicId);
     return { id: row.id, title: music?.title ?? String(row.musicId), jacketUrl: music?.jacketUrl ?? null, difficulties: music?.difficulties.map(entry => entry.difficulty) ?? [] };
@@ -791,6 +836,8 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const missionConstraintCount = isGekisouInput ? minMissionMembers.filter(v => v > 0).length : 0;
   const requiredConstraintCount = new Set([...required, ...(leaderKey ? [leaderKey] : [])]).size;
   const activeConstraintCount = requiredConstraintCount + excluded.length + (noSnaps ? 1 : 0) + missionConstraintCount;
+  /** Advanced-only settings that keep shaping the search while the basic view hides their controls. */
+  const advancedActiveCount = countActiveAdvancedSettings({ goal: goalInput, arenaRuleSource, arenaCustomMissions });
   function engineNotice() {
     if (engine.status === "failed") {
       return (
@@ -859,8 +906,8 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       setDraggingScreenshots(false); if (!files.length) return;
       event.preventDefault(); importImages(files);
     }}>
-      {stored && box ? <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={openStorage} onDelete={() => setDeleting(true)} {...catalog} /> : <>
-        <div className="cb-collection-tools"><span className="cb-save-status" role="status">{collection(busy ? "loading" : "noBox")}</span><div className="cb-collection-actions"><button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={openSavePicker}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openScreenshotImport}><CollectionIcon name="image" />{tr("screenshotImport")}</button><button type="button" className="cb-secondary-action" onClick={openGuide}><CollectionIcon name="guide" />{collection("guide")}</button><CollectionActionMenu locale={locale} busy={busy} onAdd={openStorage} onImport={() => emptyBackup.current?.click()} onStorage={openStorage} /></div></div>
+      {stored && box ? <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} autoAddCards={addCardsOnOpen} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={openStorage} onDelete={() => setDeleting(true)} {...catalog} /> : <>
+        <div className="cb-collection-tools"><span className="cb-save-status" role="status">{collection(busy ? "loading" : "noBox")}</span><div className="cb-collection-actions"><button type="button" className="dw-primary cb-import-action" disabled={busy} onClick={openSavePicker}><CollectionIcon name="game" />{tr("gameSave.importAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openAddCards}><CollectionIcon name="add" />{tr("addCardsAction")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={openScreenshotImport}><CollectionIcon name="image" />{tr("screenshotImport")}</button><button type="button" className="cb-secondary-action" disabled={busy} onClick={() => emptyBackup.current?.click()}><CollectionIcon name="import" />{tr("importCardBoxAction")}</button><button type="button" className="cb-secondary-action" onClick={openGuide}><CollectionIcon name="guide" />{collection("guide")}</button><CollectionActionMenu locale={locale} busy={busy} onImport={() => emptyBackup.current?.click()} onStorage={openStorage} /></div></div>
         {saveNotice}
         <input className="dw-hidden" ref={emptyBackup} type="file" accept="application/json,.json" aria-label={collection("import")} onChange={event => void restoreBackup(event.target.files?.[0])} />
         <div className="cb-empty-collection"><div className="cb-empty-copy"><h2>{collection("emptyTitle")}</h2><p>{collection("emptyDescription")}</p></div><div className="cb-empty-art" aria-hidden="true">{members.filter(card => card.rarity === 4).slice(0, 3).map(card => <div key={card.id}><MemberSquareArtwork card={card} locale={locale} /></div>)}</div></div>
@@ -880,29 +927,36 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           { id: "everyday", title: tr("goalGroups.everyday"), goals: EVERYDAY_GOALS.map(value => goalCard(value)) },
         ]}
         selectedGoal={isEventPayoffGoal(goal) ? REWARDS_CARD : goal} onGoalChange={selectGoal}
-        collection={<>{ownedMembers.length > 0 ? <div className="dc-pool">
-          <div className="dc-pool-counts">
-            <span className="dc-pool-stat"><strong>{ownedMembers.length}</strong><span>{tr("member")}</span></span>
-            <span className="dc-pool-stat"><strong>{ownedSnaps.length}</strong><span>{tr("snap")}</span></span>
-          </div>
-          <p className="dc-pool-source" data-source={theoreticalMode ? "box" : linked ? "game-save" : "box"}>
-            <CollectionIcon name={linked && !theoreticalMode ? "game" : "image"} />
-            <span>{theoreticalMode
-              ? tr("theoretical.shortBadge")
-              : [tr(linked ? "gameSave.sourceSave" : "gameSave.sourceBox"),
-                  ...(stored?.save ? [linkedSave.state.status === "ready" ? tr("gameSave.uploadedAt", { date: new Date(stored.save.uploadedAt).toLocaleDateString(locale) })
-                    : tr(linkedSave.state.status === "loading" ? "gameSave.loadingShort" : "gameSave.unavailableShort")] : []), tr(mode)].join(" · ")}</span>
-          </p>
-          {!theoreticalMode && (
-            <Button className="dc-pool-manage" variant="text" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button>
-          )}
-        </div> : <div className="dc-pool" data-empty="true">
-          <p className="dc-pool-empty">{linked ? tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady") : tr("solver.emptyBox")}</p>
-          <div className="dc-pool-actions">{linked ? <Button variant="text" size="small" disabled={busy} onClick={() => setManagement(true)}>{tr("manage")}</Button> : <>
-            <Button size="small" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
-            <Button variant="text" size="small" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
-            <Button variant="text" size="small" disabled={busy} onClick={() => box ? setManagement(true) : setSetup(true)}>{box ? tr("manage") : composer("manualShort")}</Button></>}</div>
-        </div>}
+        collection={<>
+          {!linked && <input className="dw-hidden" ref={emptyBackup} type="file" accept="application/json,.json" aria-label={collection("import")} disabled={busy} onChange={event => void restoreBackup(event.target.files?.[0])} />}
+          {backupError && <div className="dw-alert" role="alert"><Icon name="info" className="h-5 w-5 shrink-0" /><span>{tr("importError")}</span></div>}
+          {ownedMembers.length > 0 || ownedSnaps.length > 0 ? <div className="dc-pool">
+            <div className="dc-pool-counts">
+              <span className="dc-pool-stat"><strong>{ownedMembers.length}</strong><span>{tr("member")}</span></span>
+              <span className="dc-pool-stat"><strong>{ownedSnaps.length}</strong><span>{tr("snap")}</span></span>
+            </div>
+            {ownedMembers.length === 0 && <p className="dc-pool-empty">{tr("solver.membersRequired")}</p>}
+            <p className="dc-pool-source" data-source={theoreticalMode ? "box" : linked ? "game-save" : "box"}>
+              <CollectionIcon name={linked && !theoreticalMode ? "game" : "image"} />
+              <span>{theoreticalMode
+                ? tr("theoretical.shortBadge")
+                : [tr(linked ? "gameSave.sourceSave" : "gameSave.sourceBox"),
+                    ...(stored?.save ? [linkedSave.state.status === "ready" ? tr("gameSave.uploadedAt", { date: new Date(stored.save.uploadedAt).toLocaleDateString(locale) })
+                      : tr(linkedSave.state.status === "loading" ? "gameSave.loadingShort" : "gameSave.unavailableShort")] : []), tr(mode)].join(" · ")}</span>
+            </p>
+            {!theoreticalMode && <>
+              <Button className="dc-pool-manage" variant="text" size="small" disabled={busy} onClick={openManagement}>{tr("manage")}</Button>
+              {!linked && <Button className="dc-pool-add" variant="text" size="small" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>}
+            </>}
+          </div> : <div className="dc-pool" data-empty="true">
+            <p className="dc-pool-empty">{linked ? tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady") : tr("solver.emptyBox")}</p>
+            <div className="dc-pool-actions">{linked ? <Button variant="text" size="small" disabled={busy} onClick={openManagement}>{tr("manage")}</Button> : <>
+              <Button variant="contained" size="small" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
+              <Button variant="outlined" size="small" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>
+              <Button variant="text" size="small" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
+              <Button variant="text" size="small" disabled={busy} onClick={() => emptyBackup.current?.click()} startIcon={<CollectionIcon name="import" />}>{tr("importCardBoxAction")}</Button>
+            </>}</div>
+          </div>}
           <DeckSwitchRow
             label={tr("theoretical.toggle")}
             description={tr("theoretical.hint")}
@@ -924,7 +978,28 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           />
         </>}
         conditions={<>
-          {serverEvents.length > 0 && (
+          <div className="dc-config-mode">
+            <DeckSegmented
+              label={tr("configModeLabel")}
+              size="small"
+              value={configMode}
+              hint={tr(isAdvancedMode ? "configModeAdvancedNote" : "configModeBasicNote")}
+              onChange={(nextMode: DeckConfigMode) => {
+                selectConfigMode(nextMode);
+              }}
+              options={[
+                { value: "basic" as const, label: tr("configModeBasic") },
+                { value: "advanced" as const, label: tr("configModeAdvanced") },
+              ]}
+            />
+            {!isAdvancedMode && advancedActiveCount > 0 && (
+              <div className="dc-advanced-active" role="status">
+                <span className="dc-advanced-active-badge">{tr("configModeAdvancedCount", { n: advancedActiveCount })}</span>
+                <Button variant="text" size="small" onClick={() => selectConfigMode("advanced")}>{tr("configModeReview")}</Button>
+              </div>
+            )}
+          </div>
+          {serverEvents.length > 0 && (isAdvancedMode || eventSourceMode !== "auto") && (
             <DeckEventSourceControls
               locale={locale}
               mode={eventSourceMode}
@@ -937,6 +1012,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               usesEventBonus={usesEventData(effectiveInput)}
               onModeChange={(nextMode) => {
                 setEventSourceMode(nextMode);
+                updateGoal({ tryMusicId: null });
                 if (nextMode === "custom") {
                   const firstTpl = customEventTemplates.find(t => t.event.id === (selectedEventId ?? liveHeldEvent?.id)) ?? customEventTemplates[0];
                   if (firstTpl) {
@@ -964,21 +1040,26 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   const tpl = customEventTemplates.find((entry) => entry.event.id === nextEventId);
                   if (tpl) setCustomEventDraft(tpl.template.defaultDraft);
                 }
-                updateGoal({ challengeMusicId: null });
+                updateGoal({ challengeMusicId: null, tryMusicId: null });
               }}
               onOpenCustomModal={() => setCustomEventModalOpen(true)}
               onSwitchToEventGoal={() => switchToEventGoal(eventSourceMode === "custom")}
             />
           )}
           {canAllSongs && (
-            <DeckSwitchRow
-              label={tr("solver.allSongs")}
-              description={effectiveInput.allSongs ? tr("solver.allSongsHint") : undefined}
-              checked={!!effectiveInput.allSongs}
-              onChange={(checked) => updateGoal({ allSongs: checked })}
+            <DeckSegmented
+              label={tr("songScopeLabel")}
+              size="small"
+              value={effectiveInput.allSongs ? "all" : "single"}
+              hint={effectiveInput.allSongs ? tr("solver.allSongsHint") : undefined}
+              onChange={(scope: "single" | "all") => updateGoal({ allSongs: scope === "all" })}
+              options={[
+                { value: "single" as const, label: tr(useModernArena ? "songScopePool" : "songScopeSingle") },
+                { value: "all" as const, label: tr("songScopeAll") },
+              ]}
             />
           )}
-          {canAllSongs && effectiveInput.allSongs && supportsCrossSongMean(effectiveInput) && capabilities?.crossSongMean && (
+          {canAllSongs && effectiveInput.allSongs && supportsCrossSongMean(effectiveInput) && capabilities?.crossSongMean && (isAdvancedMode || effectiveInput.multiSongMode === "mean") && (
             <DeckSegmented
               label={tr("solver.multiSongModeLabel")}
               value={effectiveInput.multiSongMode ?? "individual"}
@@ -1007,6 +1088,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {solverGoalKind(effectiveInput) === "arenaLive" ? (
             useModernArena && arenaCatalog && resolvedArena ? <DeckArenaControls
               locale={locale}
+              advanced={isAdvancedMode}
               catalog={arenaCatalog}
               period={resolvedArena.period}
               rule={resolvedArena.rule}
@@ -1043,7 +1125,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                 if (nextObjective === "sections") updateGoal({ aggregation: "expected" });
               }}
               onMaxBaseLossPercentChange={setArenaMaxBaseLossPercent}
-              onEntriesChange={setArenaPool}
+              onEntriesChange={changeArenaPool}
               onOpenSongPicker={() => setArenaPickerOpen(true)}
             />
             : (
@@ -1068,19 +1150,50 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                   const music = songs.find(item => item.id === row.musicId);
                   return <button type="button" key={row.id} className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.challengeMusicId === row.id} onClick={() => updateGoal({ challengeMusicId: row.id })}>
                     {music ? <img className="dc-song-cover" src={music.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true" />}
-                    <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong></span></button>;
+                    <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong>{goalInput.challengeMusicId === row.id && <small className="dc-song-selected-badge">{tr("selectedBadge")}</small>}</span></button>;
                 })}
               </div>
             ) : (
               <p className="dc-field-hint" role="status">{tr("noChallengeSongs")}</p>
             )
+          ) : isTryInput(effectiveInput) ? (
+            hasTrySongs ? (
+              <div className="dc-challenge-songs" role="group" aria-label={tr("trySong")}>
+                {(event?.tryMusics ?? []).map(row => {
+                  const music = songs.find(item => item.id === row.musicId);
+                  return <button type="button" key={row.id} className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} aria-pressed={goalInput.tryMusicId === row.id} onClick={() => updateGoal({ tryMusicId: row.id })}>
+                    {music ? <img className="dc-song-cover" src={music.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true" />}
+                    <span className="dc-song-summary"><strong>{music?.title ?? row.musicId}</strong>{goalInput.tryMusicId === row.id && <small className="dc-song-selected-badge">{tr("selectedBadge")}</small>}</span></button>;
+                })}
+              </div>
+            ) : (
+              <p className="dc-field-hint" role="status">{tr("noTrySongs")}</p>
+            )
           )
-            : (goal !== "power" || goalInput.powerSong) && <button type="button" className="dc-song-button interactive" disabled={!!effectiveInput.allSongs} onClick={() => setSongPicker(true)} aria-haspopup="dialog">
-              {selectedSong ? <img className="dc-song-cover" src={selectedSong.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" width="22" height="22"><path d="M12 23V9l15-3v14M12 9l15-3M12 23c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Zm15-3c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Z" /></svg></span>}
-              <span className="dc-song-summary"><small>{tr("song")}</small><strong>{selectedSong?.title ?? composer("emptySong")}</strong></span>
-              <Icon name="chevronRight" className="dc-song-chevron h-[18px] w-[18px]" />
-            </button>}
-          {goal !== "power" && (!(useModernArena && !effectiveInput.allSongs) || isEventPayoffGoal(goal)) && <div className="dc-field-pair">
+            : (goal !== "power" || goalInput.powerSong) && !effectiveInput.allSongs && (
+              <div className="dc-song-picker-row">
+                <button type="button" className="dc-song-button interactive" onClick={() => setSongPicker(true)} aria-haspopup="dialog">
+                  {selectedSong ? <img className="dc-song-cover" src={selectedSong.jacketUrl} alt="" /> : <span className="dc-song-cover dc-song-cover--empty" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.7" width="22" height="22"><path d="M12 23V9l15-3v14M12 9l15-3M12 23c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Zm15-3c0 2-2 4-4 4s-4-1-4-3 2-4 4-4 4 1 4 3Z" /></svg></span>}
+                  <span className="dc-song-summary">
+                    <small>{tr("song")}{selectedSong ? ` · ${tr("selectedBadge")}` : ""}</small>
+                    <strong>{selectedSong ? tr("selectedSongLabel", { title: selectedSong.title, difficulty: goalInput.difficulty.toUpperCase() }) : composer("emptySong")}</strong>
+                  </span>
+                  <span className="dc-song-action">{tr(selectedSong ? "changeSong" : "pickSongAction")}</span>
+                  <Icon name="chevronRight" className="dc-song-chevron h-[18px] w-[18px]" />
+                </button>
+                {selectedSong && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    className="dc-song-clear"
+                    onClick={() => updateGoal({ musicId: null })}
+                  >
+                    {tr("clearSong")}
+                  </Button>
+                )}
+              </div>
+            )}
+          {goal !== "power" && <div className="dc-field-pair">
             {!(useModernArena && !effectiveInput.allSongs) && (
               <DeckSelect
                 label={tr("difficulty")}
@@ -1112,16 +1225,29 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
                 }))}
               />
             ))}
+            <DeckSelect
+              label={tr("resultCountLabel")}
+              value={effectiveResultCount(effectiveInput)}
+              onChange={(resultCount) => updateGoal({ resultCount })}
+              options={RESULT_COUNT_CHOICES.map((count) => ({
+                value: count,
+                label: tr("resultCountOption", { n: count }),
+              }))}
+            />
           </div>}
           <DeckRewardMix locale={locale} input={effectiveInput} capabilities={capabilities} challengeSongs={customEventEffects !== undefined ? [] : challengeSongs}
+            showAdvanced={isAdvancedMode}
             onChange={patch => { updateGoal(patch); if (patch.goal) safeSetLocalStorage(GOAL_STORAGE_KEY, patch.goal); }} />
-          {!(useModernArena && (effectiveArenaMode === "shared" || effectiveArenaObjective === "sections")) && <DeckObjective locale={locale} input={effectiveInput} capabilities={capabilities} onChange={aggregation => updateGoal({ aggregation })} onTimingChange={cumulativeTiming => updateGoal({ cumulativeTiming })} />}
+          {!(useModernArena && (effectiveArenaMode === "shared" || effectiveArenaObjective === "sections")) && (isAdvancedMode || effectiveInput.aggregation !== "expected" || (effectiveInput.cumulativeTiming && effectiveInput.cumulativeTiming !== "nominal")) && (
+            <DeckObjective locale={locale} input={effectiveInput} capabilities={capabilities} onChange={aggregation => updateGoal({ aggregation })} onTimingChange={cumulativeTiming => updateGoal({ cumulativeTiming })} />
+          )}
           <DeckGoalConditions
             locale={locale}
             input={effectiveInput}
             capabilities={capabilities}
+            advanced={isAdvancedMode}
             onChange={(patch) => {
-              if (patch.songRules && event && isChallengeInput(effectiveInput) && patch.songRules.musicType !== effectiveInput.songRules?.musicType) {
+              if (patch.songRules && event && (isChallengeInput(effectiveInput) || isTryInput(effectiveInput)) && patch.songRules.musicType !== effectiveInput.songRules?.musicType) {
                 setTouchedChallengeAttrEventId(event.id);
               }
               updateGoal(patch);
@@ -1143,7 +1269,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               )}
             </div>
           )}
-          {isNetworkInput(effectiveInput) && (!capabilities || capabilities.gekisouRank ? (
+          {(isAdvancedMode || goalInput.gekisouRanks !== undefined || (goalInput.gekisouRank ?? 1) !== 1) && isNetworkInput(effectiveInput) && (!capabilities || capabilities.gekisouRank ? (
             <div className="dc-sub-stack">
               {goalInput.gekisouRanks === undefined ? (
                 <DeckSelect
@@ -1194,7 +1320,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               )}
             </div>
           ) : <p className="dc-field-hint">{tr("rankFixed")}</p>)}
-          {readsAccuracy(effectiveInput) && (
+          {isAdvancedMode && readsAccuracy(effectiveInput) && (
             <details className="dc-play-style">
               <summary className="dc-play-style-summary interactive">
                 <span className="dc-play-style-title">
@@ -1460,16 +1586,18 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
             </details>
           )}
           <div className="dc-condition-actions">
-            <Button
-              variant={activeConstraintCount > 0 ? "contained" : "outlined"}
-              size="small"
-              disabled={!activeBox || busy}
-              onClick={openConstraints}
-              startIcon={<Icon name="filter" className="h-[18px] w-[18px]" />}
-            >
-              {composer("searchConstraints")}
-              {activeConstraintCount > 0 && <span className="dc-count">{activeConstraintCount}</span>}
-            </Button>
+            {(isAdvancedMode || activeConstraintCount > 0) && (
+              <Button
+                variant={activeConstraintCount > 0 ? "contained" : "outlined"}
+                size="small"
+                disabled={!activeBox || busy}
+                onClick={openConstraints}
+                startIcon={<Icon name="filter" className="h-[18px] w-[18px]" />}
+              >
+                {composer("searchConstraints")}
+                {activeConstraintCount > 0 && <span className="dc-count">{activeConstraintCount}</span>}
+              </Button>
+            )}
             <Button
               variant="outlined"
               size="small"
@@ -1510,21 +1638,29 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           {capabilities?.resume && job.status === "done" && job.answer.status === "ok" && job.answer.result && !job.answer.result.optimality.proven && !stale && (
             <Button variant="text" fullWidth disabled={busy || !canRun} onClick={solver.resume}>{tr("solver.resumeSearch")}</Button>
           )}
-          {job.status !== "running" && ownedMembers.length > 0 && blocker && <small className="dc-blocker">{blocker}</small>}
+          {job.status !== "running" && (blocker ? <small className="dc-blocker">{blocker}</small> : !ownedMembers.length && <small className="dc-blocker">{tr("solver.membersRequired")}</small>)}
         </>}
         results={<div ref={teamPanel} className="dc-team-body">
           {job.status !== "idle" ? <DeckResult locale={locale} model={engineModel} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
             theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={capabilities?.teamGrowth ? solver.evaluateGrowth : undefined}
             onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={setEditingCardKey} onPlayer={() => setPlayerSettings(true)} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
           : <div className="dc-empty-team">
-              <h3>{composer(ownedMembers.length ? "readyTitle" : "emptyTitle")}</h3>
-              <p>{composer(ownedMembers.length ? "readyDescription" : "emptyDescription")}</p>
+              <h3>{composer(ownedMembers.length ? "readyTitle" : ownedSnaps.length ? "emptyTitleMembers" : "emptyTitle")}</h3>
+              <p>{ownedMembers.length ? composer("readyDescription")
+                : linked ? (linkedSave.state.status === "ready" ? composer("emptyDescriptionLinked") : tr(linkedSave.state.status === "loading" ? "gameSave.loading" : "solver.saveNotReady"))
+                : ownedSnaps.length ? composer("emptyDescriptionSnapsOnly") : composer("emptyDescription")}</p>
+              {!ownedMembers.length && !linked && <div className="dc-empty-actions">
+                <Button size="small" variant="contained" disabled={busy} onClick={openSavePicker} startIcon={<CollectionIcon name="game" />}>{tr("gameSave.importAction")}</Button>
+                <Button size="small" variant="outlined" disabled={busy} onClick={openAddCards} startIcon={<CollectionIcon name="add" />}>{tr("addCardsAction")}</Button>
+                <Button size="small" variant="text" disabled={busy} onClick={openScreenshotImport} startIcon={<CollectionIcon name="image" />}>{tr("screenshotImport")}</Button>
+              </div>}
             </div>}
         </div>}
       />}
-    <Modal historyNavigation={false} isOpen={setup} onClose={() => setSetup(false)} title={tr(box ? "storageChoice" : "createBox")} closeLabel={tr("close")}>
+    <Modal historyNavigation={false} isOpen={setup} onClose={() => { setSetup(false); setAddCardsOnOpen(false); }} title={tr(box ? "storageChoice" : addCardsOnOpen ? "createBoxForCards" : "createBox")} closeLabel={tr("close")}>
       <div className="dw-dialog">
-        <p className="dw-dialog-lead">{tr("storagePrompt")}</p>
+        <p className="dw-dialog-lead">{tr(box ? "storagePrompt" : "storagePromptCreate")}</p>
+        {addCardsOnOpen && <p className="dc-field-hint">{tr("addCardsAfterSetup")}</p>}
         <div className="dw-storage-options">
           {(["local", "temporary"] as const).map((value) => (
             <button
@@ -1547,7 +1683,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           </div>
         )}
         <div className="dw-dialog-actions">
-          <Button variant="text" onClick={() => setSetup(false)}>{tr("close")}</Button>
+          <Button variant="text" onClick={() => { setSetup(false); setAddCardsOnOpen(false); }}>{tr("close")}</Button>
           <Button
             variant="contained"
             disabled={busy}
@@ -1558,18 +1694,24 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               }
             }}
           >
-            {tr(box ? "save" : "continue")}
+            {tr(box ? "save" : addCardsOnOpen ? "continueAddCards" : "continue")}
           </Button>
         </div>
       </div>
     </Modal>
-    <Modal historyNavigation={false} isOpen={management && box !== null} onClose={() => setManagement(false)} title={tr("boxTitle")} closeLabel={tr("close")} size="xl">{stored && box && <CloudBoxPanel locale={locale} server={server} box={stored} busy={busy} returnTo={returnTo} />}{stored && box && <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={() => { setManagement(false); openStorage(); }} onDelete={() => { setManagement(false); setDeleting(true); }} {...catalog} />}</Modal>
+    <Modal historyNavigation={false} isOpen={management && box !== null} onClose={() => { setManagement(false); setAddCardsOnOpen(false); }} title={tr("boxTitle")} closeLabel={tr("close")} size="xl">{stored && box && <CloudBoxPanel locale={locale} server={server} box={stored} busy={busy} returnTo={returnTo} />}{stored && box && <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} autoAddCards={addCardsOnOpen} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={() => { setManagement(false); openStorage(); }} onDelete={() => { setManagement(false); setAddCardsOnOpen(false); setDeleting(true); }} {...catalog} />}</Modal>
     {box && <BoxCardEditor locale={locale} box={box} cardKey={editingCardKey} busy={busy} commit={storage.commit} onClose={() => setEditingCardKey(null)} readOnly={linked} {...catalog} />}
     <MusicSelectDialog key={`songs:${server}`} locale={locale} songs={songs} open={songPicker} onClose={() => setSongPicker(false)}
+      confirmSelection
       current={selectedSong ? { musicId: selectedSong.id, difficulty: goalInput.difficulty } : null} sortPage="deck-song"
       onSelect={selection => updateGoal({ musicId: selection.song.id, difficulty: selection.difficulty })} />
     <MusicSelectDialog key={`arena-songs:${server}:${activeArenaBandId ?? 0}`} locale={locale} songs={arenaEligibleSongs} open={arenaPickerOpen} onClose={() => setArenaPickerOpen(false)}
       current={filteredArenaPool[0] ?? null} sortPage="deck-arena-song"
+      multiple={{
+        entries: filteredArenaPool,
+        max: isEventPayoffGoal(goal) ? 1 : (effectiveArenaMode === "shared" ? 5 : 20),
+        onConfirm: (entries) => changeArenaPool([...entries]),
+      }}
       onSelect={selection => {
         setArenaPool(prev => {
           const entry: DeckArenaSongEntry = { musicId: selection.song.id, difficulty: selection.difficulty };

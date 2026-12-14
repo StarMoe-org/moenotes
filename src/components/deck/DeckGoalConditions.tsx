@@ -7,16 +7,17 @@ import { TIME_LIMIT_CHOICES, playsGekisou, readsAccuracy, solverGoalKind, type D
 import { DeckNumberField, DeckSelect } from "./DeckControls";
 
 /** Inputs that belong to the selected objective; the native engine resolves the declared play. */
-export default function DeckGoalConditions({ locale, input, capabilities, onChange }: {
+export default function DeckGoalConditions({ locale, input, capabilities, onChange, advanced = true }: {
   locale: AppLocale; input: DeckGoalInput; capabilities: DeckSolverCapabilities | null;
   onChange: (patch: Partial<DeckGoalInput>) => void;
+  advanced?: boolean;
 }) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.conditions.${key}`, values);
   const trArena = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.arena.${key}`, values);
   const played = readsAccuracy(input);
   const kind = solverGoalKind(input);
   const gekiso = playsGekisou(input);
-  const showSongRules = Boolean(capabilities?.songRules) && kind !== "power" && kind !== "arenaLive";
+  const showSongRules = advanced && Boolean(capabilities?.songRules) && kind !== "power" && kind !== "arenaLive";
   const songRules = input.songRules ?? DEFAULT_SONG_RULES;
   const attributeLabel = (musicType: number) => {
     if (musicType === 0) return trArena("musicTypeSongDefault");
@@ -68,7 +69,7 @@ export default function DeckGoalConditions({ locale, input, capabilities, onChan
           )}
         </div>
       )}
-      {played && (
+      {advanced && played && (
         <>
           <DeckSelect
             label={tr("play")}
@@ -97,18 +98,20 @@ export default function DeckGoalConditions({ locale, input, capabilities, onChan
         </>
       )}
       {input.goal === "eventItems" && <p className="dc-field-hint">{tr("eventItemsNote")}</p>}
-      <div className="dc-sub-stack">
-        <DeckSelect
-          label={tr("timeLimit")}
-          value={input.timeLimit === null ? "none" : String(input.timeLimit)}
-          onChange={(raw) => onChange({ timeLimit: raw === "none" ? null : (Number(raw) as DeckGoalInput["timeLimit"]) })}
-          options={TIME_LIMIT_CHOICES.map((seconds) => ({
-            value: seconds === null ? "none" : String(seconds),
-            label: tr(`timeLimits.${seconds === null ? "none" : seconds}`),
-          }))}
-        />
-        <p className="dc-field-hint">{tr("timeLimitNote")}</p>
-      </div>
+      {advanced && (
+        <div className="dc-sub-stack">
+          <DeckSelect
+            label={tr("timeLimit")}
+            value={input.timeLimit === null ? "none" : String(input.timeLimit)}
+            onChange={(raw) => onChange({ timeLimit: raw === "none" ? null : (Number(raw) as DeckGoalInput["timeLimit"]) })}
+            options={TIME_LIMIT_CHOICES.map((seconds) => ({
+              value: seconds === null ? "none" : String(seconds),
+              label: tr(`timeLimits.${seconds === null ? "none" : seconds}`),
+            }))}
+          />
+          <p className="dc-field-hint">{tr("timeLimitNote")}</p>
+        </div>
+      )}
     </>
   );
 }

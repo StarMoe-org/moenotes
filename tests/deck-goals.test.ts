@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computes, computesGoal, defaultDeckGoalInput, effectiveAggregation, eventHasChallengeSongs, goalGap, heldEvent, isGoalAvailableForEvent, isVenueAvailableForEvent, jstTicks, parseCapabilities, reconcileGoalForEvent, recommendationRequest, type DeckEvent, type DeckGoalInput } from "../src/lib/deck/goals";
+import { computes, computesGoal, defaultDeckGoalInput, effectiveAggregation, effectiveResultCount, eventHasChallengeSongs, eventHasTrySongs, goalGap, heldEvent, isGoalAvailableForEvent, isTryInput, isVenueAvailableForEvent, jstTicks, MAX_RESULT_COUNT, parseCapabilities, reconcileGoalForEvent, recommendationRequest, tryEventMusicType, type DeckEvent, type DeckGoalInput } from "../src/lib/deck/goals";
 import { challengeRateRequest, mixableRewards, rewardLayoutOf, usesChallengeRate, usesEventItemRewards } from "../src/lib/deck/goals";
 import { defaultRewardPlan, rewardLayout, rewardLevels, rewardShares, statedTerms, withFirstTieBreak, withMainReward, withRewardRate, withRewardRole,
   type EventReward, type RewardPlan, type RewardRole } from "../src/lib/deck/reward-mix";
@@ -520,5 +520,66 @@ describe("reward plan", () => {
     expect(reconcileGoalForEvent({ goal: "eventPoints", venue: "freeLive" }, emptyEvent)).toBeNull();
     expect(reconcileGoalForEvent({ goal: "challenge", venue: "freeLive" }, event)).toBeNull();
     expect(reconcileGoalForEvent({ goal: "challenge", venue: "freeLive" }, null)).toBeNull();
+  });
+
+  test("try goals, venues, songScope and configurable resultCount work with tryMusics", () => {
+    const tryEvent: DeckEvent = {
+      ...event,
+      id: 8,
+      challengeMusics: [],
+      tryMusics: [{ id: 101, musicId: 300, musicType: 2 }, { id: 102, musicId: 301 }],
+    };
+    expect(eventHasTrySongs(tryEvent)).toBe(true);
+    expect(eventHasTrySongs(event)).toBe(false);
+    expect(isGoalAvailableForEvent("try", tryEvent)).toBe(true);
+    expect(isGoalAvailableForEvent("trySkip", tryEvent)).toBe(true);
+    expect(isGoalAvailableForEvent("try", event)).toBe(false);
+    expect(isVenueAvailableForEvent("tryLive", tryEvent)).toBe(true);
+    expect(isVenueAvailableForEvent("trySkip", tryEvent)).toBe(true);
+    expect(isVenueAvailableForEvent("tryLive", event)).toBe(false);
+    expect(tryEventMusicType(tryEvent)).toBe(2);
+    expect(isTryInput({ goal: "try", venue: "freeLive" })).toBe(true);
+    expect(isTryInput({ goal: "trySkip", venue: "freeLive" })).toBe(true);
+    expect(isTryInput({ goal: "eventPoints", venue: "tryLive" })).toBe(true);
+    expect(isTryInput({ goal: "eventPoints", venue: "trySkip" })).toBe(true);
+    expect(isTryInput({ goal: "free", venue: "freeLive" })).toBe(false);
+
+    expect(reconcileGoalForEvent({ goal: "try", venue: "freeLive" }, event)).toEqual({ goal: "eventPoints", venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "trySkip", venue: "freeLive" }, event)).toEqual({ goal: "eventPoints", venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "eventPoints", venue: "tryLive" }, event)).toEqual({ venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "eventItems", venue: "trySkip" }, event)).toEqual({ venue: "freeLive" });
+    expect(reconcileGoalForEvent({ goal: "try", venue: "freeLive" }, tryEvent)).toBeNull();
+
+    expect(effectiveResultCount({ resultCount: undefined })).toBe(5);
+    expect(effectiveResultCount({ resultCount: 0 })).toBe(1);
+    expect(effectiveResultCount({ resultCount: 10 })).toBe(10);
+    expect(effectiveResultCount({ resultCount: MAX_RESULT_COUNT + 50 })).toBe(MAX_RESULT_COUNT);
+
+    const tryReq = JSON.parse(recommendationRequest(
+      { ...defaultDeckGoalInput("try"), tryMusicId: 101, difficulty: "expert", resultCount: 10 },
+      { event: tryEvent, now, constraints: none },
+    ));
+    expect(tryReq.k).toBe(10);
+    expect(tryReq.goal.kind).toBe("tryLive");
+    expect(tryReq.goal.tryMusicId).toBe(101);
+    expect(tryReq.goal.difficulty).toBe("expert");
+
+    const trySkipReq = JSON.parse(recommendationRequest(
+      { ...defaultDeckGoalInput("eventPoints"), venue: "trySkip", tryMusicId: 102, boosts: 5, resultCount: 3 },
+      { event: tryEvent, now, constraints: none },
+    ));
+    expect(trySkipReq.k).toBe(3);
+    expect(trySkipReq.goal.kind).toBe("skip");
+    expect(trySkipReq.goal.tryMusicId).toBe(102);
+    expect(trySkipReq.metric.consumption).toBe(5);
+
+    const allTryReq = JSON.parse(recommendationRequest(
+      { ...defaultDeckGoalInput("try"), allSongs: true, tryMusicId: 101, resultCount: 1 },
+      { event: tryEvent, now, constraints: none },
+      { songScope: { field: "tryMusicIds", ids: [101, 102] } },
+    ));
+    expect(allTryReq.k).toBe(1);
+    expect(allTryReq.goal.tryMusicIds).toEqual([101, 102]);
+    expect(allTryReq.goal.tryMusicId).toBeUndefined();
   });
 });

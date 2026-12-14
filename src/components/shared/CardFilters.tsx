@@ -99,11 +99,13 @@ interface CardFiltersProps<T> {
   variant?: "card" | "plain";
   title?: string;
   searchPlaceholder?: string;
-  onReset?: () => void;
+  /** Hide the built-in search when the caller already renders its own. */
+  hideSearch?: boolean;
+  onReset?: (() => void) | undefined;
   children?: ReactNode;
 }
 
-export default function CardFilters<T>({ locale, controller, kind, skillFilters = false, variant = "plain", title, searchPlaceholder, onReset, children }: CardFiltersProps<T>) {
+export default function CardFilters<T>({ locale, controller, kind, skillFilters = false, variant = "plain", title, searchPlaceholder, hideSearch = false, onReset, children }: CardFiltersProps<T>) {
   const { items, filters, setFilters, sort, bands, characters, filtered, hasActiveFilters, toggleBand, reset } = controller;
   const pack = kind === "member" ? "cards" : "supportCards";
   const support = kind === "support";
@@ -115,6 +117,7 @@ export default function CardFilters<T>({ locale, controller, kind, skillFilters 
       title={title ?? t(locale, `${pack}.filterTitle`)}
       searchValue={filters.query}
       onSearchChange={(query) => setFilters((current) => ({ ...current, query }))}
+      hideSearch={hideSearch}
       searchLabel={t(locale, "filter.search")}
       searchPlaceholder={searchPlaceholder ?? t(locale, `${pack}.searchPlaceholder`)}
       resultCount={filtered.length}
