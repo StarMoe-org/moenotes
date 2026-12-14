@@ -14,8 +14,10 @@ import {
 import {
   buildComboTiers,
   buildExpRewards,
+  buildGekisouRankRewards,
   buildLiveDropModes,
   type LiveDropModeModel,
+  type LiveDropRankModel,
   type MusicComboTiersModel,
   type MusicExpRewardsModel,
   type RawLiveDropReward,
@@ -71,6 +73,8 @@ export function getBuildMusicLiveExtras(locale: AppLocale, songId: number): Prom
 
 export interface MusicLiveDropRewards {
   modes: LiveDropModeModel[];
+  /** Gekisou section rank rewards, granted on top of the battle and arena pools. */
+  gekisouRankRewards: LiveDropRankModel[];
 }
 
 export function musicLiveDropRewardsOn(server: GameServer, locale: AppLocale): Promise<MusicLiveDropRewards> {
@@ -87,8 +91,8 @@ export function musicLiveDropRewardsOn(server: GameServer, locale: AppLocale): P
         free: free._allData,
         battle: battle._allData,
         arena: arena._allData,
-        gekisou: gekisou._allData,
       }, resolve),
+      gekisouRankRewards: buildGekisouRankRewards(gekisou._allData, resolve),
     };
   });
 }

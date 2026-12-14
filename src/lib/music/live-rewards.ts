@@ -33,7 +33,7 @@ export interface RawLiveMusicExpReward {
   circlePoint?: number;
 }
 
-export type LiveDropModeId = "free" | "battle" | "arena" | "gekisou";
+export type LiveDropModeId = "free" | "battle" | "arena";
 
 /** MasterLive*Reward row: one resource's drop chance for a score rank and reward group. */
 export interface RawLiveDropReward extends RawResource {
@@ -72,11 +72,10 @@ export interface LiveDropRewardTables {
   free: readonly RawLiveDropReward[];
   battle: readonly RawLiveDropReward[];
   arena: readonly RawLiveDropReward[];
-  gekisou: readonly RawLiveDropReward[];
 }
 
-/** Builds one mode's score-rank drops, keeping independent groups and Gekisou reward types separate. */
-function buildLiveDropMode(id: LiveDropModeId, rows: readonly RawLiveDropReward[], resolve: RewardResolver): LiveDropModeModel {
+/** Groups rows into score ranks, keeping independent reward groups and Gekisou reward types separate. */
+function buildLiveDropRanks(rows: readonly RawLiveDropReward[], resolve: RewardResolver): LiveDropRankModel[] {
   const byRank = new Map<number, Map<string, LiveDropRewardGroupModel>>();
   for (const row of rows) {
     if (
@@ -97,16 +96,17 @@ function buildLiveDropMode(id: LiveDropModeId, rows: readonly RawLiveDropReward[
     group.rewards.push({ reward: resolve(row), probabilityPercent: row.probability / 100 });
   }
 
-  return {
-    id,
-    ranks: [...byRank.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([liveScoreRank, groups]) => ({
-        rank: SCORE_RANK_LABELS[liveScoreRank] ?? String(liveScoreRank),
-        liveScoreRank,
-        groups: [...groups.values()].sort((a, b) => a.group - b.group || (a.type ?? 0) - (b.type ?? 0)),
-      })),
-  };
+  return [...byRank.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([liveScoreRank, groups]) => ({
+      rank: SCORE_RANK_LABELS[liveScoreRank] ?? String(liveScoreRank),
+      liveScoreRank,
+      groups: [...groups.values()].sort((a, b) => a.group - b.group || (a.type ?? 0) - (b.type ?? 0)),
+    }));
+}
+
+function buildLiveDropMode(id: LiveDropModeId, rows: readonly RawLiveDropReward[], resolve: RewardResolver): LiveDropModeModel {
+  return { id, ranks: buildLiveDropRanks(rows, resolve) };
 }
 
 export function buildLiveDropModes(tables: LiveDropRewardTables, resolve: RewardResolver): LiveDropModeModel[] {
@@ -114,8 +114,15 @@ export function buildLiveDropModes(tables: LiveDropRewardTables, resolve: Reward
     buildLiveDropMode("free", tables.free, resolve),
     buildLiveDropMode("battle", tables.battle, resolve),
     buildLiveDropMode("arena", tables.arena, resolve),
-    buildLiveDropMode("gekisou", tables.gekisou, resolve),
   ] as const).filter((mode) => mode.ranks.length > 0);
+}
+
+/**
+ * MasterGekisouLiveRankReward rows: the section rank rewards a battle or arena live pays on top of its pool. Each
+ * Gekisou type is ranked on its own, so rows stay split by type.
+ */
+export function buildGekisouRankRewards(rows: readonly RawLiveDropReward[], resolve: RewardResolver): LiveDropRankModel[] {
+  return buildLiveDropRanks(rows.filter((row) => typeof row.type === "number" && row.type > 0), resolve);
 }
 
 /** The combo share each `comboRateType` stands for. */
