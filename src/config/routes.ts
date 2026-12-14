@@ -60,6 +60,7 @@ export const routeRegistry = [
           titleKey: "seo.blog.title",
           descriptionKey: "seo.blog.description",
         },
+        staticParams: async () => (await import("@/lib/route/blog-params")).getBlogDetailParams(),
         nav: false,
         searchable: false,
       },
