@@ -33,6 +33,91 @@ export interface RawLiveMusicExpReward {
   circlePoint?: number;
 }
 
+export type LiveDropModeId = "free" | "battle" | "arena" | "gekisou";
+
+/** MasterLive*Reward row: one resource's drop chance for a score rank and reward group. */
+export interface RawLiveDropReward extends RawResource {
+  id: number;
+  liveScoreRank: number;
+  group: number;
+  probability: number;
+  /** Gekisou rank reward type; absent from the other live reward tables. */
+  type?: number;
+}
+
+export interface LiveDropRewardEntryModel {
+  reward: RewardViewModel;
+  /** The MasterData probability converted from 1/10000 units to a percentage. */
+  probabilityPercent: number;
+}
+
+export interface LiveDropRewardGroupModel {
+  group: number;
+  type?: number;
+  rewards: LiveDropRewardEntryModel[];
+}
+
+export interface LiveDropRankModel {
+  rank: string;
+  liveScoreRank: number;
+  groups: LiveDropRewardGroupModel[];
+}
+
+export interface LiveDropModeModel {
+  id: LiveDropModeId;
+  ranks: LiveDropRankModel[];
+}
+
+export interface LiveDropRewardTables {
+  free: readonly RawLiveDropReward[];
+  battle: readonly RawLiveDropReward[];
+  arena: readonly RawLiveDropReward[];
+  gekisou: readonly RawLiveDropReward[];
+}
+
+/** Builds one mode's score-rank drops, keeping independent groups and Gekisou reward types separate. */
+function buildLiveDropMode(id: LiveDropModeId, rows: readonly RawLiveDropReward[], resolve: RewardResolver): LiveDropModeModel {
+  const byRank = new Map<number, Map<string, LiveDropRewardGroupModel>>();
+  for (const row of rows) {
+    if (
+      !Number.isFinite(row.liveScoreRank) ||
+      !Number.isFinite(row.group) ||
+      !Number.isFinite(row.probability) ||
+      row.probability <= 0 ||
+      row.probability > 10_000
+    ) {
+      continue;
+    }
+    const groups = byRank.get(row.liveScoreRank) ?? new Map<string, LiveDropRewardGroupModel>();
+    byRank.set(row.liveScoreRank, groups);
+    const type = typeof row.type === "number" ? row.type : undefined;
+    const key = `${row.group}:${type ?? ""}`;
+    const group = groups.get(key) ?? { group: row.group, ...(type !== undefined ? { type } : {}), rewards: [] };
+    if (!groups.has(key)) groups.set(key, group);
+    group.rewards.push({ reward: resolve(row), probabilityPercent: row.probability / 100 });
+  }
+
+  return {
+    id,
+    ranks: [...byRank.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([liveScoreRank, groups]) => ({
+        rank: SCORE_RANK_LABELS[liveScoreRank] ?? String(liveScoreRank),
+        liveScoreRank,
+        groups: [...groups.values()].sort((a, b) => a.group - b.group || (a.type ?? 0) - (b.type ?? 0)),
+      })),
+  };
+}
+
+export function buildLiveDropModes(tables: LiveDropRewardTables, resolve: RewardResolver): LiveDropModeModel[] {
+  return ([
+    buildLiveDropMode("free", tables.free, resolve),
+    buildLiveDropMode("battle", tables.battle, resolve),
+    buildLiveDropMode("arena", tables.arena, resolve),
+    buildLiveDropMode("gekisou", tables.gekisou, resolve),
+  ] as const).filter((mode) => mode.ranks.length > 0);
+}
+
 /** The combo share each `comboRateType` stands for. */
 export const COMBO_RATE_PERCENTS: readonly number[] = [25, 50, 75, 100];
 

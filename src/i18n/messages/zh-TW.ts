@@ -2024,6 +2024,18 @@ export const zhTW = {
         circlePoint: "社團點數",
       },
     },
+    dropRewards: {
+      title: "演出掉落機率",
+      hint: "本區塊列出所選區服的基礎獎勵池；挑戰演出與活動加成掉落使用獨立的活動表。",
+      modeLabel: "演出模式",
+      modes: { free: "自由演出", battle: "多人演出", arena: "競技場", gekisou: "激奏" },
+      rank: "評級",
+      drops: "掉落獎勵",
+      group: "獎勵組 {group}",
+      gekisouGroup: "獎勵組 {group} · {type}",
+      gekisouTypes: { total: "總分", combo: "連擊", just: "Just", luck: "幸運" },
+      probability: "{rate}%",
+    },
     meta: {
       mode: "模式",
       modes: { normal: "普通", gekisou: "激奏" },

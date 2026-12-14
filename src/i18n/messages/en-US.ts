@@ -1980,6 +1980,18 @@ export const enUS = {
         circlePoint: "Circle points",
       },
     },
+    dropRewards: {
+      title: "Live drop probabilities",
+      hint: "This panel lists the selected server's base reward pools. Challenge Live and campaign drops use separate event-specific tables.",
+      modeLabel: "Live mode",
+      modes: { free: "Free Live", battle: "Battle Live", arena: "Arena Live", gekisou: "Gekisou" },
+      rank: "Score rank",
+      drops: "Drop rewards",
+      group: "Reward group {group}",
+      gekisouGroup: "Group {group} · {type}",
+      gekisouTypes: { total: "Total", combo: "Combo", just: "Just", luck: "Luck" },
+      probability: "{rate}%",
+    },
     meta: {
       mode: "Mode",
       modes: { normal: "Normal", gekisou: "Gekisou" },

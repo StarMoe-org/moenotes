@@ -1969,6 +1969,18 @@ export const koKR = {
         circlePoint: "서클 포인트",
       },
     },
+    dropRewards: {
+      title: "라이브 보상 드롭 확률",
+      hint: "이 패널에는 선택한 서버의 기본 보상 풀이 표시됩니다. 챌린지 라이브와 캠페인 보상은 이벤트별 테이블을 사용합니다.",
+      modeLabel: "라이브 모드",
+      modes: { free: "프리 라이브", battle: "배틀 라이브", arena: "아레나", gekisou: "격주" },
+      rank: "스코어 랭크",
+      drops: "드롭 보상",
+      group: "보상 그룹 {group}",
+      gekisouGroup: "그룹 {group} · {type}",
+      gekisouTypes: { total: "종합", combo: "콤보", just: "Just", luck: "럭" },
+      probability: "{rate}%",
+    },
     meta: {
       mode: "모드",
       modes: { normal: "일반", gekisou: "격주" },

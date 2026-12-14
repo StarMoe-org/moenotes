@@ -2025,6 +2025,18 @@ export const zhCN = {
         circlePoint: "社团点数",
       },
     },
+    dropRewards: {
+      title: "演出掉落概率",
+      hint: "本区块列出所选区服的基础奖励池；挑战演出与活动加成掉落使用独立的活动表。",
+      modeLabel: "演出模式",
+      modes: { free: "自由演出", battle: "多人演出", arena: "竞技场", gekisou: "激奏" },
+      rank: "评分",
+      drops: "掉落奖励",
+      group: "奖励组 {group}",
+      gekisouGroup: "奖励组 {group} · {type}",
+      gekisouTypes: { total: "总分", combo: "连击", just: "Just", luck: "幸运" },
+      probability: "{rate}%",
+    },
     meta: {
       mode: "模式",
       modes: { normal: "普通", gekisou: "激奏" },

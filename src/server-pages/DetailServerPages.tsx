@@ -35,7 +35,7 @@ import {
 } from "@/lib/masterdata/build-data";
 import { getBuildHelpTopicDetail } from "@/lib/masterdata/build-help";
 import { getBuildItemDetail, getBuildItemNeighbors } from "@/lib/masterdata/build-item-sources";
-import { getBuildMusicLiveExtras } from "@/lib/masterdata/build-music";
+import { getBuildMusicLiveDropRewards, getBuildMusicLiveExtras } from "@/lib/masterdata/build-music";
 import { getBuildServers } from "@/lib/masterdata/build-servers";
 import { getBuildShopDetail, getBuildShopNeighbors } from "@/lib/masterdata/build-shop";
 import { getDetailBreadcrumb } from "@/lib/route/static-paths";
@@ -112,10 +112,11 @@ export async function CharacterDetailServerPage({ locale, pathname, paramId, sem
 
 export async function MusicDetailServerPage({ locale, pathname, paramId, semantic }: DetailPageContext) {
   const songId = Number(paramId);
-  const [song, detail, extras, servers, breadcrumb] = await Promise.all([
+  const [song, detail, extras, dropRewards, servers, breadcrumb] = await Promise.all([
     getBuildMusicDetail(locale, songId),
     getBuildMusicDetailData(locale, songId),
     getBuildMusicLiveExtras(locale, songId),
+    getBuildMusicLiveDropRewards(locale),
     getBuildServers(),
     getDetailBreadcrumb("song-detail", paramId, locale),
   ]);
@@ -130,6 +131,7 @@ export async function MusicDetailServerPage({ locale, pathname, paramId, semanti
         initialSong={song}
         liveDetail={detail?.value ?? null}
         liveExtras={extras}
+        liveDropRewards={dropRewards}
       />
     </>
   );

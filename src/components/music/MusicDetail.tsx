@@ -28,10 +28,11 @@ import {
   type SongDifficultyModel,
 } from "@/lib/music/data";
 import type { MusicDetailData } from "@/lib/masterdata/build-data";
-import type { MusicLiveExtras } from "@/lib/masterdata/build-music";
+import type { MusicLiveDropRewards, MusicLiveExtras } from "@/lib/masterdata/build-music";
 import { useSongTitle } from "@/lib/music/title-preference";
 import { useChartMetrics } from "@/lib/music/use-chart-metrics";
 import MusicChartPanel, { MusicExpRewards } from "@/components/music/MusicChartPanel";
+import MusicDropRewards from "@/components/music/MusicDropRewards";
 import { rewardName } from "@/components/shared/RewardChip";
 import {
   getCardTypeIconUrl,
@@ -46,21 +47,24 @@ interface Props {
   initialSong: ServerFaceted<MusicViewModel> | null;
   liveDetail?: MusicDetailData | null;
   liveExtras?: ServerFacetedValue<MusicLiveExtras> | null;
+  /** Mode-specific score-rank drop tables, per server. */
+  liveDropRewards?: ServerFacetedValue<MusicLiveDropRewards> | null;
   servers: GameServer[];
 }
 
-export default function MusicDetail({ locale, initialSong, liveDetail, liveExtras, servers }: Props) {
+export default function MusicDetail({ locale, initialSong, liveDetail, liveExtras, liveDropRewards, servers }: Props) {
   const server = useContentServer(locale, servers);
   const song = useMemo(() => initialSong && moveReleaseUrls(forServer(initialSong, server), entityServer(initialSong, server)), [initialSong, server]);
   const extras = useMemo(() => (liveExtras ? valueForServer(liveExtras, server) : null), [liveExtras, server]);
+  const dropRewards = useMemo(() => (liveDropRewards ? valueForServer(liveDropRewards, server) : null), [liveDropRewards, server]);
   return (
     <ServerScope locale={locale} servers={servers} server={server} entityServers={initialSong?.servers ?? []}>
-      <MusicDetailView locale={locale} song={song} liveDetail={liveDetail ?? null} extras={extras} />
+      <MusicDetailView locale={locale} song={song} liveDetail={liveDetail ?? null} extras={extras} dropRewards={dropRewards} />
     </ServerScope>
   );
 }
 
-function MusicDetailView({ locale, song, liveDetail, extras }: { locale: AppLocale; song: MusicViewModel | null; liveDetail: MusicDetailData | null; extras: MusicLiveExtras | null }) {
+function MusicDetailView({ locale, song, liveDetail, extras, dropRewards }: { locale: AppLocale; song: MusicViewModel | null; liveDetail: MusicDetailData | null; extras: MusicLiveExtras | null; dropRewards: MusicLiveDropRewards | null }) {
   const assetUrl = useAssetUrl();
   const titleOf = useSongTitle();
   const { index: metrics, status: metricsStatus } = useChartMetrics();
@@ -193,6 +197,8 @@ function MusicDetailView({ locale, song, liveDetail, extras }: { locale: AppLoca
           {liveDetail && <LiveSystemSections locale={locale} detail={liveDetail} />}
 
           {extras && <MusicExpRewards locale={locale} rewards={extras.expRewards} />}
+
+          {dropRewards && <MusicDropRewards locale={locale} rewards={dropRewards} />}
 
           <div className="flex justify-start">
             <a href={localizePath(getRoutePathById("music"), locale)} className="button button-flat">

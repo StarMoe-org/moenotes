@@ -2015,6 +2015,18 @@ export const jaJP = {
         circlePoint: "サークルポイント",
       },
     },
+    dropRewards: {
+      title: "ライブ報酬のドロップ率",
+      hint: "この欄には選択中のサーバーの基本報酬プールを表示します。チャレンジライブとキャンペーンの報酬はイベント別のテーブルです。",
+      modeLabel: "ライブモード",
+      modes: { free: "フリーライブ", battle: "バトルライブ", arena: "アリーナ", gekisou: "激奏" },
+      rank: "スコアランク",
+      drops: "ドロップ報酬",
+      group: "報酬グループ {group}",
+      gekisouGroup: "グループ {group} · {type}",
+      gekisouTypes: { total: "合計", combo: "コンボ", just: "Just", luck: "ラック" },
+      probability: "{rate}%",
+    },
     meta: {
       mode: "モード",
       modes: { normal: "通常", gekisou: "激奏" },
