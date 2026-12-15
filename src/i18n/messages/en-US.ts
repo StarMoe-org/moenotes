@@ -26,6 +26,21 @@ export const enUS = {
     secret: "Client secret", secretHint: "Shown only once. Save it securely on your server; never place it in browser code.", keyLimit: "Two active keys already exist. Deploy one, then explicitly revoke the old key.", dismiss: "Hide secret", secretActive: "Secret active", secretMissing: "No active secret",
     ready: "Ready to use", disabled: "Disabled", error: "Request failed. Check your input and try again.", success: "Saved", unavailable: "Open platform is currently unavailable.",
     consent: "This application can read the full content of the selected archives. Only authorize applications you trust.",
+    saveLink: {
+      title: "MoeNotes one-time binding",
+      signIn: "Sign in to your StarMoe account to continue this binding.",
+      warning: "Open this page only from the private chat with the bot. Never forward or share the link or code. Select only archives you own; confirming lets the bot read those archives.",
+      choose: "Select uploaded archives to bind (up to 5)",
+      code: "Enter the six-digit code from the private chat with the bot",
+      confirm: "Confirm binding",
+      approved: "Request confirmed. Check the private chat with the bot for the binding result.",
+      authorized: "Authorized",
+      denied: "The code is incorrect. Check it and try again. After too many attempts, start a new binding from the private chat with the bot.",
+      expired: "This binding request has expired. Start a new one from the private chat with the bot.",
+      saveUnavailable: "The selected save is no longer available. The list has been refreshed; choose again.",
+      invalid: "This binding link is invalid. Start a new one from the private chat with the bot.",
+      request: "The request failed. Try again; if it keeps failing, start a new binding from the private chat with the bot.",
+    },
   },
   deckWorkspace: {
     theoretical: {

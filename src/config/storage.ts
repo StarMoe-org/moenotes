@@ -9,6 +9,8 @@ export const storageKeys = {
   sidebarScroll: "moenotes:sidebar-scroll",
   /** The last `/api/me` answer ("signed-in" / "signed-out" / "unavailable"), so the drawer's foot paints correctly. */
   accountState: "moenotes:account-state",
+  /** One private bot invite in this tab, valid for at most five minutes through Passport sign-in. */
+  saveLink: "moenotes:save-link",
   filterDrawerOpen: "moenotes:filter-drawer-open",
   browserNoticeDismissed: "moenotes:browser-notice-dismissed",
   jointStatementNoticeDismissed: "moenotes:notice-joint-statement-20261213",

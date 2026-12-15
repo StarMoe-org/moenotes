@@ -13,7 +13,7 @@ import { buildAccountBootstrapScript } from "@/lib/account/bootstrap";
 import { buildMediaQueryCompatScript } from "@/lib/browser/media-query-compat";
 import { resolveRequestMasterDataManifest } from "@/lib/masterdata/request-refresh";
 import { themeStyles } from "@/lib/theme/theme-vars";
-import { getNavigationGroupId } from "@/lib/route/registry";
+import { getNavigationGroupId, getRoutePathById } from "@/lib/route/registry";
 import { buildNavGroupBootstrapScript, buildThemeBootstrapScript } from "@/lib/settings/apply-theme";
 import { SPOILER_REFERENCE_NOW } from "@/lib/settings/spoiler-reference";
 
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const mediaQueryCompatScript = buildMediaQueryCompatScript();
   const themeScript = buildThemeBootstrapScript();
   const navGroupScript = buildNavGroupBootstrapScript(getNavigationGroupId(canonicalPath));
-  const accountScript = buildAccountBootstrapScript();
+  const accountScript = buildAccountBootstrapScript(canonicalPath === getRoutePathById("account"));
 
   const gaMeasurementId = analyticsConfig.googleAnalytics.measurementId;
   const googleAnalyticsBootstrapScript = isGoogleAnalyticsEnabled

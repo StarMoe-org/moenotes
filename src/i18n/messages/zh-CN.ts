@@ -18,6 +18,21 @@ export const zhCN = {
       description: "通过 Moenotes API 接入公开玩家资料、排行榜、卡池数据与经过用户授权的 gzip 存档下载。",
     },
     developer: "开发者应用", developerHint: "创建应用即获得凭据，可立即使用。密钥请只保存在服务端。", grants: "第三方存档授权", grantsHint: "仅共享你选择的存档；撤销后将停止后续请求。", name: "应用名称", website: "HTTPS 网站", description: "说明", create: "创建应用", emptyApps: "还没有应用。", clientId: "Client ID", invite: "复制邀请链接", copy: "复制", copied: "已复制", lookup: "查询应用", choose: "选择已上传存档", emptyArchives: "没有可用的已上传存档。", authorize: "授权所选存档", emptyGrants: "还没有授权。", revoke: "撤销", confirmRevoke: "撤销此授权？", cancel: "取消", refresh: "刷新", generate: "生成密钥", rotate: "轮换密钥", revokeSecret: "撤销密钥", keyLimit: "已有两个有效密钥。请完成新密钥部署后，手动撤销旧密钥。", confirmRotate: "生成新密钥？旧密钥会保留，请完成部署后手动撤销。", secret: "客户端密钥", secretHint: "仅显示一次。请安全保存于服务器，绝不要放入浏览器代码。", dismiss: "隐藏密钥", secretActive: "密钥有效", secretMissing: "没有有效密钥", ready: "可立即使用", disabled: "已停用", error: "请求失败，请检查输入后重试。", success: "已保存", unavailable: "开放平台暂时不可用。", consent: "此应用可读取所选存档的完整内容，请只授权你信任的应用。",
+    saveLink: {
+      title: "MoeNotes 一次性绑定",
+      signIn: "请先登录你的 StarMoe 账号，再继续这次绑定。",
+      warning: "仅在机器人私聊中打开此页面。切勿转发或分享链接与验证码；请只选择属于你的存档，确认后机器人将读取所选存档。",
+      choose: "选择要绑定的已上传存档（最多 5 个）",
+      code: "输入机器人私聊中提供的六位验证码",
+      confirm: "确认绑定",
+      approved: "请求已确认。请回到机器人私聊查看绑定结果。",
+      authorized: "已授权",
+      denied: "验证码错误，请检查后重新输入。多次错误后请从机器人私聊重新发起绑定。",
+      expired: "本次绑定请求已过期。请从机器人私聊重新发起。",
+      saveUnavailable: "所选存档已不可用，列表已刷新，请重新选择。",
+      invalid: "绑定链接无效。请从机器人私聊重新发起。",
+      request: "请求失败，请重试；如果仍然失败，请从机器人私聊重新发起绑定。",
+    },
   },
   deckWorkspace: {
     theoretical: {
