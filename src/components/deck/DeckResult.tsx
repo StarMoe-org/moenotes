@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
 import type { BoxCard, CardBox, CardFieldName } from "@/lib/box/model";
+import type { PlayerIssueFocus } from "@/lib/box/player-profile-view";
 import type {
   DeckAnswer,
   DeckGekisoGuide,
@@ -62,8 +63,8 @@ export interface DeckResultProps {
   onEvaluateGrowth?: ((teamKey: string, team: DeckTeam) => void) | undefined;
   onStop: () => void;
   onRerun: () => void;
-  onEditCard: (key: string) => void;
-  onPlayer: () => void;
+  onEditCard: (key: string, fields?: readonly CardFieldName[]) => void;
+  onPlayer: (target: PlayerIssueFocus) => void;
   onAnswerAll: (keys: string[], field: CardFieldName, value: number) => void;
 }
 
@@ -825,6 +826,14 @@ function Issues(props: DeckResultProps & { answer: DeckAnswer }) {
   const linkedIssue = linked && (groups.cards.length > 0 || groups.player.length > 0);
   const statusNote = linkedIssue && answer.status === "invalid" && answer.errors.some(issue => issue.code === "unknown_id" && issue.path.startsWith("_player."))
     ? "invalidDataLinked" : `${answer.status}${linkedIssue ? "Linked" : ""}`;
+  const playerIssues: { key: string; label: string; target: PlayerIssueFocus }[] = [
+    ...(groups.vip.length ? [{ key: "vip", label: tr("vipMissing"), target: { area: "vip" as const } }] : []),
+    ...groups.player.map(entry => ({
+      key: entry.area,
+      label: tr(`playerArea.${entry.area}`),
+      target: { area: entry.area, ...(entry.fieldKey ? { fieldKey: entry.fieldKey } : {}) },
+    })),
+  ];
   return <div className="dr-result" data-state={answer.status}>
     <div className="dr-issues-head" role="status"><strong>{tr(`status.${answer.status}`)}</strong><p>{tr(`statusNote.${statusNote}`)}</p></div>
     {!linked && skillFields.map(name => <div className="dc-bulk-skills" key={name}><strong>{field(name)}</strong><div>
@@ -834,11 +843,12 @@ function Issues(props: DeckResultProps & { answer: DeckAnswer }) {
       {entry.card ? <BoxArtwork card={entry.card} catalog={catalog} locale={locale} square /> : <span className="dw-card-art dw-card-unknown">?</span>}
       <div><strong>{entry.card ? cardName(entry.card, catalog) : tr("unknownCard", { id: entry.masterId })}</strong>
         <small>{entry.fields.length ? entry.fields.map(field).join(" · ") : entry.issues[0]?.code}</small></div>
-      {entry.card && !linked && <Button variant="text" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key)}>{tr("fill")}</Button>}
+      {entry.card && !linked && <Button variant="text" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key, entry.fields)}>{tr("fill")}</Button>}
     </li>)}</ul>}
-    {(groups.vip.length > 0 || groups.player.length > 0) && <div className="dr-issue-player">
-      <p>{[...(groups.vip.length ? [tr("vipMissing")] : []), ...groups.player.map(entry => tr(`playerArea.${entry.area}`))].join(" · ")}</p>
-      <Button variant="text" size="small" disabled={busy} onClick={props.onPlayer}>{tr("openPlayer")}</Button></div>}
+    {playerIssues.length > 0 && <ul className="dr-issue-players">{playerIssues.map(entry => <li key={entry.key}>
+      <p>{entry.label}</p>
+      <Button variant="text" size="small" disabled={busy} data-issue-area={entry.target.area} data-issue-field={entry.target.fieldKey ?? ""} onClick={() => props.onPlayer(entry.target)}>{tr("openPlayer")}</Button>
+    </li>)}</ul>}
     {details.length > 0 && <details className="dr-issue-details"><summary>{tr("details")}</summary>
       <ul>{details.map((issue, index) => <li key={index}><code>{issue.path}</code> <code>{issue.code}</code> {issue.message}</li>)}</ul></details>}
   </div>;

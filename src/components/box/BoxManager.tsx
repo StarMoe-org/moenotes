@@ -59,7 +59,9 @@ export async function commitSelectedCards(box: CardBox, kind: CardKind, selected
 }
 export interface BoxCardEditorProps extends BoxCatalog { locale: AppLocale; box: CardBox; cardKey: string | null; busy: boolean; commit: (box: CardBox, expectedRevision?: number) => Promise<boolean>; onClose: () => void;
   /** Shows the card's values without editing, for cards read from a game save. */
-  readOnly?: boolean }
+  readOnly?: boolean;
+  /** Fields to scroll to and highlight when the editor opens, e.g. from a deck issue. */
+  focusFields?: readonly CardFieldName[] | undefined }
 export function cardTitle(card: BoxCard, catalog: BoxCatalog): string {
   const id = card.identity.value;
   return card.kind === "member" ? catalog.members.find(item => String(item.id) === id)?.characterName ?? id ?? "?"
@@ -98,17 +100,19 @@ function sortCards(cards: readonly BoxCard[], sort: BoxSort, catalog: BoxCatalog
   const keys = sort === "rarity" ? [rarity, level] : [level, rarity];
   return [...cards].sort((a, b) => keys[0]!(b) - keys[0]!(a) || keys[1]!(b) - keys[1]!(a));
 }
-export function BoxCardEditor({ locale, box, cardKey, busy, commit, onClose, members, snaps, readOnly = false }: BoxCardEditorProps) {
+export function BoxCardEditor({ locale, box, cardKey, busy, commit, onClose, members, snaps, readOnly = false, focusFields }: BoxCardEditorProps) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.${key}`, values);
   const scope = JSON.stringify([box.server, box.id, cardKey]);
   const latest = useRef({ box, cardKey, scope }); latest.current = { box, cardKey, scope };
   const generation = useRef(0);
+  const editorRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<{ scope: string; card: BoxCard; revision: number } | null>(null);
   const [choosingIdentity, setChoosingIdentity] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const catalog = { members, snaps };
   const editing = draft?.scope === scope ? draft.card : null;
   const changed = draft?.revision !== box.revision;
+  const highlighted = new Set(focusFields ?? []);
   // Revision updates keep the draft intact; only opening or changing its Box/card captures a new revision.
   useEffect(() => {
     generation.current++;
@@ -117,6 +121,24 @@ export function BoxCardEditor({ locale, box, cardKey, busy, commit, onClose, mem
     setChoosingIdentity(false); setSaveError(false);
     return () => { generation.current++; };
   }, [scope]);
+  // Scroll to the field an issue points at once the editor is open, then move focus to its control.
+  useEffect(() => {
+    if (!focusFields?.length || !editorRef.current) return;
+    const targets = Array.from(editorRef.current.querySelectorAll<HTMLElement>("[data-field-name]"))
+      .filter(element => focusFields.includes(element.dataset.fieldName as CardFieldName));
+    const first = targets[0];
+    if (!first) return;
+    let second = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => first.scrollIntoView({ block: "center", behavior: "smooth" }));
+    });
+    // Dialogs move focus to their first control after opening; focus the field once that settles.
+    const focusTimer = setTimeout(() => {
+      first.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), button:not([disabled])")
+        ?.focus({ preventScroll: true });
+    }, 320);
+    return () => { cancelAnimationFrame(firstFrame); cancelAnimationFrame(second); clearTimeout(focusTimer); };
+  }, [draft?.scope, focusFields]);
   function reload() {
     const card = box.cards.find(card => card.key === cardKey);
     setDraft(card ? { scope, card: structuredClone(card), revision: box.revision } : null);
@@ -140,20 +162,20 @@ export function BoxCardEditor({ locale, box, cardKey, busy, commit, onClose, mem
     if (saved) onClose();
   }
   if (readOnly) return <Modal historyNavigation={false} isOpen={editing !== null} onClose={onClose} title={editing ? cardTitle(editing, catalog) : tr("editCard")} closeLabel={tr("close")} size="lg">
-    {editing && <div className="dw-edit"><div><BoxArtwork card={editing} catalog={catalog} locale={locale} /><h3>{cardTitle(editing, catalog)}</h3><span className="dw-card-subtitle">{cardSubtitle(editing, catalog)}</span></div><div className="dw-dialog">
+    {editing && <div className="dw-edit"><div><BoxArtwork card={editing} catalog={catalog} locale={locale} /><h3>{cardTitle(editing, catalog)}</h3><span className="dw-card-subtitle">{cardSubtitle(editing, catalog)}</span></div><div ref={editorRef} className="dw-dialog">
       <p className="cb-read-only-note"><CollectionIcon name="game" />{tr("gameSave.readOnly")}</p>
-      <dl className="cb-read-only-facts">{CARD_FIELDS.filter(name => editing.kind === "member" || name === "level" || name === "rank").map(name => <div key={name}><dt>{name === "level" ? tr("collection.cultivationLevel") : tr(name)}</dt>
+      <dl className="cb-read-only-facts">{CARD_FIELDS.filter(name => editing.kind === "member" || name === "level" || name === "rank").map(name => <div key={name} data-field-name={name}><dt>{name === "level" ? tr("collection.cultivationLevel") : tr(name)}</dt>
         <dd aria-label={editing.fields[name].value === null ? tr("unknown") : undefined}>{editing.fields[name].value ?? "—"}</dd></div>)}</dl>
     </div></div>}
   </Modal>;
   return <>
     <Modal historyNavigation={false} isOpen={editing !== null} onClose={onClose} title={tr("editCard")} closeLabel={tr("close")} size="lg">
-      {editing && <div className="dw-edit"><div><BoxArtwork card={editing} catalog={catalog} locale={locale} /><h3>{cardTitle(editing, catalog)}</h3><span className="dw-tag">{tr(editing.identity.status)}</span></div><div className="dw-dialog">
+      {editing && <div className="dw-edit"><div><BoxArtwork card={editing} catalog={catalog} locale={locale} /><h3>{cardTitle(editing, catalog)}</h3><span className="dw-tag">{tr(editing.identity.status)}</span></div><div ref={editorRef} className="dw-dialog">
         {changed && <p className="dw-alert" role="alert">{tr("editChanged")} <button onClick={reload}>{tr("reloadEdit")}</button></p>}
         {saveError && <p className="dw-alert" role="alert">{tr("saveError")}</p>}
         <button type="button" onClick={() => setChoosingIdentity(true)}>{tr("changeCard")}</button>
         {editing.identity.needsReview && <p className="dw-muted">{tr("identityReview", { ids: editing.candidates.join(" / ") })}</p>}
-        {CARD_FIELDS.filter(name => editing.kind === "member" || name === "level" || name === "rank").map(name => <div className="dw-field" key={name}><span className="dw-field-source">{tr(editing.fields[name].status)}</span>
+        {CARD_FIELDS.filter(name => editing.kind === "member" || name === "level" || name === "rank").map(name => <div className={`dw-field${highlighted.has(name) ? " dw-field-focus" : ""}`} key={name} data-field-name={name}><span className="dw-field-source">{tr(editing.fields[name].status)}</span>
           {name === "level" ? <ObservedLevelControl locale={locale} value={editing.fields[name].value} label={tr(name)} onChange={value => field(name, value === null ? "" : String(value))} />
             : <StepControl label={tr(name)} value={editing.fields[name].value ?? 0} options={[0, 1, 2, 3, 4, 5]} formatOption={value => value === 0 ? tr("unknown") : String(value)} onChange={value => field(name, value === 0 ? "" : String(value))} />}
           {editing.fields[name].needsReview && <div className="dw-conflicts"><span>{tr("chooseObservation")}</span>{editing.fields[name].history.map(item => <button type="button" key={item.id} onClick={() => field(name, item.value === null ? "" : String(item.value))}>{item.value ?? tr("unknown")} · {tr(item.source)} · {new Date(item.at).toLocaleDateString(locale)}</button>)}</div>}

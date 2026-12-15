@@ -70,6 +70,7 @@
 .pp-section-global .pp-entity-heading { justify-items: start; text-align: left; }
 .pp-entity-fields { display: grid; gap: 8px; }
 .pp-field { min-width: 0; }
+.pp-field.pp-field-focus { border-radius: 2px; background: var(--primary-light); outline: 2px solid var(--primary); outline-offset: 3px; }
 .pp-field + .pp-field { border-top: 1px solid var(--divider); padding-top: 8px; }
 .pp-summary-fields .pp-field { border: 0; padding: 0; }
 .pp-field-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }

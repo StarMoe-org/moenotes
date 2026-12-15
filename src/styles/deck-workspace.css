@@ -196,6 +196,7 @@
 .dw-edit h3 { margin: 8px 0 4px; overflow-wrap: anywhere; }
 .dw-edit .mn-level-switch { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .dw-field-source { float: right; font-size: 12px; color: var(--muted); }
+.dw-field.dw-field-focus { border-radius: 2px; background: var(--primary-light); outline: 2px solid var(--primary); outline-offset: 3px; }
 .dw-conflicts { display: flex; gap: 4px; flex-wrap: wrap; font-size: 12px; }
 .dw-conflicts button { --dw-button-height: 32px; }
 .dw-evidence { margin-top: 4px; color: var(--muted); font-size: 12px; }

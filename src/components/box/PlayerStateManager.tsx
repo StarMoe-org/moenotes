@@ -1,25 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import { localizeMasterText } from "@/lib/masterdata/localize-text";
 import { useAssetUrl } from "@/lib/servers/use-content-server";
 import type { CardBox } from "@/lib/box/model";
 import { playerProfileGroups } from "@/lib/box/player-profile-data";
+import type { PlayerIssueFocus, PlayerProfileFocus } from "@/lib/box/player-profile-view";
 import { answerFurnitureLevel, answerFurnitureOwnership, answerPlayerEvents, answerPlayerField, answerPlayerMemory, validatePlayerCatalogue, type PlayerFieldCatalogue } from "@/lib/box/player-catalog";
 import PlayerProfilePanel from "./PlayerProfilePanel";
 
-export default function PlayerStateManager({ locale, box, view, catalogue, busy, commit, mode, embedded = false }: {
+/** The player growth location an issue jump opens. */
+export function playerProfileFocus(focus: PlayerIssueFocus): PlayerProfileFocus {
+  switch (focus.area) {
+    case "vip": return { section: "global", fieldKey: "vipRank" };
+    case "memory": return { section: "global", fieldKey: "memory" };
+    case "characters": return { section: "characters", ...(focus.fieldKey ? { fieldKey: focus.fieldKey } : {}) };
+    case "bandItems": return { section: "bands", ...(focus.fieldKey ? { fieldKey: focus.fieldKey } : {}) };
+  }
+}
+
+export default function PlayerStateManager({ locale, box, view, catalogue, busy, commit, mode, embedded = false, focus = null }: {
   locale: AppLocale; box: CardBox; view?: CardBox | undefined; catalogue?: PlayerFieldCatalogue | null; busy: boolean; commit: (next: CardBox) => Promise<boolean>;
   mode?: "read-only" | "edit";
   embedded?: boolean;
+  /** Issue target to open on and highlight. */
+  focus?: PlayerIssueFocus | null;
 }) {
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.${key}`, values);
   const pp = (key: string, values?: Record<string, string | number>) => tr(`profile.${key}`, values);
   const [error, setError] = useState(false);
   const [preview, setPreview] = useState(false);
   const assetUrl = useAssetUrl();
+  const profileFocus = useMemo(() => focus ? playerProfileFocus(focus) : null, [focus]);
   const currentMode = mode ?? (preview ? "read-only" : "edit");
   let valid = false;
   if (catalogue) { try { validatePlayerCatalogue(catalogue); valid = catalogue.server === box.server; } catch { /* Catalogue binding owns the input domain. */ } }
@@ -50,7 +64,7 @@ export default function PlayerStateManager({ locale, box, view, catalogue, busy,
     {catalogue.profile.events.choices.map(event => <label key={event.id}><input type="checkbox" className="checkbox" disabled={busy} checked={box.player.eventIds.value?.includes(event.id) ?? false}
       onChange={change => void events(change.target.checked ? [...(box.player.eventIds.value ?? []), event.id] : (box.player.eventIds.value ?? []).filter(id => id !== event.id))} />{localizeMasterText(event.label, locale)}</label>)}
   </div>;
-  return <PlayerProfilePanel server={box.server} currentCatalog={valid && catalogue ? catalogue : null} mode={currentMode} busy={busy} groups={groups}
+  return <PlayerProfilePanel server={box.server} currentCatalog={valid && catalogue ? catalogue : null} mode={currentMode} busy={busy} groups={groups} focus={profileFocus}
     showTitle={!embedded} labels={{ title: pp("title"), description: view ? tr("gameSave.playerNote") : `${tr("collection.manualGrowth")} · ${pp("description")}`, characters: pp("characters"), bands: pp("bands"), global: pp("global"), unknown: tr("unknown"), owned: tr("bandItemStates.owned"), notOwned: tr("bandItemStates.not-owned"), history: pp("history"), review: tr("chooseObservation"), unavailable: tr("playerCatalogUnavailable"), catalogVersion: t(locale, `account.games.servers.${box.server}`) }}
     onChange={(key, value) => void answer(key, value)} onPresenceChange={(key, value) => void presence(key, value)} footer={section => <>
       {error && <p className="dw-alert" role="alert">{tr("playerValueError")}</p>}

@@ -150,6 +150,25 @@ describe("issues", () => {
     expect(groups.cards[0]?.fields).toEqual(["liveSkillLevel", "gekisouSkillLevel"]);
     expect(groups.vip).toHaveLength(1);
   });
+  test("player issues keep the field their message names", () => {
+    expect(issueTarget({ path: "_player._characters", code: "missing", message: "characters 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 15 more are not listed and the list is partial" }, box))
+      .toEqual({ kind: "player", area: "characters", fieldKey: "characterRank.1" });
+    expect(issueTarget({ path: "_player._characters[0]._exp", code: "missing", message: "character _masterId 3: the selected goal reads this value" }, box))
+      .toEqual({ kind: "player", area: "characters", fieldKey: "characterRank.3" });
+    expect(issueTarget({ path: "_player._bandItems", code: "missing", message: "band item 501 is not listed and the list is partial" }, box))
+      .toEqual({ kind: "player", area: "bandItems", fieldKey: "bandItem.501" });
+    expect(issueTarget({ path: "_player._memory._members", code: "missing", message: "" }, box))
+      .toEqual({ kind: "player", area: "memory", fieldKey: "memory" });
+  });
+  test("grouping a player area keeps its first named field", () => {
+    const parsed = parseDeckAnswer(answer({ status: "incomplete", result: null, missing: [
+      { path: "_player._bandItems", code: "missing", message: "band item 501 is not listed and the list is partial" },
+      { path: "_player._bandItems", code: "missing", message: "band item 502 is not listed and the list is partial" }] }));
+    const groups = groupIssues(parsed, box);
+    expect(groups.player).toHaveLength(1);
+    expect(groups.player[0]?.fieldKey).toBe("bandItem.501");
+    expect(groups.player[0]?.issues).toHaveLength(2);
+  });
 });
 
 

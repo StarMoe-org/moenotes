@@ -52,6 +52,7 @@ import DeckObjective from "./DeckObjective";
 import Modal from "@/components/shared/Modal";
 import CardFilters, { useCardFilters } from "@/components/shared/CardFilters";
 import type { PlayerFieldCatalogue } from "@/lib/box/player-catalog";
+import type { PlayerIssueFocus } from "@/lib/box/player-profile-view";
 import { getCardBoxSession } from "@/lib/box/session";
 import { mergeRecognizedBox, type RecognitionSourceStamp } from "@/lib/recognition/protocol";
 import ScreenshotImport from "@/components/box/ScreenshotImport";
@@ -316,12 +317,13 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   const [constraintKind, setConstraintKind] = useState<CardKind>("member");
   const [songPicker, setSongPicker] = useState(false);
   const [playerSettings, setPlayerSettings] = useState(false);
+  const [playerFocus, setPlayerFocus] = useState<PlayerIssueFocus | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [pendingScreenshots, setPendingScreenshots] = useState<readonly File[]>([]);
   const [draggingScreenshots, setDraggingScreenshots] = useState(false);
   const [backupError, setBackupError] = useState(false);
   const emptyBackup = useRef<HTMLInputElement>(null);
-  const [editingCardKey, setEditingCardKey] = useState<string | null>(null);
+  const [editingCard, setEditingCard] = useState<{ key: string; fields: readonly CardFieldName[] } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [choice, setChoice] = useState<"local" | "temporary">("local");
   const [runError, setRunError] = useState("");
@@ -624,7 +626,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
   useEffect(() => { setExcluded([]); setRequired([]); setLeaderKey(null); setNoSnaps(false); setMinMissionMembers([0, 0, 0]); setUserArenaSource(null); setArenaLeagueId(1); setArenaCustomBandId(1); setArenaCustomMusicType(0); setArenaCustomMissions([0, 0, 0]); setArenaPool([]); setArenaPickerOpen(false);
     setEventSourceMode("auto"); setSelectedEventId(null); setCustomEventDraft(null); setCustomEventModalOpen(false);
     updateGoal({ musicId: null, challengeMusicId: null, tryMusicId: null, arenaMusicId: null }); setRunError(""); setManagement(false); setAddCardsOnOpen(false); setSetup(false); setDeleting(false); setImporting(false);
-    setConstraintsOpen(false); setEditingCardKey(null); setPlayerSettings(false); setGuideOpen(false); setBackupError(false); setSongPicker(false); setConstraintFilter("all");
+    setConstraintsOpen(false); setEditingCard(null); setPlayerSettings(false); setPlayerFocus(null); setGuideOpen(false); setBackupError(false); setSongPicker(false); setConstraintFilter("all");
     setConstraintKind("member"); setConstraintCardFilters(EMPTY_CARD_FILTERS); setPendingScreenshots([]); setDraggingScreenshots(false); setSavePicker(false); }, [server]);
   function openScreenshotImport() { if (linked) return; setManagement(false); setGuideOpen(false); setImporting(true); }
   function openGuide() { setManagement(false); setGuideOpen(true); }
@@ -636,6 +638,9 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
     else { setManagement(false); setChoice("local"); setSetup(true); }
   }
   function openManagement() { setAddCardsOnOpen(false); setManagement(true); }
+  function openPlayer(focus: PlayerIssueFocus | null = null) { setPlayerFocus(focus); setPlayerSettings(true); }
+  function closePlayer() { setPlayerSettings(false); setPlayerFocus(null); }
+  function openCardEditor(key: string, fields: readonly CardFieldName[] = []) { setEditingCard({ key, fields }); }
   function importImages(files: readonly File[]) {
     if (!files.length || busy || linked) return;
     setPendingScreenshots(files); openScreenshotImport();
@@ -1602,7 +1607,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               variant="outlined"
               size="small"
               disabled={!box || busy}
-              onClick={() => setPlayerSettings(true)}
+              onClick={() => openPlayer()}
               startIcon={<Icon name="tune" className="h-[18px] w-[18px]" />}
             >
               {composer("playerBonuses")}
@@ -1643,7 +1648,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
         results={<div ref={teamPanel} className="dc-team-body">
           {job.status !== "idle" ? <DeckResult locale={locale} model={engineModel} job={job} goal={goal} rateBasis={rateBasis} stale={stale} timeLimit={goalInput.timeLimit} box={activeBox} catalog={catalog} linked={linked && !theoreticalMode} busy={busy}
             theoreticalMode={theoreticalMode} growthByTeam={solver.growthByTeam} onEvaluateGrowth={capabilities?.teamGrowth ? solver.evaluateGrowth : undefined}
-            onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={setEditingCardKey} onPlayer={() => setPlayerSettings(true)} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
+            onStop={solver.stop} onRerun={runSolver} songNames={Object.fromEntries([...songs.map(song => [song.id, song.title] as const), ...arenas.map(arena => [-arena.id, songs.find(song => song.id === arena.musicId)?.title ?? String(arena.musicId)] as const)])} onEditCard={openCardEditor} onPlayer={openPlayer} onAnswerAll={(keys, name, value) => void answerAll(keys, name, value)} />
           : <div className="dc-empty-team">
               <h3>{composer(ownedMembers.length ? "readyTitle" : ownedSnaps.length ? "emptyTitleMembers" : "emptyTitle")}</h3>
               <p>{ownedMembers.length ? composer("readyDescription")
@@ -1700,7 +1705,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
       </div>
     </Modal>
     <Modal historyNavigation={false} isOpen={management && box !== null} onClose={() => { setManagement(false); setAddCardsOnOpen(false); }} title={tr("boxTitle")} closeLabel={tr("close")} size="xl">{stored && box && <CloudBoxPanel locale={locale} server={server} box={stored} busy={busy} returnTo={returnTo} />}{stored && box && <BoxManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box : undefined} notice={saveNotice} mode={mode} busy={busy} commit={storage.commit} playerCatalogue={playerCatalogue} autoAddCards={addCardsOnOpen} onRecognize={openScreenshotImport} onImportSave={openSavePicker} onGuide={openGuide} onStorage={() => { setManagement(false); openStorage(); }} onDelete={() => { setManagement(false); setAddCardsOnOpen(false); setDeleting(true); }} {...catalog} />}</Modal>
-    {box && <BoxCardEditor locale={locale} box={box} cardKey={editingCardKey} busy={busy} commit={storage.commit} onClose={() => setEditingCardKey(null)} readOnly={linked} {...catalog} />}
+    {box && <BoxCardEditor locale={locale} box={box} cardKey={editingCard?.key ?? null} focusFields={editingCard?.fields} busy={busy} commit={storage.commit} onClose={() => setEditingCard(null)} readOnly={linked} {...catalog} />}
     <MusicSelectDialog key={`songs:${server}`} locale={locale} songs={songs} open={songPicker} onClose={() => setSongPicker(false)}
       confirmSelection
       current={selectedSong ? { musicId: selectedSong.id, difficulty: goalInput.difficulty } : null} sortPage="deck-song"
@@ -1721,8 +1726,8 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
           return [...prev, entry].slice(0, max);
         });
       }} />
-    <Modal historyNavigation={false} isOpen={playerSettings && box !== null} onClose={() => setPlayerSettings(false)} title={tr("playerTitle")} closeLabel={tr("close")} size="xl">
-      {stored && <PlayerStateManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box ?? undefined : undefined} catalogue={playerCatalogue} busy={busy} commit={storage.commit} embedded />}
+    <Modal historyNavigation={false} isOpen={playerSettings && box !== null} onClose={closePlayer} title={tr("playerTitle")} closeLabel={tr("close")} size="xl">
+      {stored && <PlayerStateManager key={`${server}:${stored.id}`} locale={locale} box={stored} view={linked ? box ?? undefined : undefined} catalogue={playerCatalogue} busy={busy} commit={storage.commit} focus={playerSettings ? playerFocus : null} embedded />}
     </Modal>
     <ScreenshotImport locale={locale} server={server} source={recognition.context?.source} sourceIssue={recognition.issue} box={box} mode={mode} catalog={catalog} isOpen={importing} onClose={() => { setImporting(false); setPendingScreenshots([]); }} onSave={saveScreenshot} pendingFiles={pendingScreenshots} onPendingFilesConsumed={() => setPendingScreenshots([])} />
     <CardBoxGuide key={`guide:${server}`} locale={locale} members={members} snaps={snaps} isOpen={guideOpen} onClose={() => setGuideOpen(false)} onStartImport={openScreenshotImport} />
