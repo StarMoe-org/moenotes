@@ -13,8 +13,37 @@ import { storageKeys } from "@/config/storage";
  * A deployment without the account API (a static preview, `astro dev` without starmoe-api) records `unavailable`,
  * and this hides the row so the sign-in link never shows up only to disappear.
  */
-export function buildAccountBootstrapScript(): string {
+/** Strip private fragments before any analytics or client routing can observe them. A fresh, unrelated
+ * marker distinguishes the Passport return from an ordinary invitation for the same application. */
+function saveLinkBootstrap(): string {
   return `
+(function(){
+  var query = new URLSearchParams(location.search);
+  var fragment = location.hash.slice(1);
+  var key = ${JSON.stringify(storageKeys.saveLink)};
+  if (!new URLSearchParams(fragment).has('bind') && !query.has('bind')) {
+    if (!query.has('saveLink')) { try { sessionStorage.removeItem(key); } catch(e) {} }
+    return;
+  }
+  var marker = 'invalid';
+  try {
+    sessionStorage.removeItem(key);
+    var clients = query.getAll('invite');
+    var match = /^bind=([a-zA-Z0-9_-]{43})$/.exec(fragment);
+    if (match && !query.has('bind') && !query.has('saveLink') && clients.length === 1 &&
+        /^(?!\\.{1,2}$)[a-zA-Z0-9._~-]+$/.test(clients[0])) {
+      var id = crypto.randomUUID();
+      sessionStorage.setItem(key, JSON.stringify({ id: id, clientID: clients[0], ticket: match[1], startedAt: Date.now() }));
+      marker = id;
+    }
+  } catch(e) {}
+  var clean = location.origin + location.pathname + '?saveLink=' + marker;
+  try { history.replaceState(history.state, '', clean); } catch(e) { location.replace(clean); }
+})();`;
+}
+
+export function buildAccountBootstrapScript(accountPage = false): string {
+  return `${accountPage ? saveLinkBootstrap() : ""}
 (function(){
   try {
     var raw = localStorage.getItem(${JSON.stringify(storageKeys.accountState)});

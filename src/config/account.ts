@@ -24,6 +24,7 @@ export const accountApi = {
   developerApps: "/api/developer/apps",
   saves: "/api/me/saves",
   saveAuthorizations: "/api/me/save-authorizations",
+  saveLinkApprove: "/api/me/save-links/approve",
   publicApps: "/api/open/v1/apps",
 } as const;
 

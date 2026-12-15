@@ -11,6 +11,7 @@ import { localizePath } from "@/i18n/routing";
 import AccountAvatar from "@/components/account/AccountAvatar";
 import { Icon } from "@/components/shared/icons";
 import { accountAvatarUrl } from "@/lib/account/avatar-url";
+import { preserveSaveLinkLoginReturn } from "@/lib/account/save-link";
 import { getRoutePathById } from "@/lib/route/registry";
 import { useAccount } from "@/lib/account/use-account";
 
@@ -32,7 +33,7 @@ export default function SidebarAccount({ locale, pathname, onNavigate }: Props) 
 
   return (
     <div className="mn-sidebar-account shrink-0 border-t border-divider">
-      <a href={accountLoginUrl(locale, pathname)} className="mn-account-signin interactive flex h-14 items-center gap-4 px-4 text-label text-ink">
+      <a href={accountLoginUrl(locale, preserveSaveLinkLoginReturn(pathname))} className="mn-account-signin interactive flex h-14 items-center gap-4 px-4 text-label text-ink">
         <Icon name="user" />
         <span className="truncate">{t(locale, "account.signIn")}</span>
       </a>

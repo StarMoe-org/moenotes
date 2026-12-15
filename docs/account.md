@@ -47,6 +47,13 @@ browser ── bdon.moe ── moenotes serve (server/, Go) ── static build
   its cards and player growth from it; see [card-box.md](card-box.md#game-save-import). StarMoe Box 0.1.5+ reads
   an Our Notes 1.3.1+ save through root; without root, import a copied save file. See the
   [Android VM tutorial](starmoe-box-android-vm/README.md).
+- **Private bot binding links.** A bot can open `/account?invite=<clientID>#bind=<ticket>`. The head bootstrap script
+  (`src/lib/account/bootstrap.ts`) moves the ticket into tab-scoped `sessionStorage`, replaces the fragment with an
+  opaque `?saveLink=<id>` marker before analytics or routing, and keeps that marker through Passport login. On the
+  account page `SaveAuthorizations` shows only the bot pairing flow for the marker: select up to five uploaded saves,
+  enter the separate six-digit code from the bot private chat, and confirm. It posts once to
+  `/api/me/save-links/approve`; success means the request was confirmed, not that the bot already imported the save.
+  Ordinary `?invite=` links and existing authorizations remain unchanged.
 - **Player profiles.** starmoe-api stores each verified account's gateway answers as a JSON file and serves it as
   is (its README, "Player profiles"); `src/lib/account/player-profile.ts` reads it (int64 values arrive as strings).
   The level shown is starmoe-api's `rank`, computed from `profile.rankExp` with the server's `MasterPlayerRank` the
