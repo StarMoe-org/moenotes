@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import PlayerProfilePanel from "../src/components/box/PlayerProfilePanel";
+import { playerProfileFocus } from "../src/components/box/PlayerStateManager";
 import { createBox, mergeBoxes, parseBox } from "../src/lib/box/model";
 import { answerFurnitureLevel, answerFurnitureOwnership, answerPlayerEvents, answerPlayerField, answerPlayerMemory, exportBandItemFacts, exportPlayerContexts, exportPlayerRankFacts, playerCatalogueIssues, serializePlayerBonusFacts } from "../src/lib/box/player-catalog";
 import { deriveGameSaveBox, parseGameSave, type GameSaveTables } from "../src/lib/box/game-save";
@@ -120,4 +121,25 @@ test("a linked save shows character ranks, furniture and memory read-only while 
   expect(exportPlayerRankFacts(view, source).characterRanks).toEqual({ coverage: "complete", values: [{ id: "1", value: 1 }, { id: "2", value: 2 }] });
   expect(exportBandItemFacts(view, source)).toEqual({ coverage: "complete", values: [{ id: "9007199254740993", owned: true, level: 4 }] });
   expect(stored.player.characterRanks["1"]?.value).toBe(3);
+});
+
+test("a deck issue focuses the named player section and field", async () => {
+  const source = await catalog();
+  const box = createBox("tw", "profile");
+  const groups = playerProfileGroups(box, source, "en-US", url => url);
+  const labels = { title: "Player growth", description: "", characters: "Characters", bands: "Bands and items", global: "Player status",
+    unknown: "Unknown", owned: "Owned", notOwned: "Not owned", history: "History", review: "Review", unavailable: "Unavailable", catalogVersion: "" };
+  const renderFocused = (focus: Parameters<typeof PlayerProfilePanel>[0]["focus"]) => renderToStaticMarkup(createElement(PlayerProfilePanel, {
+    server: box.server, currentCatalog: source, mode: "edit", busy: false, groups, labels, focus, onChange: () => {},
+  }));
+  const vipHtml = renderFocused({ section: "global", fieldKey: "vipRank" });
+  expect(vipHtml).toMatch(/aria-selected="true"[^>]*>Player status<\/button>/);
+  expect(vipHtml).toContain('class="pp-field pp-field-focus" data-field-key="vipRank"');
+  expect(vipHtml).not.toContain('data-field-key="characterRank.1"');
+  const charactersHtml = renderFocused({ section: "characters" });
+  expect(charactersHtml).toMatch(/aria-selected="true"[^>]*>Characters<\/button>/);
+  expect(charactersHtml).toContain('data-field-key="characterRank.1"');
+  expect(charactersHtml).not.toContain('data-field-key="vipRank"');
+  expect(playerProfileFocus({ area: "vip" })).toEqual({ section: "global", fieldKey: "vipRank" });
+  expect(playerProfileFocus({ area: "bandItems", fieldKey: "bandItem.501" })).toEqual({ section: "bands", fieldKey: "bandItem.501" });
 });

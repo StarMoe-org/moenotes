@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import DeckResult from "../src/components/deck/DeckResult";
 import DeckEngineNotice from "../src/components/deck/DeckEngineNotice";
 import type { BoxCatalog } from "../src/components/box/BoxManager";
-import { createBox } from "../src/lib/box/model";
+import { createBox, createCard } from "../src/lib/box/model";
 import { parseDeckAnswer, type DeckAnswer, type DeckIssue } from "../src/lib/deck/answer";
 import { t } from "../src/i18n";
 import type { AppLocale } from "../src/config/locales";
@@ -40,6 +40,24 @@ test("unrecognized linked save records name calculation data separately in the c
     expect(html).toContain(t(locale, "deckWorkspace.solver.statusNote.invalidDataLinked"));
     expect(html).toContain("_player._memory._supports[0]._id");
   }
+});
+test("each missing player value has its own jump row alongside the card fill row", () => {
+  const box = createBox("tw", "box", 1);
+  box.cards.push(createCard("member", "m61", "61"));
+  const answer: DeckAnswer = { final: true, status: "incomplete", missing: [
+    { path: "declared._vip._rank", code: "missing", message: "the selected goal reads this value" },
+    { path: "_player._characters", code: "missing", message: "characters 12, 13 are not listed and the list is partial" },
+    { path: "_player._bandItems", code: "missing", message: "band item 501 is not listed and the list is partial" },
+    { path: "_player._memory._musicGroups", code: "missing", message: "memory music group 1 is not listed and the list is partial" },
+    { path: "_player._memberCards[0]._exp", code: "missing", message: "member card _masterId 61: the selected goal reads this value" },
+  ], errors: [], result: null };
+  const html = renderToStaticMarkup(<DeckResult locale="zh-CN" goal="power" rateBasis={null} stale={false} timeLimit={30} box={box} catalog={{ members: [], snaps: [] }} linked={false} busy={false}
+    job={{ status: "done", key: "input", answer, rate: null, stopped: false }} onStop={() => {}} onRerun={() => {}} onEditCard={() => {}} onPlayer={() => {}} onAnswerAll={() => {}} />);
+  const players = html.slice(html.indexOf('class="dr-issue-players"'), html.indexOf('class="dr-issue-details"'));
+  expect((players.match(/<li>/g) ?? []).length).toBe(4);
+  for (const label of ["缺 T.G.W CARD 等级", "角色 Rank", "家具", "回忆"]) expect(players).toContain(label);
+  expect((players.match(/打开玩家养成/g) ?? []).length).toBe(4);
+  expect(html).toContain("补填");
 });
 
 const team = (rank: number, members: number[], score: number) => ({ rank, rankCertified: true, leader: { member: members[2], snap: null },

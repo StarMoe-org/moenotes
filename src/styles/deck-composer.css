@@ -188,7 +188,7 @@
   min-width: 0;
 }
 .dr-result > *, .dr-team-body > * { min-width: 0; }
-.dr-stale, .dr-phase, .dr-proven, .dr-unproven, .dr-issue-player {
+.dr-stale, .dr-phase, .dr-proven, .dr-unproven {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -210,7 +210,7 @@
 .dr-objective { display: grid; gap: 4px; min-width: 0; font-size: 12px; line-height: 18px; }
 .dr-objective strong { color: var(--ink); font-size: 14px; }
 .dr-objective span { color: var(--muted); }
-.dr-teams, .dr-issue-cards, .dc-arena-songs, .dr-aggregate-list, .dr-timing-windows {
+.dr-teams, .dr-issue-cards, .dr-issue-players, .dc-arena-songs, .dr-aggregate-list, .dr-timing-windows {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
@@ -356,17 +356,17 @@
 .dr-step-name { max-width: 100%; font-size: 12px; line-height: 16px; }
 
 .dr-issues-head { display: grid; gap: 4px; }
-.dr-issue-cards > li, .dr-issue-player, .dc-constraint-card, .dc-arena-song, .dr-aggregate-row {
+.dr-issue-cards > li, .dr-issue-players > li, .dc-constraint-card, .dc-arena-song, .dr-aggregate-row {
   align-items: center;
   gap: 8px;
   min-width: 0;
   padding-block: 8px;
   border-bottom: 1px solid var(--divider);
 }
-.dr-issue-cards > li { display: flex; }
+.dr-issue-cards > li, .dr-issue-players > li { display: flex; }
 .dr-issue-cards .dw-card-art, .dc-constraint-card .dw-card-art { width: 40px; flex: none; }
 .dr-issue-cards > li > div { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.dr-issue-player p { flex: 1 1 200px; min-width: 0; }
+.dr-issue-players p { flex: 1 1 200px; min-width: 0; }
 .dr-issue-details { font-size: 12px; }
 .dr-issue-details summary { min-height: 32px; cursor: pointer; font-weight: 500; }
 .dr-issue-details ul { margin: 8px 0 0; padding-left: 16px; overflow-wrap: anywhere; }
