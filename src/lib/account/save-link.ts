@@ -2,7 +2,7 @@ import { accountApi, GAME_SAVE_SERVERS, type GameSaveServer } from "@/config/acc
 import { storageKeys } from "@/config/storage";
 import { stripLocaleFromPathname } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
-import { safeGetSessionStorage, safeRemoveSessionStorage } from "@/lib/storage/safe-storage";
+import { safeGetSessionStorage, safeRemoveSessionStorage, safeSetSessionStorage } from "@/lib/storage/safe-storage";
 
 export const SAVE_LINK_TTL_MS = 5 * 60 * 1000;
 export const SAVE_LINK_CODE_PATTERN = /^[0-9]{6}$/;
@@ -18,7 +18,7 @@ interface PendingSaveLink {
   startedAt: number;
 }
 
-export type SaveLinkState = PendingSaveLink | { status: "invalid" | "expired" | "approved" } | null;
+export type SaveLinkState = PendingSaveLink | { status: "invalid" | "expired" } | { status: "approved"; id?: string } | null;
 
 /** A marker only identifies an invitation in the current tab. Neither a bare visit nor ?invite can resume one. */
 export function resolveSaveLink(url: URL, stored: string | null, now = Date.now()): SaveLinkState {
@@ -29,6 +29,9 @@ export function resolveSaveLink(url: URL, stored: string | null, now = Date.now(
   if (url.searchParams.has("invite") || ids.length !== 1 || !/^[0-9a-f-]{36}$/i.test(id)) return { status: "invalid" };
   try {
     const item = JSON.parse(stored ?? "null");
+    // A confirmed pairing keeps only its opaque tab marker so a refresh keeps
+    // showing the confirmation instead of reporting a false expiry.
+    if (item?.id === id && item.approved === true) return { status: "approved", id };
     if (item?.id === id && typeof item.clientID === "string" && SAVE_LINK_CLIENT_PATTERN.test(item.clientID) &&
         typeof item.ticket === "string" && SAVE_LINK_TICKET_PATTERN.test(item.ticket) &&
         Number.isSafeInteger(item.startedAt) && item.startedAt > 0 && now >= item.startedAt && now - item.startedAt < SAVE_LINK_TTL_MS) {
@@ -36,6 +39,12 @@ export function resolveSaveLink(url: URL, stored: string | null, now = Date.now(
     }
   } catch { /* Malformed or unavailable tab state cannot authorize a grant. */ }
   return { status: "expired" };
+}
+
+/** Replace the ticket with a non-secret approved marker after the server confirmed the pairing. */
+export function markSaveLinkApproved(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  safeSetSessionStorage(storageKeys.saveLink, JSON.stringify({ id, approved: true }));
 }
 
 /** A late response or timer from a previous invitation must leave its replacement alone. */
@@ -60,6 +69,7 @@ export function saveLinkReturnPath(url: URL, stored = safeGetSessionStorage(stor
   const path = url.pathname.replace(/^\/+/, "/");
   const state = resolveSaveLink(url, stored, now);
   if (state?.status === "pending") return `${path}?saveLink=${state.id}`;
+  if (state?.status === "approved") return state.id ? `${path}?saveLink=${state.id}` : `${path}?saveLink=invalid`;
   if (state) return `${path}?saveLink=invalid`;
   return `${path}${url.search}`;
 }
@@ -109,9 +119,14 @@ export function toggleSaveLinkSelection(values: string[], value: string, checked
 }
 
 export class SaveLinkApprovalError extends Error {
-  constructor(readonly code: "invalid" | "denied" | "expired" | "signedOut" | "request") {
+  constructor(readonly code: "invalid" | "denied" | "expired" | "signedOut" | "saveUnavailable" | "request") {
     super(`save link approval failed: ${code}`);
   }
+}
+
+async function approvalErrorName(response: Response): Promise<string | null> {
+  const body = await response.json().catch(() => null) as { error?: unknown } | null;
+  return typeof body?.error === "string" ? body.error : null;
 }
 
 interface SaveLinkApprovalRequest {
@@ -144,7 +159,8 @@ export async function approveSaveLink(value: SaveLinkApprovalRequest, fetcher: t
   }
   if (response.status === 400) throw new SaveLinkApprovalError("invalid");
   if (response.status === 401) throw new SaveLinkApprovalError("signedOut");
-  if (response.status === 403) throw new SaveLinkApprovalError("denied");
+  if (response.status === 403) throw new SaveLinkApprovalError((await approvalErrorName(response)) === "wrong_code" ? "denied" : "request");
+  if (response.status === 404) throw new SaveLinkApprovalError((await approvalErrorName(response)) === "save_not_found" ? "saveUnavailable" : "request");
   if (response.status === 410) throw new SaveLinkApprovalError("expired");
   if (response.status !== 200 || (await response.json().catch(() => null))?.approved !== true) throw new SaveLinkApprovalError("request");
   return { approved: true };

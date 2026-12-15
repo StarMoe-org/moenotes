@@ -10,16 +10,18 @@ import {
   approveSaveLink,
   clearSaveLink,
   currentSaveLink,
+  markSaveLinkApproved,
   parseSaveLinkSaveKey,
   SaveLinkApprovalError,
   saveLinkSaveKey,
+  SAVE_LINK_TTL_MS,
   toggleSaveLinkSelection,
   type SaveLinkState,
 } from "@/lib/account/save-link";
 import { createOperationGate, toggleSelection } from "@/lib/account/ui-state.mjs";
 import { accountButton, accountInput, accountPrimary, accountSection } from "./ui-styles";
 
-type Save = { server: string; accountId: string };
+type Save = { server: string; accountId: string; uploadedAt?: number };
 type PublicApp = { clientID: string; name: string };
 type Grant = { applicationName?: string; clientID: string; saveServer: string; accountID: string; createdAt: number };
 
@@ -113,6 +115,21 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
     });
   }, []);
 
+  useEffect(() => {
+    if (linkState?.status !== "pending") return;
+    const remaining = linkState.startedAt + SAVE_LINK_TTL_MS - Date.now();
+    if (remaining <= 0) {
+      clearSaveLink(linkState.id);
+      setLinkState({ status: "expired" });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      clearSaveLink(linkState.id);
+      setLinkState({ status: "expired" });
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [linkState]);
+
   async function lookup(id = clientID, resetSelection = true) {
     const value = id.trim();
     if (!value) return;
@@ -154,10 +171,10 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
     setLinkFeedback(null);
     try {
       await approveSaveLink({ clientID: linkState.clientID, ticket: linkState.ticket, code: linkCode, accounts });
-      clearSaveLink(linkState.id);
+      markSaveLinkApproved(linkState.id);
       setSelected([]);
       setLinkCode("");
-      setLinkState({ status: "approved" });
+      setLinkState({ status: "approved", id: linkState.id });
       try { await load(); } catch { /* approval already succeeded; grants can refresh later */ }
     } catch (error) {
       const code = error instanceof SaveLinkApprovalError ? error.code : "request";
@@ -170,6 +187,9 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
         setLinkFeedback({ key: "signIn", failed: true });
       } else if (code === "denied") {
         setLinkFeedback({ key: "denied", failed: true });
+      } else if (code === "saveUnavailable") {
+        setLinkFeedback({ key: "saveUnavailable", failed: true });
+        try { await load(); } catch { /* keep the pending pairing usable */ }
       } else {
         setLinkFeedback({ key: "request", failed: true });
       }
@@ -183,6 +203,9 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
 
   const pairing = linkState != null;
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+  const authorizedKeys = new Set(
+    grants.filter((grant) => found && grant.clientID === found.clientID).map((grant) => `${grant.saveServer}/${grant.accountID}`),
+  );
   return (
     <section className={accountSection} aria-busy={busy}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -223,7 +246,15 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
                         onChange={(event) => setSelected((current) => toggleSaveLinkSelection(current, key, event.target.checked))}
                       />
                       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
-                        <span className="text-sm">{save.accountId}</span>
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-sm">{save.accountId}</span>
+                          {typeof save.uploadedAt === "number" && Number.isFinite(save.uploadedAt) && (
+                            <span className="text-caption text-muted">{date.format(new Date(save.uploadedAt))}</span>
+                          )}
+                          {authorizedKeys.has(key) && (
+                            <span className="text-caption text-muted">{t(locale, "openPlatform.saveLink.authorized")}</span>
+                          )}
+                        </span>
                         <span className="text-caption text-muted">{t(locale, "openPlatform.saveServer")}: {save.server}</span>
                       </span>
                     </label>
@@ -232,22 +263,28 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
               </div>
             )}
           </fieldset>
-          <label className="block max-w-sm">
-            <span className="block text-caption text-muted">{t(locale, "openPlatform.saveLink.code")}</span>
-            <input
-              className={accountInput}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              disabled={busy}
-              value={linkCode}
-              onChange={(event) => setLinkCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
-            />
-          </label>
-          <button type="button" className={accountPrimary} disabled={busy || !found || !selected.length || !/^[0-9]{6}$/.test(linkCode)} onClick={() => void run(approveLink)}>
-            {t(locale, "openPlatform.saveLink.confirm")}{selected.length ? ` (${selected.length})` : ""}
-          </button>
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run(approveLink); }}>
+            <label className="block max-w-sm">
+              <span className="block text-caption text-muted">{t(locale, "openPlatform.saveLink.code")}</span>
+              <input
+                className={accountInput}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                disabled={busy}
+                value={linkCode}
+                onChange={(event) => {
+                  setLinkCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6));
+                  if (linkFeedback) setLinkFeedback(null);
+                }}
+              />
+            </label>
+            <button type="submit" className={accountPrimary} disabled={busy || !found || !selected.length || !/^[0-9]{6}$/.test(linkCode)}>
+              {t(locale, "openPlatform.saveLink.confirm")}{selected.length ? ` (${selected.length})` : ""}
+            </button>
+          </form>
           {linkFeedback && <p role="alert" className="text-caption text-error">{t(locale, `openPlatform.saveLink.${linkFeedback.key}`)}</p>}
+          {failed && !linkFeedback && <p role="alert" className="text-caption text-error">{t(locale, "openPlatform.error")}</p>}
         </div>
       )}
       {pairing && linkState.status !== "pending" && (
@@ -296,7 +333,15 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
                             onChange={(event) => setSelected((current) => toggleSelection(current, id, event.target.checked))}
                           />
                           <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
-                            <span className="text-sm">{save.accountId}</span>
+                            <span className="flex flex-wrap items-baseline gap-x-2">
+                              <span className="text-sm">{save.accountId}</span>
+                              {typeof save.uploadedAt === "number" && Number.isFinite(save.uploadedAt) && (
+                                <span className="text-caption text-muted">{date.format(new Date(save.uploadedAt))}</span>
+                              )}
+                              {authorizedKeys.has(id) && (
+                                <span className="text-caption text-muted">{t(locale, "openPlatform.saveLink.authorized")}</span>
+                              )}
+                            </span>
                             <span className="text-caption text-muted">{t(locale, "openPlatform.saveServer")}: {save.server}</span>
                           </span>
                         </label>
@@ -331,7 +376,7 @@ export default function SaveAuthorizations({ locale, link }: { locale: AppLocale
           </li>
         ))}
       </ul>
-      {failed && <p role="alert" className="mt-2 text-caption text-error">{t(locale, "openPlatform.error")}</p>}
+      {failed && !(pairing && linkState.status === "pending") && <p role="alert" className="mt-2 text-caption text-error">{t(locale, "openPlatform.error")}</p>}
       <Modal isOpen={Boolean(confirmGrant)} onClose={() => setConfirmGrant(null)} title={t(locale, "openPlatform.confirmRevokeTitle")} closeLabel={t(locale, "actions.close")} size="sm">
         <p className="text-sm">{t(locale, "openPlatform.confirmRevoke")}</p>
         {confirmGrant && (

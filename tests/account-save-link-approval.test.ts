@@ -65,9 +65,17 @@ test("invalid ticket, code, empty or duplicate selection is rejected before maki
 });
 
 test("server wrong-code and expired responses are surfaced without retrying or falling back to a grant", async () => {
-  for (const [status, code] of [[400, "invalid"], [403, "denied"], [410, "expired"], [500, "request"]] as const) {
+  for (const [status, body, code] of [
+    [400, { error: "ignored" }, "invalid"],
+    [403, { error: "wrong_code" }, "denied"],
+    [403, { error: "forbidden" }, "request"],
+    [404, { error: "save_not_found" }, "saveUnavailable"],
+    [404, { error: "not_found" }, "request"],
+    [410, { error: "save_link_unavailable" }, "expired"],
+    [500, { error: "ignored" }, "request"],
+  ] as const) {
     let requests = 0;
-    const fetcher = (async () => { requests++; return response(status, { error: "ignored" }); }) as typeof fetch;
+    const fetcher = (async () => { requests++; return response(status, body); }) as typeof fetch;
     await expect(approveSaveLink({ clientID: "app-id", ticket: TICKET, code: "012345", accounts: [save] }, fetcher)).rejects.toBeInstanceOf(SaveLinkApprovalError);
     try {
       await approveSaveLink({ clientID: "app-id", ticket: TICKET, code: "012345", accounts: [save] }, fetcher);
@@ -76,4 +84,6 @@ test("server wrong-code and expired responses are surfaced without retrying or f
     }
     expect(requests).toBe(2);
   }
+  const plainForbidden = (async () => new Response("Forbidden", { status: 403 })) as typeof fetch;
+  await expect(approveSaveLink({ clientID: "app-id", ticket: TICKET, code: "012345", accounts: [save] }, plainForbidden)).rejects.toMatchObject({ code: "request" });
 });

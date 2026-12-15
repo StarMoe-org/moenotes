@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ButtonBase from "@mui/material/ButtonBase";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
@@ -25,15 +25,22 @@ interface Props {
 export default function SidebarAccount({ locale, pathname, onNavigate }: Props) {
   const account = useAccount();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [loginHref, setLoginHref] = useState(() => accountLoginUrl(locale, pathname));
   const signedIn = account?.status === "signed-in";
   const displayName = signedIn ? account.user.name ?? account.user.username ?? t(locale, "account.passport") : "";
   const open = Boolean(anchor);
+
+  useEffect(() => {
+    // The server cannot see the account page's ?saveLink marker; resolve it after hydration so
+    // signing in from the sidebar also returns to the pending one-time binding.
+    setLoginHref(accountLoginUrl(locale, preserveSaveLinkLoginReturn(pathname)));
+  }, [locale, pathname]);
 
   if (account?.status === "unavailable") return null;
 
   return (
     <div className="mn-sidebar-account shrink-0 border-t border-divider">
-      <a href={accountLoginUrl(locale, preserveSaveLinkLoginReturn(pathname))} className="mn-account-signin interactive flex h-14 items-center gap-4 px-4 text-label text-ink">
+      <a href={loginHref} className="mn-account-signin interactive flex h-14 items-center gap-4 px-4 text-label text-ink">
         <Icon name="user" />
         <span className="truncate">{t(locale, "account.signIn")}</span>
       </a>

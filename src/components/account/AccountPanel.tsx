@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { accountAvatarUrl } from "@/lib/account/avatar-url";
 import { type AccountAvatar as AvatarChoice, type AccountUser, saveAvatar } from "@/lib/account/client";
+import { currentSaveLink } from "@/lib/account/save-link";
 import type { PlayerRanks } from "@/lib/account/player-profile";
 import type { ProfileCardInfo } from "@/lib/account/profile-cards";
 import { useAccount } from "@/lib/account/use-account";
@@ -38,9 +39,11 @@ export default function AccountPanel({ locale, bands, cards, playerRanks }: Prop
   const [user, setUser] = useState<AccountUser | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [returnPath, setReturnPath] = useState<string>(localizePath(getRoutePathById("account"), locale));
+  const [pendingPairing, setPendingPairing] = useState(false);
 
   useEffect(() => {
     setReturnPath(window.location.pathname + window.location.search);
+    setPendingPairing(currentSaveLink()?.status === "pending");
   }, []);
 
   useEffect(() => {
@@ -52,6 +55,7 @@ export default function AccountPanel({ locale, bands, cards, playerRanks }: Prop
   if (!user) {
     return (
       <section className={accountSection}>
+        {pendingPairing && <p className="mb-2 text-sm">{t(locale, "openPlatform.saveLink.signIn")}</p>}
         <p className="mb-4 text-sm">{t(locale, "account.signedOutHint")}</p>
         <a href={accountLoginUrl(locale, returnPath)} className={accountPrimary}>{t(locale, "account.signIn")}</a>
       </section>

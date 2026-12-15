@@ -74,6 +74,18 @@ describe("the login handoff is bound to one tab and one invitation", () => {
     expect(saveLinkReturnPath(matching, raw, start)).toBe(matching.pathname + matching.search);
   });
 
+  test("an approved marker survives a refresh without keeping the ticket", () => {
+    const { visit } = tab();
+    const url = visit(invite);
+    const id = url.searchParams.get("saveLink")!;
+    const marker = JSON.stringify({ id, approved: true });
+    expect(marker).not.toContain(ticket);
+    expect(resolveSaveLink(url, marker, start + 600_000)).toEqual({ status: "approved", id });
+    expect(saveLinkReturnPath(url, marker, start)).toBe(url.pathname + url.search);
+    const another = new URL(url.pathname + "?saveLink=00000000-0000-4000-8000-000000000000", url.origin);
+    expect(resolveSaveLink(another, marker, start)).toEqual({ status: "expired" });
+  });
+
   test("a missed bootstrap cannot forward a private fragment, bind query or ticket to Passport", () => {
     for (const path of [invite, invite.replace("#bind=", "&bind="), "/en/account?saveLink=invalid"]) {
       const url = new URL(path, "https://site.invalid");

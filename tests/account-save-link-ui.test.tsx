@@ -22,13 +22,18 @@ describe("account consent", () => {
       expect(html).not.toContain(link.ticket);
       expect(html).toContain(t(locale, "openPlatform.currentGrants"));
       expect(html).toContain(t(locale, `openPlatform.saveLink.${state.status === "pending" ? "warning" : state.status}`));
-      if (state.status !== "pending") expect(html).toContain(state.status === "approved" ? 'role="status"' : 'role="alert"');
+      if (state.status === "pending") {
+        expect(html).toContain("<form");
+        expect(html).toContain('type="submit"');
+      } else {
+        expect(html).toContain(state.status === "approved" ? 'role="status"' : 'role="alert"');
+      }
     }
   });
 
   test("all five core locales explain DM safety, explicit consent and how to check the result", () => {
     for (const lang of ["en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR"] as const) {
-      for (const key of ["title", "signIn", "warning", "choose", "code", "confirm", "approved", "denied", "expired", "invalid", "request"]) {
+      for (const key of ["title", "signIn", "warning", "choose", "code", "confirm", "approved", "authorized", "denied", "expired", "saveUnavailable", "invalid", "request"]) {
         expect(getMessageByPath(messagesByLocale[lang], `openPlatform.saveLink.${key}`)).toBeTruthy();
       }
     }
