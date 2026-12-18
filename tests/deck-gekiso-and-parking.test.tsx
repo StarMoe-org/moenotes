@@ -160,6 +160,12 @@ describe("Gekiso timing, Arena sections and event point parking", () => {
     expect(effectiveAggregation(arenaInput)).toBe("expected");
     expect(computes(caps, arenaInput)).toBe(true);
     expect(computes({ ...caps, arenaSections: false }, arenaInput)).toBe(false);
+    // Section-priority Arena ignores placements, so it does not need the rank capabilities.
+    expect(computes({ ...caps, gekisouRank: false, gekisouRangeRanks: false }, arenaInput)).toBe(true);
+    expect(computes(
+      { ...caps, gekisouRank: false },
+      { ...defaultDeckGoalInput("battle"), musicId: firstMusicId, gekisouRank: 2 },
+    )).toBe(false);
 
     const reqText = recommendationRequest(arenaInput, {
       event: null,

@@ -1,5 +1,5 @@
 diff --git a/crates/ournotes-search/src/arena_sections.rs b/crates/ournotes-search/src/arena_sections.rs
-index 66668e8..5e201ae 100644
+index 66668e8..addcca9 100644
 --- a/crates/ournotes-search/src/arena_sections.rs
 +++ b/crates/ournotes-search/src/arena_sections.rs
 @@ -10,14 +10,16 @@ use crate::recommendation::multi_song::{
@@ -53,7 +53,7 @@ index 66668e8..5e201ae 100644
          let performers = order.map(|slot| ctx.performers[slot].clone());
          let mut ord_base = 0.0f64;
          let mut ord_total = 0.0f64;
-@@ -106,6 +117,9 @@ fn eval_song_section(
+@@ -106,11 +117,16 @@ fn eval_song_section(
          let mut ord_r1 = [0.0f64; 3];
          let mut ord_r2 = [0.0f64; 3];
          for &seed in seeds {
@@ -62,8 +62,27 @@ index 66668e8..5e201ae 100644
 +            }
              let mut model = ctx.model(built.pool.master, &performers)?;
              let total_score = model.run_with_random(&ctx.play, &ctx.delta_times, LiveRandom::new(seed as i32))?;
-             let rank_bonus = model.rank_bonus_score();
-@@ -150,7 +164,7 @@ fn eval_song_section(
+-            let rank_bonus = model.rank_bonus_score();
+-            let base_score = total_score.saturating_sub(rank_bonus);
+-            ord_base += f64::from(base_score);
++            // `rank_bonus_score()` only counts fixed scores replayed after a rewind, not the bonuses actually
++            // added to the score; subtract the confirmed bonuses instead to recover the base score.
++            let applied_bonus: i64 = model.gekisou_rank_bonuses().iter().map(|b| i64::from(b.2)).sum();
++            let base_score = i64::from(total_score) - applied_bonus;
++            ord_base += base_score as f64;
+             ord_total += f64::from(total_score);
+             let ranges = model.gekisou_ranges();
+             for r in 0..3 {
+@@ -121,7 +137,7 @@ fn eval_song_section(
+                         _ => rg.just_count,
+                     };
+                     ord_m[r] += f64::from(mv);
+-                    let rscore = rg.end_score.saturating_sub(rg.start_score).max(0) as i64;
++                    let rscore = i64::from(rg.end_score.wrapping_sub(rg.start_score));
+                     ord_r1[r] += (rscore * rank_factors[r][0] / 100) as f64;
+                     ord_r2[r] += (rscore * rank_factors[r][1] / 100) as f64;
+                 }
+@@ -150,7 +166,7 @@ fn eval_song_section(
          rank2_bonus_mean[r] = r2_sum[r] / ORDERS as f64;
      }
  
@@ -72,7 +91,7 @@ index 66668e8..5e201ae 100644
          power,
          base_mean: base_sum / ORDERS as f64,
          total_min,
-@@ -161,7 +175,7 @@ fn eval_song_section(
+@@ -161,7 +177,7 @@ fn eval_song_section(
          mean_metrics,
          rank1_bonus_mean,
          rank2_bonus_mean,
@@ -81,7 +100,7 @@ index 66668e8..5e201ae 100644
  }
  
  fn eval_team_section_profile(
-@@ -169,25 +183,32 @@ fn eval_team_section_profile(
+@@ -169,25 +185,32 @@ fn eval_team_section_profile(
      members: [i64; 5],
      snaps: [Option<i64>; 5],
      root_seeds: &[u32],
@@ -118,7 +137,7 @@ index 66668e8..5e201ae 100644
  }
  
  /// Exact head-to-head win probability (win = 1.0, tie = 0.5, loss = 0.0) across all 120×120 order pairs.
-@@ -313,6 +334,7 @@ fn compare_section_desc(a: &RankedSectionCandidate, b: &RankedSectionCandidate)
+@@ -313,6 +336,7 @@ fn compare_section_desc(a: &RankedSectionCandidate, b: &RankedSectionCandidate)
          .then_with(|| a.profile.key.cmp(&b.profile.key))
  }
  
@@ -126,7 +145,7 @@ index 66668e8..5e201ae 100644
  fn section_candidate_to_team(
      cand: &RankedSectionCandidate,
      rank: usize,
-@@ -321,6 +343,7 @@ fn section_candidate_to_team(
+@@ -321,6 +345,7 @@ fn section_candidate_to_team(
      builts: &[crate::handler::BuiltProblem<'_>],
      parsed: &Parsed,
      proven: bool,
@@ -134,7 +153,7 @@ index 66668e8..5e201ae 100644
  ) -> Team {
      let aggregate = shared.then(|| TeamAggregate {
          kind: "mean",
-@@ -340,7 +363,7 @@ fn section_candidate_to_team(
+@@ -340,7 +365,7 @@ fn section_candidate_to_team(
              })
              .collect(),
      });
@@ -143,7 +162,7 @@ index 66668e8..5e201ae 100644
          .then(|| {
              builts
                  .first()
-@@ -375,7 +398,123 @@ fn section_candidate_to_team(
+@@ -375,7 +400,123 @@ fn section_candidate_to_team(
      }
  }
  
@@ -166,7 +185,7 @@ index 66668e8..5e201ae 100644
 +        maximum_model: None,
 +        phase: "done",
 +        exit_reason: Some("timeLimit"),
-+        coverage: shared.then_some(CoverageReport { covered: total, total, proven: 0 }),
++        coverage: shared.then_some(CoverageReport { covered: 0, total, proven: 0 }),
 +        reward_sampling: sampled
 +            .then_some(RewardSamplingReport { kind: "fixedRoots", root_seeds: root_seeds.to_vec() }),
 +        elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
@@ -267,7 +286,7 @@ index 66668e8..5e201ae 100644
  pub(crate) fn run_arena_sections(
      data: &DeckData,
      roster: &Roster,
-@@ -383,6 +522,7 @@ pub(crate) fn run_arena_sections(
+@@ -383,6 +524,7 @@ pub(crate) fn run_arena_sections(
      raw_seeds: &[ContinuationTeam],
      scope: &Value,
      dataset_id: Option<String>,
@@ -275,7 +294,7 @@ index 66668e8..5e201ae 100644
      start: Instant,
  ) -> Result<AnswerResult, Error> {
      let cfg = parsed
-@@ -394,7 +534,7 @@ pub(crate) fn run_arena_sections(
+@@ -394,7 +536,7 @@ pub(crate) fn run_arena_sections(
      }
      let shared = parsed.multi_song_mode == Some(MultiSongMode::Mean) || total > 1;
      let total_limit_ms = parsed.search.limits.time_limit_ms;
@@ -284,7 +303,7 @@ index 66668e8..5e201ae 100644
  
      // Build reusable per-song problems.
      let mut builts = Vec::with_capacity(total);
-@@ -456,10 +596,10 @@ pub(crate) fn run_arena_sections(
+@@ -456,10 +598,10 @@ pub(crate) fn run_arena_sections(
      }
  
      // Step 1: Find the reference max-score team (using up to 35% of the budget).
@@ -297,7 +316,7 @@ index 66668e8..5e201ae 100644
  
      let mut proposal_decks: Vec<([i64; 5], [Option<i64>; 5])> = Vec::new();
      let ref_team_layout: Option<Layout> = if shared {
-@@ -486,7 +626,9 @@ pub(crate) fn run_arena_sections(
+@@ -486,7 +628,9 @@ pub(crate) fn run_arena_sections(
              raw_miss_every: parsed.raw_miss_every,
              range_ranks: parsed.range_ranks,
          };
@@ -308,7 +327,7 @@ index 66668e8..5e201ae 100644
          for t in &res.teams {
              proposal_decks.push((t.layout.members, t.layout.snaps));
          }
-@@ -495,7 +637,28 @@ pub(crate) fn run_arena_sections(
+@@ -495,7 +639,28 @@ pub(crate) fn run_arena_sections(
      } else {
          let initial = filter_valid_seeds(data, roster, &ref_parsed_search.constraints, raw_seeds, None);
          ref_parsed_search.initial_decks = initial;
@@ -338,7 +357,7 @@ index 66668e8..5e201ae 100644
          let res = result_of(&out, parsed, Some((data, roster)), scope, start, false)?;
          for t in &res.teams {
              proposal_decks.push((t.layout.members, t.layout.snaps));
-@@ -504,33 +667,48 @@ pub(crate) fn run_arena_sections(
+@@ -504,33 +669,48 @@ pub(crate) fn run_arena_sections(
      };
  
      let Some(ref_layout) = ref_team_layout else {
@@ -393,7 +412,7 @@ index 66668e8..5e201ae 100644
          *evaluated += 1;
          if profile.base_mean + 1e-6 >= min_base_mean {
              let perf = evaluate_against_reference(&profile, &ref_profile, cfg.max_base_loss, sampled);
-@@ -539,11 +717,35 @@ pub(crate) fn run_arena_sections(
+@@ -539,11 +719,35 @@ pub(crate) fn run_arena_sections(
              ranked.sort_by(compare_section_desc);
              ranked.truncate(parsed.k);
          }
@@ -431,7 +450,7 @@ index 66668e8..5e201ae 100644
  
      let mut proven = false;
      if let Some(all_decks) = enumerate_small_domain(pool, domain, 96) {
-@@ -553,7 +755,11 @@ pub(crate) fn run_arena_sections(
+@@ -553,7 +757,11 @@ pub(crate) fn run_arena_sections(
                  finished = false;
                  break;
              }
@@ -444,7 +463,7 @@ index 66668e8..5e201ae 100644
          }
          proven = finished && !sampled;
      } else {
-@@ -562,13 +768,19 @@ pub(crate) fn run_arena_sections(
+@@ -562,13 +770,19 @@ pub(crate) fn run_arena_sections(
              if expired() {
                  break;
              }
@@ -466,7 +485,7 @@ index 66668e8..5e201ae 100644
          }
          // Gather mission-focused proposals (e.g. requiring 1..=2 members for each active mission type).
          let active_missions: Vec<usize> = (0..3)
-@@ -590,13 +802,22 @@ pub(crate) fn run_arena_sections(
+@@ -590,13 +804,22 @@ pub(crate) fn run_arena_sections(
              m_req.constraints.min_mission_members[m_idx] =
                  m_req.constraints.min_mission_members[m_idx].max(2);
              m_req.k = 6;
@@ -491,7 +510,7 @@ index 66668e8..5e201ae 100644
                  }
              }
          }
-@@ -605,55 +826,70 @@ pub(crate) fn run_arena_sections(
+@@ -605,55 +828,70 @@ pub(crate) fn run_arena_sections(
          let snap_ids: Vec<i64> = domain.snaps().iter().map(|&i| pool.snaps[i].id).collect();
          let mut improved = true;
          let mut rounds = 0usize;
@@ -571,7 +590,7 @@ index 66668e8..5e201ae 100644
                          }
                      }
                  }
-@@ -667,7 +903,7 @@ pub(crate) fn run_arena_sections(
+@@ -667,7 +905,7 @@ pub(crate) fn run_arena_sections(
      let final_teams: Vec<Team> = ranked
          .iter()
          .enumerate()
@@ -624,31 +643,50 @@ index 73ce5ea..9780123 100644
          ) {
              Ok(result) => {
 diff --git a/crates/ournotes-search/src/recommendation/parse.rs b/crates/ournotes-search/src/recommendation/parse.rs
-index 4dff8da..29a7083 100644
+index 4dff8da..c25a311 100644
 --- a/crates/ournotes-search/src/recommendation/parse.rs
 +++ b/crates/ournotes-search/src/recommendation/parse.rs
-@@ -870,7 +870,7 @@ pub(crate) fn parse_request(data: &DeckData, w: RequestWire, issues: &mut Issues
- 
+@@ -871,20 +871,27 @@ pub(crate) fn parse_request(data: &DeckData, w: RequestWire, issues: &mut Issues
      // Gekisou ranks 1..=5 & per-range ranks.
      let mut range_ranks: Option<[i64; 3]> = None;
--    let rank = if matches!(kind, GoalKind::BattleLive | GoalKind::ArenaLive) {
-+    let mut rank = if matches!(kind, GoalKind::BattleLive | GoalKind::ArenaLive) {
-         let base_rank = g.rank.unwrap_or(1);
-         if !(1..=5).contains(&base_rank) {
-             issues.add("goal.rank", "input", format!("rank {base_rank} must be in 1..=5"));
-@@ -900,6 +900,12 @@ pub(crate) fn parse_request(data: &DeckData, w: RequestWire, issues: &mut Issues
-     } else {
-         None
-     };
-+    // Arena section-priority search values a range win at 1st place and a loss at 2nd place; the declared
-+    // placements do not describe its objective and must not change its reference formation or score.
-+    if arena_sections.is_some() {
-+        rank = Some(1);
-+        range_ranks = Some([1, 1, 1]);
-+    }
- 
-     // Gekisou minComboBonus, JUST window policy, luckSamples.
-     let min_combo_bonus = if let Some(v) = g.min_combo_bonus {
+     let rank = if matches!(kind, GoalKind::BattleLive | GoalKind::ArenaLive) {
+-        let base_rank = g.rank.unwrap_or(1);
+-        if !(1..=5).contains(&base_rank) {
+-            issues.add("goal.rank", "input", format!("rank {base_rank} must be in 1..=5"));
+-        }
+-        let ranks = if let Some(rs) = g.ranks {
+-            if rs.iter().any(|&r| !(1..=5).contains(&r)) {
+-                issues.add("goal.ranks", "input", "each rank in goal.ranks must be in 1..=5");
+-            }
+-            rs
++        if arena_sections.is_some() {
++            // Arena section-priority search values a range win at 1st place and a loss at 2nd place; the declared
++            // placements do not describe its objective and must not change its reference formation or score.
++            range_ranks = Some([1, 1, 1]);
++            Some(1)
+         } else {
+-            [base_rank; 3]
+-        };
+-        range_ranks = Some(ranks);
+-        Some(base_rank)
++            let base_rank = g.rank.unwrap_or(1);
++            if !(1..=5).contains(&base_rank) {
++                issues.add("goal.rank", "input", format!("rank {base_rank} must be in 1..=5"));
++            }
++            let ranks = if let Some(rs) = g.ranks {
++                if rs.iter().any(|&r| !(1..=5).contains(&r)) {
++                    issues.add("goal.ranks", "input", "each rank in goal.ranks must be in 1..=5");
++                }
++                rs
++            } else {
++                [base_rank; 3]
++            };
++            range_ranks = Some(ranks);
++            Some(base_rank)
++        }
+     } else if kind == GoalKind::MissionLive {
+         if let Some(r) = g.rank
+             && r != 1
 diff --git a/crates/ournotes-search/src/recommendation/results.rs b/crates/ournotes-search/src/recommendation/results.rs
 index 2d5f3fd..29aeee0 100644
 --- a/crates/ournotes-search/src/recommendation/results.rs
@@ -1202,13 +1240,57 @@ index 7c4747d..4a47aeb 100644
  
  /// Exactly evaluates `d` unless it was evaluated before or the traversal would prune it by its leaf bound `value`;
 diff --git a/crates/ournotes-search/tests/frontend_features.rs b/crates/ournotes-search/tests/frontend_features.rs
-index 1030af9..9b33d23 100644
+index 1030af9..f6cffc1 100644
 --- a/crates/ournotes-search/tests/frontend_features.rs
 +++ b/crates/ournotes-search/tests/frontend_features.rs
-@@ -1000,6 +1000,82 @@ fn arena_sections_priority_search() {
+@@ -1000,6 +1000,187 @@ fn arena_sections_priority_search() {
      assert!(sp.all_win.is_some());
      assert!(sp.metrics.is_some());
      assert!(sp.baseline_metrics.is_some());
++
++    // Base score excludes the rank bonus: compare with the same team's rank-1 and rank-5 expected scores.
++    let layout = res.teams[0].layout.clone();
++    let mut score_req = json!({
++        "format": "ournotes-deck.recommendation-request/2",
++        "goal": {
++            "kind": "arenaLive",
++            "arena": {
++                "bandId": 1,
++                "musicType": 1,
++                "missions": [1, 3, 1],
++                "mode": "individual",
++                "objective": "score"
++            },
++            "musicId": 10,
++            "difficulty": "expert",
++            "rank": 1
++        },
++        "k": 1,
++        "constraints": {
++            "leader": layout.members[2],
++            "includeMembers": layout.members.iter().copied().filter(|&m| m != layout.members[2]).collect::<Vec<_>>(),
++            "noSnaps": true
++        },
++        "limits": {"timeLimitMs": null}
++    });
++    let expected_score = |req: &Value| -> f64 {
++        let ans = recommend_account(&data, &account.to_string(), &req.to_string(), None);
++        assert_eq!(ans.status, Status::Ok, "{:?}", ans.errors);
++        let value = ans.result.as_ref().unwrap().teams[0].value.as_ref().unwrap();
++        let fraction = value.exact.as_ref().expect("exact expected score");
++        fraction.numerator.parse::<f64>().unwrap() / fraction.denominator.parse::<f64>().unwrap()
++    };
++    let rank1 = expected_score(&score_req);
++    score_req["goal"]["rank"] = json!(5);
++    let rank5 = expected_score(&score_req);
++    // Fixture percentages are 25/20/15/10/5 for ranks 1..5: base = rank5 - (rank1 - rank5) / 4.
++    let expected_base = rank5 - (rank1 - rank5) / 4.0;
++    assert!(
++        (sp.base_mean - expected_base).abs() < 10.0,
++        "base_mean {} should exclude the rank bonus (expected {expected_base})",
++        sp.base_mean
++    );
++    assert!((sp.total_mean - (sp.base_mean + sp.bonus_mean)).abs() < 1e-6);
 +
 +    // Declared placements do not describe the section objective: they are normalized away.
 +    let mut placed = req.clone();
@@ -1223,6 +1305,14 @@ index 1030af9..9b33d23 100644
 +        serde_json::to_value(&placed_res.teams).unwrap(),
 +        serde_json::to_value(&res.teams).unwrap()
 +    );
++
++    // Ignored placements are not validated either: out-of-range declared ranks still normalize to 1.
++    let mut out_of_range = req.clone();
++    out_of_range["goal"]["rank"] = json!(9);
++    out_of_range["goal"]["ranks"] = json!([9, 0, 6]);
++    let out_of_range_ans = recommend_account(&data, &account.to_string(), &out_of_range.to_string(), None);
++    assert_eq!(out_of_range_ans.status, Status::Ok, "{:?}", out_of_range_ans.errors);
++    assert_eq!(out_of_range_ans.result.as_ref().unwrap().goal["rank"], json!(1));
 +
 +    // Progress reports are whole partial answers and carry the section breakdown.
 +    let mut reports = Vec::new();
@@ -1254,6 +1344,59 @@ index 1030af9..9b33d23 100644
 +        serde_json::to_value(&progressed.result.as_ref().unwrap().teams).unwrap(),
 +        serde_json::to_value(&res.teams).unwrap()
 +    );
++}
++
++#[test]
++fn arena_sections_shared_reports_progress() {
++    let (data, account, _) = rich_fixture();
++    let req = json!({
++        "format": "ournotes-deck.recommendation-request/2",
++        "goal": {
++            "kind": "arenaLive",
++            "arena": {
++                "bandId": 1,
++                "musicType": 99,
++                "missions": [1, 3, 1],
++                "mode": "shared",
++                "objective": "sections",
++                "maxBaseLoss": 0.15
++            },
++            "songs": [
++                {"musicId": 10, "difficulty": "expert"},
++                {"musicId": 11, "difficulty": "expert"}
++            ]
++        },
++        "k": 2,
++        "constraints": {"leader": 1, "noSnaps": true},
++        "limits": {"timeLimitMs": null}
++    });
++    let mut reports = Vec::new();
++    let mut collect = |answer: &engine::Answer| reports.push(serde_json::to_value(answer).unwrap());
++    let ans = engine::recommend_account(
++        &data,
++        &account.to_string(),
++        &req.to_string(),
++        Some(engine::AnswerProgress { interval: std::time::Duration::ZERO, report: &mut collect }),
++    );
++    assert_eq!(ans.status, Status::Ok, "{:?}", ans.errors);
++    assert!(!reports.is_empty());
++    let mut section_reports = 0;
++    for report in &reports {
++        assert_eq!(report["format"], "ournotes-deck.account-recommendation/1");
++        assert_eq!(report["final"], false);
++        if report["result"]["teams"]
++            .as_array()
++            .and_then(|teams| teams.first())
++            .and_then(|team| team.get("sectionPerformance"))
++            .is_some_and(Value::is_object)
++        {
++            section_reports += 1;
++        }
++    }
++    assert!(section_reports > 0);
++    let res = ans.result.as_ref().unwrap();
++    assert!(!res.teams.is_empty());
++    assert!(res.teams[0].section_performance.is_some());
 +}
 +
 +#[test]

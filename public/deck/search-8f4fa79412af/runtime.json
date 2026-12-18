@@ -2,7 +2,7 @@
   "model": {
     "name": "ournotes-deck",
     "commit": "a6be0f5c5402715e68de45266f136add31239f82",
-    "version": "search-17dd2125c9b5",
+    "version": "search-8f4fa79412af",
     "source": "https://github.com/StarMoe-org/ournotes-deck"
   },
   "js": {
@@ -12,7 +12,7 @@
   },
   "wasm": {
     "url": "solver_bg.wasm",
-    "bytes": 7533098,
-    "sha256": "5f5342c3b420020d50b55a390316fe193fe273b405f8cd2f94aa312013421ddc"
+    "bytes": 7533141,
+    "sha256": "46461df420dffcf0b2ec7290bd444f4e04761b040ec7ee3a30c86f1378e4b43e"
   }
 }

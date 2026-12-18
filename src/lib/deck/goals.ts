@@ -522,18 +522,20 @@ export function computes(
   }
   if (input.goal === "challengePoints" && ["challengeLive", "challengeSkip"].includes(input.venue)) return false;
   const kind = solverGoalKind(input), metric = solverMetricKind(input.goal);
+  const arenaSections = kind === "arenaLive" && input.arenaRule?.objective === "sections";
   if (kind === "arenaLive" && input.arenaRule !== undefined) {
     if (!capabilities.arenaRules) return false;
     if (input.arenaRule?.mode === "shared" && (isEventPayoffGoal(input.goal) || effectiveAggregation(input) !== "expected")) return false;
-    if (input.arenaRule?.objective === "sections" && (!capabilities.arenaSections || isEventPayoffGoal(input.goal) || effectiveAggregation(input) !== "expected")) return false;
+    if (arenaSections && (!capabilities.arenaSections || isEventPayoffGoal(input.goal) || effectiveAggregation(input) !== "expected")) return false;
   }
   if (kind !== "power" && kind !== "arenaLive" && activeSongRules(input.songRules, playsGekisou(input)) && !capabilities.songRules) return false;
   if (input.allSongs && input.multiSongMode === "mean") {
     if (!capabilities.crossSongMean || !supportsCrossSongMean(input) || effectiveAggregation(input) !== "expected") return false;
   }
   if (playsGekisou(input)) {
-    if (input.gekisouRank !== undefined && input.gekisouRank !== 1 && !capabilities.gekisouRank) return false;
-    if (input.gekisouRanks && input.gekisouRanks.some(r => r !== (input.gekisouRank ?? 1)) && !capabilities.gekisouRangeRanks) return false;
+    // Section-priority Arena ignores declared placements, so it does not need the rank capabilities.
+    if (!arenaSections && input.gekisouRank !== undefined && input.gekisouRank !== 1 && !capabilities.gekisouRank) return false;
+    if (!arenaSections && input.gekisouRanks && input.gekisouRanks.some(r => r !== (input.gekisouRank ?? 1)) && !capabilities.gekisouRangeRanks) return false;
     if ((input.minComboBonus ?? 1) > 1 && !capabilities.minComboBonus) return false;
     if (effectiveMinJustWindowMs(input) > 0 && !capabilities.minJustWindow) return false;
     if (effectiveJustWindowPolicy(input) !== null && !capabilities.justWindowCoverage) return false;
