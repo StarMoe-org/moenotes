@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { getAssetUrl, getAudioAssetUrl, getImageAssetUrl } from "../src/lib/assets/url";
 import { assetLanguage, moveReleaseUrls, serverAssetUrl } from "../src/lib/assets/release";
-import { getSkillIconUrl } from "../src/lib/cards/assets";
+import { getCardAnimationUrls, getSkillIconUrl } from "../src/lib/cards/assets";
 import { GAME_SERVERS } from "../src/config/servers";
 import { getCostumeIconUrl } from "../src/lib/assets/costume";
 import { getVoiceAudioUrl } from "../src/lib/assets/voice";
@@ -70,6 +70,14 @@ test("costume icons follow the image release layout", () => {
 
 test("card textures use their named output rather than a crop", () => {
   expect(getAssetUrl({ path: "MemberCard/1/member_full_atlas.png" })).toBe(`${api}/zh-Hans/MemberCard/1/member_full/member_full.webp`);
+});
+
+test("card gacha animations follow the movie release layout and move to the server catalog", () => {
+  expect(getCardAnimationUrls(51)).toEqual([
+    `${api}/zh-Hans/MemberCard/51/movie/anime_part1/anime_part1.mp4`,
+    `${api}/zh-Hans/MemberCard/51/movie/anime_part2/anime_part2.mp4`,
+  ]);
+  expect(serverAssetUrl(getCardAnimationUrls(51)[0]!, "jp")).toBe(`${api}/jp/ja/MemberCard/51/movie/anime_part1/anime_part1.mp4`);
 });
 
 test("artwork follows the locale's first text language", () => {
