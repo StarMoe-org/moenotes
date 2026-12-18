@@ -671,9 +671,11 @@ export function recommendationRequest(input: DeckGoalInput, context: DeckRecomme
       ? `"play":{"greatFraction":${great}${playTail}}`
       : `"accuracy":${accuracy}`;
   const song = `"musicId":${input.musicId},"difficulty":${JSON.stringify(input.difficulty)}`;
-  const rank = Math.min(5, Math.max(1, Math.trunc(input.gekisouRank ?? 1)));
+  // Section-priority Arena compares range wins as 1st vs 2nd place; the declared placements do not apply.
+  const arenaSections = kind === "arenaLive" && !isEventPayoffGoal(input.goal) && input.arenaRule?.objective === "sections";
+  const rank = arenaSections ? 1 : Math.min(5, Math.max(1, Math.trunc(input.gekisouRank ?? 1)));
   const clampRank = (value: number) => Math.min(5, Math.max(1, Math.trunc(value)));
-  const rawRanks = isGekisou && kind !== "missionLive" && input.gekisouRanks
+  const rawRanks = !arenaSections && isGekisou && kind !== "missionLive" && input.gekisouRanks
     ? [clampRank(input.gekisouRanks[0]), clampRank(input.gekisouRanks[1]), clampRank(input.gekisouRanks[2])] as const
     : null;
   const ranksJson = rawRanks && rawRanks.some(r => r !== rank) ? `,"ranks":${JSON.stringify(rawRanks)}` : "";
@@ -696,7 +698,7 @@ export function recommendationRequest(input: DeckGoalInput, context: DeckRecomme
     case "battleLive": case "missionLive": goal = `{"kind":"${kind}",${song}${kind === "battleLive" ? `,"rank":${rank}` : ""}${gekisouExtras},${play}}`; break;
     case "arenaLive": {
       if (input.arenaRule) {
-        const useSections = !isEventPayoffGoal(input.goal) && input.arenaRule.objective === "sections";
+        const useSections = arenaSections;
         const arenaJson = JSON.stringify({
           bandId: input.arenaRule.bandId,
           musicType: input.arenaRule.musicType,

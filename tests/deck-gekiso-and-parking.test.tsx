@@ -152,6 +152,8 @@ describe("Gekiso timing, Arena sections and event point parking", () => {
       ...defaultDeckGoalInput("arena"),
       aggregation: "maximum" as const,
       musicId: firstMusicId,
+      gekisouRank: 4,
+      gekisouRanks: [4, 2, 1] as const,
       arenaRule: { ...rule!, mode: "individual" as const },
       arenaSongEntries: [{ musicId: firstMusicId, difficulty: "expert" as const }],
     };
@@ -166,6 +168,9 @@ describe("Gekiso timing, Arena sections and event point parking", () => {
     });
     const request = JSON.parse(reqText);
     expect(request.goal).toMatchObject({ kind: "arenaLive", arena: arenaInput.arenaRule });
+    // Section-priority search compares 1st vs 2nd place; declared placements are not part of its request.
+    expect(request.goal.rank).toBe(1);
+    expect(request.goal.ranks).toBeUndefined();
     expect(request.aggregation).toBeUndefined();
     const defaultLoss = JSON.parse(recommendationRequest({
       ...arenaInput,

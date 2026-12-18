@@ -617,8 +617,8 @@ describe("deck Worker protocol and files", () => {
 
   test("the site ships its Worker with the pinned ournotes-deck engine", () => {
     expect(assetConfig.deck.workerUrl).toBe("/deck/deck-worker.js");
-    expect(assetConfig.deck.recommendEngine).toBe("/deck/search-697a47b99406/runtime.json");
-    expect(readdirSync(runtimeDir)).toContain("search-697a47b99406");
+    expect(assetConfig.deck.recommendEngine).toBe("/deck/search-17dd2125c9b5/runtime.json");
+    expect(readdirSync(runtimeDir)).toContain("search-17dd2125c9b5");
     expect(readFileSync(path.join(runtimeDir, "deck-worker.js"), "utf8")).toContain("import('./deck-worker-core.mjs')");
   });
 

@@ -15,7 +15,7 @@ test("ournotes-deck WASM accepts frontend goals, continuation and team growth", 
   const runtime: DeckRecommendEngine = JSON.parse(readFileSync(runtimePath, "utf8"));
   expect(runtime).toEqual(deckEngine);
   expect(runtime.model?.name).toBe("ournotes-deck");
-  expect(runtime.model?.version).toBe("search-697a47b99406");
+  expect(runtime.model?.version).toBe("search-17dd2125c9b5");
   async function verified(file: DeckRecommendEngine["wasm"]) {
     const buffer = await Bun.file(join(engineDir, file.url)).arrayBuffer();
     expect(buffer.byteLength).toBe(file.bytes);
@@ -69,6 +69,33 @@ test("ournotes-deck WASM accepts frontend goals, continuation and team growth", 
       expect(report).toMatchObject({ format: "moenotes.deck-growth/1", status: "ok", baseline: { power: best.power } });
       expect(report.scenarios.length).toBeGreaterThan(0);
     }
+    // Section-priority Arena ignores declared placements, streams progress and returns a section breakdown.
+    const sectionsInput = {
+      ...defaultDeckGoalInput("arena"),
+      musicId: 100001,
+      timeLimit: 10,
+      gekisouRank: 4,
+      gekisouRanks: [4, 2, 1] as const,
+      arenaRule: {
+        bandId: 1, musicType: 1, missions: [1, 1, 1] as const,
+        mode: "individual" as const, objective: "sections" as const, maxBaseLoss: 0.15,
+      },
+    };
+    expect(computes(capabilities, sectionsInput)).toBe(true);
+    const sectionsRequest = recommendationRequest(sectionsInput, { constraints, event: null, now: 0 }, { teams: 2 });
+    const progress: string[] = [];
+    const sectionsText = solver.recommend(account, sectionsRequest, (json: string) => progress.push(json), 0);
+    const sectionsAnswer = parseDeckAnswer(sectionsText);
+    expect(sectionsAnswer).toMatchObject({ status: "ok", final: true });
+    expect(JSON.parse(sectionsText).result.goal.rank).toBe(1);
+    expect(JSON.parse(sectionsText).result.goal.ranks).toBeUndefined();
+    expect(sectionsAnswer.result!.teams.length).toBeGreaterThan(0);
+    expect(sectionsAnswer.result!.teams[0]!.sectionPerformance).toBeDefined();
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.some((json) => {
+      const answer = parseDeckAnswer(json);
+      return answer.final === false && Boolean(answer.result?.teams[0]?.sectionPerformance);
+    })).toBe(true);
     if (runtime.model?.version?.startsWith("search-")) {
       // A positive judgement release that cannot fire, plus the fixture's cumulative Snap skill.
       data.master.MasterSkillConditionSet.rows.push([13, 13, [17]]);
