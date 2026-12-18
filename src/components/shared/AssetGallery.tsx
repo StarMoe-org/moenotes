@@ -240,8 +240,14 @@ function GalleryVideoPlayer({
               aria-pressed={partIndex === index}
               onClick={() => {
                 userInitiatedRef.current = true;
-                refs.current[index]?.pause();
                 const target = refs.current[partIndex];
+                if (partIndex === index) {
+                  if (!target) return;
+                  target.currentTime = 0;
+                  void target.play().then(() => setNeedsPlay(false)).catch(() => setNeedsPlay(true));
+                  return;
+                }
+                refs.current[index]?.pause();
                 if (target) target.currentTime = 0;
                 setActive(partIndex);
               }}
@@ -280,7 +286,6 @@ export default function AssetGallery({ locale, assets, shape = "portrait", eager
   useEffect(() => {
     setCopyState("idle");
     setActiveVideoPart(0);
-    setSuppressOverlay(false);
   }, [active?.id, activeVideoKey]);
 
   if (!active) return <>{fallback}</>;

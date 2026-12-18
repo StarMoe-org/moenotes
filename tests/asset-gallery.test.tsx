@@ -6,6 +6,7 @@ import AssetGallery, {
   type GalleryAsset,
 } from "../src/components/shared/AssetGallery";
 import { buildCardGalleryAssets } from "../src/components/cards/CardDetail";
+import { canPlayCardAnimation, CARD_ANIMATION_TYPE } from "../src/lib/cards/assets";
 import { serverAssetUrl } from "../src/lib/assets/release";
 import { assetConfig } from "../src/config/assets";
 import { t } from "../src/i18n";
@@ -34,6 +35,38 @@ describe("card detail gallery assets", () => {
       .toEqual(["full", "character", "background", "thumbnail", "sprite"]);
     expect(buildCardGalleryAssets({ id: 90, assetId: 90, rarity: 20 }, "en-US", (url) => url).map((item) => item.id))
       .toEqual(["full", "character", "background", "thumbnail", "sprite"]);
+  });
+
+  test("the card page can omit the animation when the browser cannot play its codec", () => {
+    expect(buildCardGalleryAssets({ id: 51, assetId: 51, rarity: 4 }, "en-US", (url) => url, false).map((item) => item.id))
+      .toEqual(["full", "character", "background", "thumbnail", "sprite"]);
+  });
+
+  test("canPlayCardAnimation probes VP9 in MP4 and assumes support without a DOM", () => {
+    expect(canPlayCardAnimation()).toBe(true);
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const probes: string[] = [];
+    const stubDocument = (answer: string) => Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        createElement: (tag: string) => ({
+          canPlayType: (type: string) => {
+            probes.push(`${tag} ${type}`);
+            return answer;
+          },
+        }),
+      },
+    });
+    try {
+      stubDocument("");
+      expect(canPlayCardAnimation()).toBe(false);
+      stubDocument("probably");
+      expect(canPlayCardAnimation()).toBe(true);
+      expect(probes).toEqual([`video ${CARD_ANIMATION_TYPE}`, `video ${CARD_ANIMATION_TYPE}`]);
+    } finally {
+      if (original) Object.defineProperty(globalThis, "document", original);
+      else delete (globalThis as { document?: unknown }).document;
+    }
   });
 
   test("AssetGallery defaults to static artwork and loads video on demand", () => {

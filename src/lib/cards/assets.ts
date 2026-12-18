@@ -51,6 +51,18 @@ export function getCardAnimationUrls(cardId: number): string[] {
   return CARD_ANIMATION_PARTS.map((part) => releaseFileUrl(`MemberCard/${cardId}/movie/${part}`, `${part}.mp4`, DEFAULT_LOCALE));
 }
 
+/**
+ * The exported gacha movies are VP9 in MP4 (`vp09`). Safari decodes VP9 only in WebM, so it cannot play these
+ * files; the card page checks this type and omits the animation asset when the browser does not support it.
+ */
+export const CARD_ANIMATION_TYPE = 'video/mp4; codecs="vp09.00.10.08"';
+
+/** Whether this browser can play the card gacha movies (assumed true on the server, where the check cannot run). */
+export function canPlayCardAnimation(): boolean {
+  if (typeof document === "undefined") return true;
+  return document.createElement("video").canPlayType(CARD_ANIMATION_TYPE) !== "";
+}
+
 export function getCharacterThumbnailUrl(characterId: number | string): string {
   return getAssetUrl({ path: `Character/Image/${characterId}/character_thumbnail.png` });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import ServerScope from "@/components/shared/ServerScope";
@@ -20,6 +20,7 @@ import { useNow } from "@/lib/schedule/use-now";
 import { isSpoiler, useSpoiler } from "@/lib/settings/spoiler";
 import SpoilerNotice from "@/components/shared/SpoilerNotice";
 import {
+  canPlayCardAnimation,
   getCardAnimationUrls,
   getCardBackgroundUrl,
   getCardCharacterUrl,
@@ -80,9 +81,10 @@ export function buildCardGalleryAssets(
   card: Pick<CardViewModel, "id" | "assetId" | "rarity">,
   locale: AppLocale,
   resolveAssetUrl: (url: string) => string,
+  includeAnimation = true,
 ): GalleryAsset[] {
   // The game gives every SSR card a two-part gacha show-up animation (MemberCard/<card id>/movie/...).
-  const animation = card.rarity === 4 ? getCardAnimationUrls(card.id).map(resolveAssetUrl) : [];
+  const animation = includeAnimation && card.rarity === 4 ? getCardAnimationUrls(card.id).map(resolveAssetUrl) : [];
   const fullUrl = resolveAssetUrl(getCardFullUrl(card.assetId));
   return [
     { id: "full", label: t(locale, "cards.assets.full"), description: "1440 × 1920", url: fullUrl },
@@ -114,9 +116,11 @@ function CardDetailView({ locale, data, materials }: { locale: AppLocale; data: 
   const maxBuild = useMemo(() => maxMemberCardBuild(growth), [growth]);
   const [build, setBuild] = useState<MemberCardBuild>(maxBuild);
   const [skillLevels, setSkillLevels] = useState<Partial<Record<SkillKind, number>>>({});
+  const [animationSupported, setAnimationSupported] = useState(true);
+  useEffect(() => setAnimationSupported(canPlayCardAnimation()), []);
   const assets = useMemo<GalleryAsset[]>(
-    () => (card ? buildCardGalleryAssets(card, locale, assetUrl) : []),
-    [card, locale, assetUrl],
+    () => (card ? buildCardGalleryAssets(card, locale, assetUrl, animationSupported) : []),
+    [card, locale, assetUrl, animationSupported],
   );
 
   if (!card) {
