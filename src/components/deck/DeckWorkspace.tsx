@@ -1274,7 +1274,7 @@ function DeckWorkspace(props: DeckWorkspaceProps) {
               )}
             </div>
           )}
-          {(isAdvancedMode || goalInput.gekisouRanks !== undefined || (goalInput.gekisouRank ?? 1) !== 1) && isNetworkInput(effectiveInput) && (!capabilities || capabilities.gekisouRank ? (
+          {useModernArena && effectiveArenaObjective === "sections" ? null : (isAdvancedMode || goalInput.gekisouRanks !== undefined || (goalInput.gekisouRank ?? 1) !== 1) && isNetworkInput(effectiveInput) && (!capabilities || capabilities.gekisouRank ? (
             <div className="dc-sub-stack">
               {goalInput.gekisouRanks === undefined ? (
                 <DeckSelect
