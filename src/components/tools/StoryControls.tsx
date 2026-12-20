@@ -36,6 +36,7 @@ const IDLE_MS = 2500;
 
 interface PlayerState {
   live: boolean;
+  hasSession: boolean;
   started: boolean;
   paused: boolean;
   ended: boolean;
@@ -353,7 +354,7 @@ export default function StoryControls({ locale, player, surface, simple, fullscr
               value={lineValue}
               aria-label={label("position")}
               aria-valuetext={lineText}
-              disabled={state.lineCount < 2 || panel === "skip" || (!state.live && seekTarget === null)}
+              disabled={state.lineCount < 2 || panel === "skip" || (!state.hasSession && seekTarget === null)}
               onChange={(event) => setDrag({ bar: "line", value: Number(event.target.value) })}
               onPointerUp={commitDrag}
               onKeyUp={commitDrag}
@@ -564,6 +565,8 @@ function readState(player: StoryPlayer, previous: PlayerState | null): PlayerSta
   const video = player.video;
   return {
     live: Boolean(session) && !player.ended,
+    // The ended session still restarts at a line (the line bar stays usable at the end).
+    hasSession: Boolean(session),
     // While a seek replaces the session, the story stays started and keeps its line count.
     started: session ? session.started : previous?.started ?? false,
     paused: player.paused,
@@ -577,7 +580,7 @@ function readState(player: StoryPlayer, previous: PlayerState | null): PlayerSta
 }
 
 function sameState(a: PlayerState, b: PlayerState): boolean {
-  return a.live === b.live && a.started === b.started && a.paused === b.paused && a.ended === b.ended && a.auto === b.auto
+  return a.live === b.live && a.hasSession === b.hasSession && a.started === b.started && a.paused === b.paused && a.ended === b.ended && a.auto === b.auto
     && a.speed === b.speed && a.line === b.line && a.lineCount === b.lineCount
     && (a.video === b.video || (a.video !== null && b.video !== null && a.video.time === b.video.time
       && a.video.duration === b.video.duration && a.video.seekable === b.video.seekable));
