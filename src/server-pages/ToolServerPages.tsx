@@ -13,6 +13,7 @@ import SearchPage from "@/components/search/SearchPage";
 import PageHeader from "@/components/shell/PageHeader";
 import AssetViewer from "@/components/tools/AssetViewer";
 import ChartPreview3D from "@/components/tools/ChartPreview3D";
+import LivePlayTool from "@/components/tools/LivePlayTool";
 import Live2DViewer from "@/components/tools/Live2DViewer";
 import MusicRankingTool from "@/components/tools/MusicRankingTool";
 import ProfileMakerTool, { type ProfileMakerStrings } from "@/components/tools/profile-maker/ProfileMakerTool";
@@ -126,6 +127,15 @@ export async function ChartPreview3DServerPage({ locale }: { locale: AppLocale }
   return (
     <PageHeader locale={locale} titleKey="nav.items.chartPreview">
       <ChartPreview3D locale={locale} songs={songs} />
+    </PageHeader>
+  );
+}
+
+export async function LivePlayServerPage({ locale }: { locale: AppLocale }) {
+  const songs = await getBuildMusic(locale);
+  return (
+    <PageHeader locale={locale} titleKey="nav.items.livePlay">
+      <LivePlayTool locale={locale} songs={songs} />
     </PageHeader>
   );
 }

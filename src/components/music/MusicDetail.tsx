@@ -18,6 +18,7 @@ import { useDisplayTimeZone } from "@/lib/schedule/use-display-time-zone";
 import { localizePath } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
 import { getChartPreviewHref } from "@/lib/music/chart-preview";
+import { getLivePlayHref } from "@/lib/music/live-player";
 import { useNow } from "@/lib/schedule/use-now";
 import { isSpoiler, useSpoiler } from "@/lib/settings/spoiler";
 import SpoilerNotice from "@/components/shared/SpoilerNotice";
@@ -176,6 +177,14 @@ function MusicDetailView({ locale, song, liveDetail, extras, dropRewards }: { lo
                       >
                         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
                         {t(locale, "music.preview3d")}
+                      </a>
+                      <a
+                        href={getLivePlayHref(locale, { musicId: song.id, difficulty: diff.difficulty })}
+                        aria-label={t(locale, "music.playLabel", { difficulty: level })}
+                        className={previewButton}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4h6l5 16H4z" /><path d="M6 15h12" /></svg>
+                        {t(locale, "music.play")}
                       </a>
                     </div>
                   </div>

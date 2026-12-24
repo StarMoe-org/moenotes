@@ -8,6 +8,8 @@ declare namespace NodeJS {
     PUBLIC_GAME_UI_LIBRARY_KR?: string;
     PUBLIC_GAME_UI_LIBRARY_EN?: string;
     PUBLIC_CHART_SITE?: string;
+    PUBLIC_LIVE_PLAYER_SITE?: string;
+    PUBLIC_LIVE_PLAYER_ASSETS?: string;
     PUBLIC_STORY_SITE?: string;
     PUBLIC_STORY_SITE_JP?: string;
     PUBLIC_MUSIC_DATA_SITE?: string;
