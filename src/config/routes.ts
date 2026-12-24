@@ -1007,6 +1007,21 @@ export const routeRegistry = [
         keywords: ["puzzle", "slide", "huarongdao", "game", "cover", "jacket"],
       },
       {
+        id: "gacha-simulator",
+        path: "/tools/gacha-simulator",
+        labelKey: "nav.items.gachaSimulator",
+        component: "gacha-simulator",
+        seo: {
+          titleKey: "seo.gachaSimulator.title",
+          descriptionKey: "seo.gachaSimulator.description",
+          keywords: ["Our Notes gacha simulator", "BanG Dream gacha simulator", "Our Notes 抽卡模拟", "Our Notes ガチャシミュレーター", "gacha rates"],
+          sitemap: { priority: 0.6, changefreq: "weekly" },
+        },
+        nav: { order: 36, icon: "sparkles" },
+        searchable: true,
+        keywords: ["gacha", "simulator", "draw", "recruit", "rates", "pickup"],
+      },
+      {
         id: "profile-maker",
         path: "/tools/profile-maker",
         labelKey: "nav.items.profileMaker",

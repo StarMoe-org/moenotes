@@ -6,6 +6,7 @@ import DeckWorkspace from "@/components/deck/DeckWorkspace";
 import DeckEngineNotice from "@/components/deck/DeckEngineNotice";
 import DesignSystemPage from "@/components/design-system/DesignSystemPage";
 import EventTracker, { type TrackerSong } from "@/components/events/EventTracker";
+import GachaSimulatorTool from "@/components/gacha/simulator/GachaSimulatorTool";
 import GuessMusicTool from "@/components/guess-music/GuessMusicTool";
 import NewsDetail from "@/components/news/NewsDetail";
 import NewsExplorer from "@/components/news/NewsExplorer";
@@ -18,6 +19,7 @@ import MusicRankingTool from "@/components/tools/MusicRankingTool";
 import ProfileMakerTool, { type ProfileMakerStrings } from "@/components/tools/profile-maker/ProfileMakerTool";
 import SongPuzzleTool from "@/components/tools/SongPuzzleTool";
 import StoryPlayerTool from "@/components/tools/StoryPlayerTool";
+import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
 import { PRIMARY_SERVER } from "@/config/servers";
 import { t } from "@/i18n";
@@ -35,6 +37,7 @@ import {
   getBuildStories,
   getBuildSupportCards,
 } from "@/lib/masterdata/build-data";
+import { getBuildGachaSimulator } from "@/lib/masterdata/build-gacha-simulator";
 import { getBuildGuessSongs } from "@/lib/masterdata/build-guess-music";
 import { filterReleasedCharacterFacets, getBuildReleasedCharacterServers } from "@/lib/characters/release";
 import { restrictFacetServers } from "@/lib/servers/facets";
@@ -219,6 +222,23 @@ export async function SongPuzzleServerPage({ locale }: { locale: AppLocale }) {
   return (
     <PageHeader locale={locale} titleKey="nav.items.songPuzzle">
       <SongPuzzleTool locale={locale} songs={songs} />
+    </PageHeader>
+  );
+}
+
+export async function GachaSimulatorServerPage({ locale }: { locale: AppLocale }) {
+  const [{ gachas, cards }, { bands }, servers] = await Promise.all([getBuildGachaSimulator(locale, Date.now()), getBuildCharacters(locale), getBuildServers()]);
+  const used = new Set(cards.map((card) => card.bandId));
+  return (
+    <PageHeader locale={locale} titleKey="nav.items.gachaSimulator">
+      <GachaSimulatorTool
+        locale={locale}
+        servers={servers}
+        gachas={gachas}
+        cards={cards}
+        bands={bands.filter((band) => used.has(band.id)).map((band) => [band.id, band.name])}
+        stageUrl={assetConfig.gachaStage}
+      />
     </PageHeader>
   );
 }

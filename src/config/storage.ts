@@ -18,6 +18,11 @@ export const storageKeys = {
   assetCacheBypass: "moenotes:asset-cache-bypass",
   chartLiveSettings: "moenotes:chart-live-settings",
   storyPlayerVolumes: "moenotes:story-player-volumes",
+  /** The gacha simulator's chosen gacha and the reader's changes to it (src/lib/gacha/simulator.ts). */
+  gachaSimulator: "moenotes:gacha-simulator:v1",
+  /** Whether the simulator plays the 3D animation, and whether that is muted: "1" / "0". */
+  gachaStage: "moenotes:gacha-stage",
+  gachaStageMuted: "moenotes:gacha-stage-muted",
   newsSeen: "moenotes:news-seen",
   homeLayout: "moenotes:home-layout:v1",
   accentPalette: "moenotes:accent-palette",

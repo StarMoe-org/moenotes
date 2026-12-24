@@ -63,6 +63,7 @@ import {
   NewsServerPage,
   ProfileMakerServerPage,
   SearchServerPage,
+  GachaSimulatorServerPage,
   SongPuzzleServerPage,
   StoryPlayerServerPage,
 } from "@/server-pages/ToolServerPages";
@@ -380,6 +381,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <SongPuzzleServerPage locale={locale} />
+        </>
+      );
+    case "gacha-simulator":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <GachaSimulatorServerPage locale={locale} />
         </>
       );
     case "profile-maker":

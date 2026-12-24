@@ -54,6 +54,7 @@ const routePaths: Record<string, ReactNode> = {
   "live2d-viewer": <><circle cx="12" cy="7" r="3.5"/><path d="M6 21c.5-4.6 2.5-7 6-7s5.5 2.4 6 7"/><path d="M4 9.5 2.5 8M20 9.5 21.5 8M4.5 14 3 15M19.5 14l1.5 1"/></>,
   "story-player": <><rect x="2.5" y="5" width="19" height="12" rx="2.5"/><path d="m10 8.5 4.5 2.5-4.5 2.5z"/><path d="M6 20.5h12"/></>,
   deck: <><rect x="2.5" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="9.25" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="16" y="3.5" width="5.5" height="7.5" rx="1.2"/><rect x="5.75" y="13" width="5.5" height="7.5" rx="1.2"/><rect x="12.75" y="13" width="5.5" height="7.5" rx="1.2"/></>,
+  "gacha-simulator": <><rect x="3.5" y="8.5" width="12" height="12" rx="2"/><path d="M8 5.5h10.5a2 2 0 0 1 2 2V18"/><path d="M7 12h.01M12 12h.01M9.5 14.5h.01M7 17h.01M12 17h.01"/></>,
   "song-puzzle": <><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><path d="m15.5 17.5 2-2 2 2M17.5 15.5v5"/></>,
   "profile-maker": <><rect x="2.5" y="5" width="19" height="14" rx="2"/><circle cx="8" cy="11" r="2.2"/><path d="M5 16c.6-1.6 1.7-2.4 3-2.4s2.4.8 3 2.4"/><path d="M13.5 9.5h5M13.5 13h5M13.5 16h3.5"/></>,
 

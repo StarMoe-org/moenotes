@@ -76,6 +76,11 @@ export const assetConfig = {
     pointerUrl: `${recognitionSite}/recognition/current.json`,
     workerUrl: "/recognition/recognition-worker.js",
   },
+  /**
+   * The gacha stage page the simulator embeds for its 3D animation, one directory per version. Empty (the default)
+   * leaves the animation out; see docs/gacha-simulator.md.
+   */
+  gachaStage: process.env.PUBLIC_GACHA_STAGE || "",
   /** Shared song-page modules; published at the storage site's root, beside the music-data directory. */
   musicPlayerSite: (process.env.PUBLIC_MUSIC_PLAYER_SITE || process.env.PUBLIC_STORY_SITE || "https://storage.bdon.moe/moenotes").replace(/\/+$/, ""),
   /**

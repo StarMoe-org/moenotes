@@ -22,7 +22,7 @@ const maxWidths = { sm: "xs", md: "sm", lg: "md", xl: "lg" } as const;
 
 const focusableSelector = [
   "a[href]",
-  "button:not([disabled])",
+  "button:not([disabled]):not([tabindex='-1'])",
   "textarea:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
