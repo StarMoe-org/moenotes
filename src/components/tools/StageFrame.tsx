@@ -4,7 +4,7 @@ import type { FullscreenMode } from "@/lib/browser/use-stage-fullscreen";
 const FRAME_CLASSES: Record<FullscreenMode, string> = {
   off: "overflow-hidden rounded-[2px] bg-black",
   native: "flex items-center justify-center bg-black",
-  page: "fixed inset-0 z-[1000] m-0 flex items-center justify-center bg-black",
+  page: "fixed inset-0 z-[1300] m-0 flex items-center justify-center bg-black",
 };
 const PAGE_PADDING = "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 const FULLSCREEN_WIDTH = "min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9))";
@@ -45,7 +45,7 @@ export default function StageFrame({ frameRef, label, fullscreen, still = false,
 
 export function StageMessage({ children, dim = false }: { children: ReactNode; dim?: boolean }) {
   return (
-    <div className={`absolute inset-0 z-10 flex flex-col items-center justify-center-safe overflow-y-auto overscroll-contain p-2 text-center [&>*]:shrink-0 ${dim ? "bg-black/75" : ""}`}>
+    <div className={`absolute inset-0 z-10 flex flex-col items-center justify-center-safe overflow-y-auto overscroll-contain p-2 text-center [&>*]:shrink-0 [&_.loader-label]:text-white! ${dim ? "bg-black/75" : ""}`}>
       {children}
     </div>
   );
