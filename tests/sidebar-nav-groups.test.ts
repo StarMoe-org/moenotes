@@ -27,6 +27,7 @@ describe("navigation group membership", () => {
       ["/tools/music-ranking", "musics"],
       ["/tools", "tools"],
       ["/tools/live2d", "tools"],
+      ["/tools/gacha-simulator", "tools"],
       ["/tools/deck/guide", "tools"],
       ["/events", "events"],
       ["/events/list", "events"],
