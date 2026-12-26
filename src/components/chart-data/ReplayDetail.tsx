@@ -27,7 +27,7 @@ export default function ReplayDetail({ ctx, row }: { ctx: ChartDataContext; row:
     if (!opened || !reference || !host.current) return;
     let disposed = false, cleanup: (() => void) | undefined;
     const element = host.current;
-    const site = `${assetConfig.musicDataSite}/`;
+    const site = `${ctx.musicSite ?? assetConfig.musicDataSite}/`;
     const moduleUrl = new URL("songs/replay-panel.js", `${assetConfig.musicPlayerSite}/`).href;
     const options = { site, reference, scoreId: row.scoreId, power: ctx.state.power || 300000, mode: ctx.state.mode === "free" ? { kind: "normal" } : { kind: "fixedSoloGekisou", ranks: ctx.state.ranks }, text: Object.fromEntries(KEYS.map(key => [key, ctx.tr(`replay.${key}`)])), noteKindLabels: Object.fromEntries(["tap","flick","slide","trace","combo"].map(key => [key, ctx.tr(`kinds.${key}`)])) };
     void importReplayPanel(moduleUrl).then((module) => {
@@ -35,7 +35,7 @@ export default function ReplayDetail({ ctx, row }: { ctx: ChartDataContext; row:
     }).catch((reason: unknown) => { if (!disposed) setError(String(reason instanceof Error ? reason.message : reason)); });
     return () => { disposed = true; cleanup?.(); };
   // Input changes within the shared editor stay local until its next explicit calculation.
-  }, [opened, reference, row.scoreId, ctx.locale]);
+  }, [opened, reference, row.scoreId, ctx.locale, ctx.musicSite]);
   if (!reference) return null;
   return <details className="mn-cd-replay" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
     <summary>{ctx.tr("replay.title")}</summary>

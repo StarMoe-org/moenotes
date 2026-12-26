@@ -62,6 +62,7 @@ export function getLive2DModelManifestUrl(id: string, site: string = assetConfig
  * the story site's are also several times smaller (encoded moc3 and JSON, smaller PNGs).
  */
 export function mergeLive2DModelIndexes(modelSite: readonly Live2DModelEntry[], storySite: readonly Live2DModelEntry[]): Live2DModel[] {
+  if (assetConfig.releaseRoot) return modelSite.map((entry) => parseLive2DModel(entry));
   const onStorySite = new Set(storySite.map((entry) => entry.id));
   const models = modelSite.map((entry) => parseLive2DModel(entry, onStorySite.has(entry.id) ? assetConfig.storySite : assetConfig.chartSite));
   const listed = new Set(modelSite.map((entry) => entry.id));

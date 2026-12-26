@@ -10,7 +10,6 @@ import { findRequestedLive2DModel, type Live2DModel } from "../src/lib/live2d/mo
 import { getLive2DModelAssetBase } from "../src/lib/live2d/client";
 import { resetLive2DSiteAccessCachesForTests } from "../src/lib/live2d/site-access";
 import { resetMasterDataSnapshotForTests } from "../src/lib/masterdata/build-snapshot";
-import { getApprovedStoryResourcePath } from "../src/lib/story/site-access";
 
 const originalMasterDataDir = process.env.MOENOTES_MASTERDATA_DIR;
 const cleanups: Array<() => void> = [];
@@ -194,14 +193,15 @@ describe("ournotes-player 0.1.8 Live2D proxy runtime", () => {
   });
 });
 
-describe("ournotes-player 0.1.8 story proxy runtime", () => {
-  test("story model manifests and their listed assets resolve only inside the episode-scoped proxy", async () => {
+describe("ournotes-player 0.1.8 direct story CDN runtime", () => {
+  test("story manifests, model manifests and assets resolve directly on the static story CDN", async () => {
     const advId = 24680;
     const modelId = "adv_live2d_anon_002_casual_spring_01";
     const hash = "d".repeat(64);
-    const manifestUrl = `https://moenotes.test/api/v1/story-site/jp/stories/${advId}.json`;
-    const modelUrl = `https://moenotes.test/api/v1/story-site/jp/stories/${advId}/models/${modelId}.json`;
-    const assetUrl = `https://moenotes.test/api/v1/story-site/jp/stories/${advId}/assets/${hash}.moc3`;
+    const root = assetConfig.storySiteJp || assetConfig.storySite;
+    const manifestUrl = `${root}/stories/${advId}.json`;
+    const modelUrl = `${root}/models/${modelId}.json`;
+    const assetUrl = `${root}/assets/${hash}.moc3`;
     const calls: string[] = [];
     const { loadStoryStore } = await import("ournotes-player/story");
     const store = await loadStoryStore(manifestUrl, {
@@ -214,7 +214,7 @@ describe("ournotes-player 0.1.8 story proxy runtime", () => {
             format: "ournotes.story-manifest/2",
             advId,
             language: "ja",
-            root: `./${advId}/`,
+            root: "../",
             files: {},
             languages: { ja: { files: {} } },
             models: { [modelId]: `models/${modelId}.json` },
@@ -233,16 +233,7 @@ describe("ournotes-player 0.1.8 story proxy runtime", () => {
     });
 
     expect(calls).toEqual([manifestUrl, modelUrl, assetUrl]);
+    expect(calls.some((url) => url.includes("/api/"))).toBe(false);
     expect(store.has(`live2d/${modelId}/model.moc3`)).toBe(true);
-
-    const routeResources = calls.slice(1).map((url) => {
-      const pathname = new URL(url).pathname;
-      const routePath = pathname.split("/").slice(5);
-      expect(routePath[0]).toBe("stories");
-      expect(routePath[1]).toBe(String(advId));
-      return getApprovedStoryResourcePath(routePath.slice(2).join("/"));
-    });
-    expect(routeResources).toEqual([`models/${modelId}.json`, `assets/${hash}.moc3`]);
-    expect(getApprovedStoryResourcePath(`models/${modelId}.json`)).toBe(`models/${modelId}.json`);
   });
 });

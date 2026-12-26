@@ -122,10 +122,9 @@ export function getPlayerFileKey(url: string, base = pageBase()): string | null 
   const href = `${parsed.origin}${parsed.pathname}`;
   const root = siteAssetRoots(base).find((prefix) => href.startsWith(prefix));
   if (root && CONTENT_ADDRESSED_NAME.test(href.slice(root.length))) return href;
-  // Story playback uses a same-origin, release-gated resource proxy; its files stay story-scoped in the URL.
-  const storyProxyAsset = parsed.pathname.match(/^\/api\/v1\/story-site\/(?:tw|jp)\/stories\/\d+\/assets\/([^/]+)$/)?.[1];
+  // Live2D viewer files come through the release-gated model proxy and stay model-scoped in the URL.
   const live2DProxyAsset = parsed.pathname.match(/^\/api\/v1\/live2d\/(?:tw|jp|kr|en)\/(?:chart|story)\/models\/[a-z0-9_]+\/assets\/([^/]+)$/)?.[1];
-  return [storyProxyAsset, live2DProxyAsset].some((name) => Boolean(name && CONTENT_ADDRESSED_NAME.test(name))) ? href : null;
+  return live2DProxyAsset && CONTENT_ADDRESSED_NAME.test(live2DProxyAsset) ? href : null;
 }
 
 /**
@@ -502,12 +501,18 @@ function fileResponse(body: Blob | ArrayBuffer, contentType: string, cacheState:
   });
 }
 
-/** The site roots (`<site>/`) of the story sites and the chart site. */
+/** The site roots (`<site>/`) of the story sites, the chart site and the shared story pool. */
 function siteRoots(base: string | undefined): string[] {
   const roots: string[] = [];
-  for (const site of [assetConfig.storySite, assetConfig.storySiteJp, assetConfig.chartSite]) {
+  const sites = [
+    assetConfig.storySite,
+    assetConfig.storySiteJp,
+    assetConfig.chartSite,
+    ...(assetConfig.storyPoolCdn ? [assetConfig.storyPoolCdn] : []),
+  ];
+  for (const site of sites) {
     try {
-      roots.push(new URL(`${site}/`, base).href);
+      roots.push(new URL(site.endsWith("/") ? site : `${site}/`, base).href);
     } catch {
       // A site root that is not a URL has no files to keep.
     }

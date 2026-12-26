@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/StarMoe-org/moenotes/server/internal/siteconfig"
 )
 
 // Config holds every server setting.
@@ -353,8 +355,15 @@ func Load() (*Config, error) {
 	workers, err := positive("MOENOTES_COMPRESS_WORKERS", float64(max(1, runtime.NumCPU()/2)))
 	check(err)
 	c.CompressWorkers = max(1, int(workers))
-	c.AssetInternal, err = origin("MOENOTES_ASSET_INTERNAL")
-	check(err)
+	if siteconfig.HasAssetRelease() {
+		check(siteconfig.ValidateAssetRelease())
+	} else {
+		c.AssetInternal, err = origin("MOENOTES_ASSET_INTERNAL")
+		check(err)
+	}
+	if siteconfig.HasAssetPool() {
+		check(siteconfig.ValidateAssetPool())
+	}
 	c.MasterdataInternal, err = origin("MOENOTES_MASTERDATA_INTERNAL")
 	check(err)
 	c.APIOrigin, c.APIInvalid = ParseAPIOrigin(env("MOENOTES_API_INTERNAL"))

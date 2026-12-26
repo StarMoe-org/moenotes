@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 //go:embed site.json
@@ -164,8 +167,82 @@ func (s *Site) PlayerShellPath(pathname string) (string, bool) {
 	return prefix + s.doc.Player.Path + "/", true
 }
 
-// AssetAPI is the public asset service origin: PUBLIC_ASSET_API when set, as the site build reads it.
+var releaseRootPattern = regexp.MustCompile(`^https://[^/?#\\@\s]+/(?:[a-zA-Z0-9._~-]+/)*versions/[0-9a-f]{64}$`)
+
+func HasAssetRelease() bool { return strings.TrimSpace(os.Getenv("PUBLIC_ASSET_RELEASE_ROOT")) != "" }
+
+// ValidateAssetRelease rejects mutable pointers and invalid site roots before scheduling a build.
+func ValidateAssetRelease() error {
+	if !HasAssetRelease() {
+		return nil
+	}
+	root := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_ASSET_RELEASE_ROOT")), "/")
+	parsed, err := url.Parse(root)
+	if err != nil || parsed.Hostname() == "" || !releaseRootPattern.MatchString(root) || strings.Contains(root, "/./") || strings.Contains(root, "/../") {
+		return errors.New("PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory ending in /versions/<sha256>")
+	}
+	for _, region := range []string{"tw", "jp"} {
+		name := "PUBLIC_GAME_UI_LIBRARY_" + strings.ToUpper(region)
+		value := strings.TrimSpace(os.Getenv(name))
+		if value == "" {
+			continue
+		}
+		path, full := strings.CutPrefix(value, root+"/")
+		if !full {
+			path = strings.TrimPrefix(value, "./")
+		}
+		if !regexp.MustCompile(`^game-ui/` + region + `/[0-9a-f]{64}/manifest\.json$`).MatchString(path) {
+			return fmt.Errorf("%s must name a hashed %s manifest under PUBLIC_ASSET_RELEASE_ROOT", name, region)
+		}
+	}
+	return nil
+}
+
+// HasAssetPool reports whether PUBLIC_ASSET_POOL_CDN names an independent shared pool.
+func HasAssetPool() bool { return strings.TrimSpace(os.Getenv("PUBLIC_ASSET_POOL_CDN")) != "" }
+
+// AssetPoolRoot returns PUBLIC_ASSET_POOL_CDN normalized without trailing slashes ("" when unset).
+func AssetPoolRoot() string {
+	value := strings.TrimSpace(os.Getenv("PUBLIC_ASSET_POOL_CDN"))
+	if value == "" {
+		return ""
+	}
+	return strings.TrimRight(value, "/")
+}
+
+// ValidateAssetPool enforces the same strict HTTPS root rules as assetPoolRoot in src/config/asset-release.ts.
+func ValidateAssetPool() error {
+	if !HasAssetPool() {
+		return nil
+	}
+	root := AssetPoolRoot()
+	invalid := func() error {
+		return errors.New("PUBLIC_ASSET_POOL_CDN must be an HTTPS URL without credentials, query, fragment, or path traversal")
+	}
+	if !strings.HasPrefix(root, "https://") || len(root) <= len("https://") || root[len("https://")] == '/' || strings.IndexFunc(root, unicode.IsSpace) >= 0 {
+		return invalid()
+	}
+	parsed, err := url.Parse(root)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return invalid()
+	}
+	if strings.ContainsAny(root, "@?#\\") || strings.Contains(root, "/./") || strings.Contains(root, "/../") || strings.HasSuffix(root, "/.") || strings.HasSuffix(root, "/..") {
+		return invalid()
+	}
+	if port := parsed.Port(); port != "" {
+		n, convErr := strconv.Atoi(port)
+		if convErr != nil || n < 0 || n > 65535 {
+			return invalid()
+		}
+	}
+	return nil
+}
+
+// AssetAPI mirrors the precedence used by the site build.
 func (s *Site) AssetAPI() string {
+	if HasAssetRelease() {
+		return strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_ASSET_RELEASE_ROOT")), "/")
+	}
 	if value := strings.TrimSpace(os.Getenv("PUBLIC_ASSET_API")); value != "" {
 		return strings.TrimRight(value, "/")
 	}

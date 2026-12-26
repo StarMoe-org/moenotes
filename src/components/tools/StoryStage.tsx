@@ -14,7 +14,8 @@ import {
   requestElementFullscreen,
 } from "@/lib/browser/fullscreen";
 import { loadStoryRuntimes, storyPlayerFetch, type StoryRuntimes } from "@/lib/story/player-client";
-import { formatMegabytes, type StoryLanguage } from "@/lib/story/player-data";
+import { isDirectStoryPoolEnabled, resolveDirectStorySource } from "@/lib/story/pool-direct";
+import { formatMegabytes, type StoryLanguage, type StorySiteRegion } from "@/lib/story/player-data";
 import { loadStoryVolumes, storyPlayerVolumes } from "@/lib/story/player-settings";
 import StoryControls from "@/components/tools/StoryControls";
 
@@ -35,9 +36,19 @@ interface StoryStageProps {
   nextEpisode: string | null;
   onNextEpisode: () => void;
   onReady?: (player: StoryPlayer, runtimes: StoryRuntimes) => void;
+  region?: StorySiteRegion;
+  advId?: number;
+  fetchFn?: typeof fetch;
 }
 
-export default function StoryStage({ locale, manifest, language, title, simple, nextEpisode, onNextEpisode, onReady }: StoryStageProps) {
+function storyAdvIdFromManifest(manifest: string): number | null {
+  const match = /(?:^|\/)(\d+)\.json(?:$|[?#])/.exec(manifest);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export default function StoryStage({ locale, manifest, region, advId, fetchFn, language, title, simple, nextEpisode, onNextEpisode, onReady }: StoryStageProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
@@ -63,6 +74,8 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
     let created: StoryPlayer | null = null;
     // A language switch loads again with progress events: the stage's loading screen is for the first load only.
     let loaded = false;
+    let sessionDisposable: { dispose(): void } | null = null;
+    const directRequested = isDirectStoryPoolEnabled() && Boolean(advId ?? storyAdvIdFromManifest(manifest));
     setStatus({ kind: "booting" });
     (async () => {
       const runtimes = await loadStoryRuntimes();
@@ -71,12 +84,32 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
       if (controller.signal.aborted) return;
       setStatus({ kind: "loading", loaded: 0, total: 0 });
       try {
+        let source: { src: string; fetch: typeof fetch };
+        if (directRequested && !fetchFn) {
+          // Direct browser pool path: Stage 2 media-map assembly preferred, Stage 1 thin manifest fallback.
+          const resolvedAdvId = advId ?? storyAdvIdFromManifest(manifest);
+          if (!resolvedAdvId) throw new Error(`Cannot determine advId from manifest: ${manifest}`);
+          const directSession = await resolveDirectStorySource({
+            advId: resolvedAdvId,
+            region: region ?? "tw",
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) {
+            directSession.dispose();
+            return;
+          }
+          sessionDisposable = directSession;
+          source = { src: directSession.src, fetch: directSession.fetch };
+        } else {
+          source = { src: manifest, fetch: fetchFn ?? storyPlayerFetch };
+        }
+        if (controller.signal.aborted) return;
         created = await StoryPlayer.create(host, {
-          src: manifest,
+          src: source.src,
           lang: language,
           controls: false,
           volumes: storyPlayerVolumes(loadStoryVolumes()),
-          fetch: storyPlayerFetch,
+          fetch: source.fetch,
           signal: controller.signal,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           on: {
@@ -109,10 +142,12 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
       controller.abort();
       setPlayer(null);
       if (created) void created.dispose();
+      sessionDisposable?.dispose();
+      sessionDisposable = null;
       host.replaceChildren();
     };
     // The language only matters for the first load (later changes are the player's); onReady may be a fresh closure.
-  }, [manifest, attempt]);
+  }, [manifest, region, advId, fetchFn, attempt]);
 
   useEffect(() => {
     setCanFullscreen(isElementFullscreenAvailable());

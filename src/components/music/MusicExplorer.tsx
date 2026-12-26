@@ -52,7 +52,7 @@ export default function MusicExplorer({ locale, servers, initialSongs, categorie
     if (showSpoiler) return songs;
     return songs.filter((song) => !isSpoiler(song.startAt, now));
   }, [songs, showSpoiler, now]);
-  const { index: metrics } = useChartMetrics();
+  const { index: metrics } = useChartMetrics(locale, server);
   const categoryNames = useMemo(() => new Map(categories), [categories]);
   const music = useMusicFilters(visibleSongs, locale, "music", { metrics, categories: categoryNames });
   const { filters, setFilters } = music;

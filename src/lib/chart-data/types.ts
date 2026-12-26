@@ -120,14 +120,14 @@ export interface ExpectedRange {
   maxCombo: number;
   justCount: number;
   luckPoints: Estimate;
-  lotResults: readonly Estimate[];
+  lotResults?: readonly Estimate[];
 }
 
 export interface DeckExpectation {
   score: Estimate;
   scorePerfect: Estimate;
   ranges: readonly ExpectedRange[];
-  weights: ReadonlyArray<readonly Estimate[]>;
+  weights: ReadonlyArray<readonly Estimate[] | null>;
   rangeWeights: ReadonlyArray<ReadonlyArray<readonly Estimate[]> | null> | null;
   check?: unknown;
   rankCheck?: unknown;
@@ -319,6 +319,7 @@ export interface MusicData {
   provenance?: DataProvenance;
   languages?: readonly string[];
   bands?: readonly DataBand[];
+  characters?: readonly DataBand[];
   deck?: { model?: { power?: number } | null; kinds?: readonly DeckKind[]; gekisouAptitude?: FileAptitude | null } | null;
   gekisouCatalog?: GekisouCatalog | null;
   songs?: readonly DataSong[];

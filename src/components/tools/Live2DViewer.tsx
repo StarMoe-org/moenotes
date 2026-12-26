@@ -309,7 +309,13 @@ function ModelView({ locale, entry, costumes, onCostume, onChooseCharacter }: {
                     key={motion}
                     type="button"
                     title={motion}
-                    onClick={() => act((source) => source.playMotion(motion, { loop }))}
+                    onClick={() => {
+                      void (async () => {
+                        if (!player || player.disposed) return;
+                        if (player.ensureMotion) await player.ensureMotion(motion);
+                        act((source) => source.playMotion(motion, { loop }));
+                      })();
+                    }}
                     aria-pressed={motion === state.motion}
                     className="interactive min-h-9 truncate px-2 text-left font-mono text-caption aria-pressed:bg-primary-light aria-pressed:text-primary-text"
                   >

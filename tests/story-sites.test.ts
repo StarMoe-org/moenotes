@@ -5,7 +5,7 @@ import {
   buildStoryPlayerEntries,
   getStoryManifestUrl,
   getStoryPlayerArtworkUrl,
-  getStorySiteProxyRoot,
+  getStorySiteRoot,
   getStorySiteRoots,
   isStoryPlayerEntryReleased,
   isStoryPlayerRequestReleased,
@@ -16,7 +16,7 @@ import {
 
 function entry(advId: number, server: "tw" | "jp", languages: string[]): StorySiteEntry {
   return {
-    id: String(advId), advId, server, root: getStorySiteProxyRoot(server), manifest: `stories/${advId}.json`,
+    id: String(advId), advId, server, root: getStorySiteRoot(server), manifest: `stories/${advId}.json`,
     titles: {}, languages, language: languages[0]!, playbackMode: 0, audio: true,
   };
 }
@@ -51,21 +51,21 @@ describe("story sites", () => {
     const jp = [entry(10000, "jp", ["ja"]), entry(10946, "jp", ["ja"])];
     const merged = mergeStorySiteEntries([tw, jp]);
     expect(merged.map((item) => [item.advId, item.root, item.server])).toEqual([
-      [10000, getStorySiteProxyRoot("tw"), "tw"],
-      [10946, getStorySiteProxyRoot("jp"), "jp"],
+      [10000, getStorySiteRoot("tw"), "tw"],
+      [10946, getStorySiteRoot("jp"), "jp"],
     ]);
   });
 
-  test("a manifest resolves against its own same-origin regional proxy", () => {
-    expect(getStoryManifestUrl(getStorySiteProxyRoot("jp"), "stories/10946.json"))
-      .toBe("/api/v1/story-site/jp/stories/10946.json");
+  test("a manifest resolves directly against its regional static CDN root", () => {
+    expect(getStoryManifestUrl(getStorySiteRoot("jp"), "stories/10946.json"))
+      .toBe(`${assetConfig.storySiteJp}/stories/10946.json`);
   });
 
   test("JP event episodes use JP artwork and JP's release date", () => {
     const site = [entry(10946, "jp", ["ja"])];
     const [built] = buildStoryPlayerEntries([story(10946, ["jp"], { jp: "2026/10/01 12:00:00" })], site);
     expect(built?.section).toBe("event");
-    expect(built?.site.root).toBe(getStorySiteProxyRoot("jp"));
+    expect(built?.site.root).toBe(getStorySiteRoot("jp"));
     expect(built?.site.server).toBe("jp");
     expect(built?.startAt).toBe("2026/10/01 12:00:00");
     expect(built?.assetServer).toBe("jp");
@@ -128,11 +128,11 @@ describe("story sites", () => {
     expect(buildStoryPlayerEntries([], [entry(99999, "jp", ["ja"])] )).toEqual([]);
   });
 
-  test("the same-origin player proxy keeps only its content-addressed assets in the file cache", () => {
+  test("the player file cache keeps direct CDN content-addressed story assets", () => {
     const hash = "a".repeat(64);
-    const proxied = `/api/v1/story-site/jp/stories/10946/assets/${hash}.m4a`;
-    expect(getPlayerFileKey(proxied, "https://bdon.moe/tools/story-player")).toBe(`https://bdon.moe${proxied}`);
-    expect(getPlayerFileKey(`/api/v1/story-site/jp/stories/10946/assets/${hash}.m4a?x=1`, "https://bdon.moe/tools/story-player")).toBeNull();
-    expect(getPlayerFileKey(`/api/v1/story-site/jp/stories/10946/assets/sub/${hash}.m4a`, "https://bdon.moe/tools/story-player")).toBeNull();
+    const direct = `${assetConfig.storySiteJp}/assets/${hash}.m4a`;
+    expect(getPlayerFileKey(direct, "https://bdon.moe/tools/story-player")).toBe(direct);
+    expect(getPlayerFileKey(`${direct}?x=1`, "https://bdon.moe/tools/story-player")).toBeNull();
+    expect(getPlayerFileKey(`${assetConfig.storySiteJp}/stories/sub/${hash}.m4a`, "https://bdon.moe/tools/story-player")).toBeNull();
   });
 });

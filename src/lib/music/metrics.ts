@@ -3,7 +3,8 @@
 // Every figure is our own reading of the file (see the chart data tool's guide): nothing here guesses a value the file
 // does not carry, so a chart without data shows "—".
 
-import { density } from "@/lib/chart-data/catalog";
+import { DIFFICULTIES, density } from "@/lib/chart-data/catalog";
+import { MUSIC_METRICS_FORMAT, type MusicMetricsDocument } from "@/lib/chart-data/facts-adapter";
 import { rangeMeasures } from "@/lib/chart-data/gekisou";
 import { chartFigures, modelPower, perMinute, plainKind, scoreRate, weightSum, type LengthSource } from "@/lib/chart-data/ranking";
 import { FREE } from "@/lib/chart-data/scenario";
@@ -121,19 +122,56 @@ const chartKey = (musicId: number, difficulty: string) => `${musicId}:${difficul
 
 const INDEXES = new WeakMap<object, ChartMetricsIndex>();
 
-/** The figures of every chart of a music-data.json snapshot (computed once per snapshot object). */
-export function buildMetricsIndex(data: MusicData | null | undefined): ChartMetricsIndex {
+/** The figures of every chart of a music-data.json or music-metrics snapshot (computed once per snapshot object). */
+export function buildMetricsIndex(data: MusicData | MusicMetricsDocument | null | undefined): ChartMetricsIndex {
   if (!data) return EMPTY_METRICS_INDEX;
   const cached = INDEXES.get(data);
   if (cached) return cached;
   const byScore = new Map<number, ChartMetrics>();
   const byChart = new Map<string, ChartMetrics>();
-  for (const song of data.songs ?? []) {
+  if (data.format === MUSIC_METRICS_FORMAT) {
+    // Precomputed budget rows: no chartMetrics() recomputation, values used directly as published.
+    for (const songRow of data.songs ?? []) {
+      if (!Array.isArray(songRow)) continue;
+      const [musicId, missions, rows] = songRow;
+      if (!finite(musicId) || !Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        const difficulty = DIFFICULTIES[row[1]];
+        if (!difficulty) continue;
+        const metrics: ChartMetrics = {
+          scoreId: row[0],
+          musicId,
+          difficulty,
+          durationMs: row[2],
+          bpm: row[3],
+          bpmMin: row[4],
+          bpmMax: row[5],
+          notes: row[6],
+          nps: row[7],
+          skillCoverage: row[8],
+          rate: row[9],
+          perMinute: row[10],
+          missions: Array.isArray(missions) ? [...missions] : [],
+          justNotes: row[11],
+          justRate: row[12],
+          luckPoints: row[13],
+        };
+        if (finite(metrics.scoreId)) byScore.set(metrics.scoreId, metrics);
+        byChart.set(chartKey(musicId, difficulty), metrics);
+      }
+    }
+    const index = { byScore, byChart };
+    INDEXES.set(data, index);
+    return index;
+  }
+  const legacyData = data as MusicData;
+  for (const song of legacyData.songs ?? []) {
     if (!song || !finite(song.id)) continue;
     for (const chart of song.charts ?? []) {
       if (!chart || typeof chart.difficulty !== "string") continue;
       try {
-        const metrics = chartMetrics(data, song, chart);
+        const metrics = chartMetrics(legacyData, song, chart);
         if (finite(chart.scoreId)) byScore.set(chart.scoreId, metrics);
         byChart.set(chartKey(song.id, chart.difficulty), metrics);
       } catch {

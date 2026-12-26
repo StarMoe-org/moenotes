@@ -1,3 +1,4 @@
+import { assetConfig } from "@/config/assets";
 import { GAME_SERVER_PROFILES, PRIMARY_SERVER, type GameServer } from "@/config/servers";
 import { serverAssetUrl } from "@/lib/assets/release";
 import { buildFetch } from "@/lib/build/fetch";
@@ -156,7 +157,7 @@ async function resolveOneChart(
     const baseUrl = getChartFileUrl(chartKey);
     const primaryUrl = serverAssetUrl(baseUrl, server);
     let bytes = await fetchChartBytesFromUrl(primaryUrl, forceBypass);
-    if (!bytes && server !== PRIMARY_SERVER && server !== "jp") {
+    if (!bytes && !assetConfig.releaseRoot && server !== PRIMARY_SERVER && server !== "jp") {
       const fallbackUrl = serverAssetUrl(baseUrl, PRIMARY_SERVER);
       if (fallbackUrl !== primaryUrl) {
         bytes = await fetchChartBytesFromUrl(fallbackUrl, forceBypass);

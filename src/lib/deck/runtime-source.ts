@@ -1,4 +1,4 @@
-import { assetConfig, deckEngine } from "@/config/assets";
+import { assetConfig, deckEngine, isReleaseResource, musicDataSiteFor } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
 import { createMusicDataLoader, MusicDataError } from "@/lib/chart-data/client";
@@ -137,7 +137,7 @@ interface Transport { fetch: NonNullable<DeckRuntimeSourceOptions["fetch"]>; sig
 async function download(url: string, transport: Transport, init: RequestInit = {}): Promise<ArrayBuffer> {
   const { signal } = transport;
   let response: Response;
-  try { response = await transport.fetch(url, { ...init, credentials: "omit", ...(signal ? { signal } : {}) }); }
+  try { response = await transport.fetch(url, { ...init, credentials: "omit", ...(assetConfig.releaseRoot ? { redirect: "error" } : {}), ...(signal ? { signal } : {}) }); }
   catch (error) { if (signal?.aborted) throw error; throw new DeckRuntimeSourceError("network", `${url}: ${message(error)}`); }
   if (!response.ok) throw new DeckRuntimeSourceError("network", `${url}: HTTP ${response.status}`, response.status);
   try { return await response.arrayBuffer(); }
@@ -169,7 +169,9 @@ function replayReference(value: unknown, label: string): { manifestUrl: string; 
 function fileEntry(value: unknown, base: string | undefined, label: string): DeckRuntimeFile {
   if (!record(value) || typeof value.url !== "string" || !value.url || typeof value.sha256 !== "string" || !HEX64.test(value.sha256)
     || !Number.isSafeInteger(value.bytes) || (value.bytes as number) < 1) throw new DeckRuntimeSourceError("format", `${label}: invalid file entry`);
-  return { url: new URL(value.url, base).href, sha256: value.sha256, bytes: value.bytes as number };
+  const url = new URL(value.url, base).href;
+  if (base && isReleaseResource(base) && !isReleaseResource(url)) throw new DeckRuntimeSourceError("format", `${label}: outside the configured release`);
+  return { url, sha256: value.sha256, bytes: value.bytes as number };
 }
 
 function engineModel(value: unknown, label: string): DeckEngineModel {
@@ -223,15 +225,32 @@ async function replayPointer(site: URL, transport: Transport, loadMusicData: Non
     if (value.replay !== undefined && value.replay !== null) return { kind: "build" as const, url: buildUrl, reference: replayReference(value.replay, "build.json") };
   }
   const musicDataUrl = new URL("music-data.json", site).href;
-  let data: MusicData;
+  let data: MusicData | null = null;
   try { data = await loadMusicData(musicDataUrl, transport.signal); }
   catch (error) {
     if (transport.signal?.aborted) throw error;
-    const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
-    throw new DeckRuntimeSourceError(network ? "network" : "format", `${musicDataUrl}: ${message(error)}`);
+    // A missing music-data.json (compact-only standalone site) falls through to music-facts.json.
+    if (!(error instanceof MusicDataError && /HTTP 404\b/.test(error.message))) {
+      const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
+      throw new DeckRuntimeSourceError(network ? "network" : "format", `${musicDataUrl}: ${message(error)}`);
+    }
   }
-  if (data.replay === undefined || data.replay === null) return null;
-  return { kind: "music-data" as const, url: musicDataUrl, reference: replayReference(data.replay, "music-data.json") };
+  if (data && data.replay !== undefined && data.replay !== null) {
+    return { kind: "music-data" as const, url: musicDataUrl, reference: replayReference(data.replay, "music-data.json") };
+  }
+  const factsUrl = new URL("music-facts.json", site).href;
+  let factsData: MusicData | null = null;
+  try { factsData = await loadMusicData(factsUrl, transport.signal); }
+  catch (error) {
+    if (transport.signal?.aborted) throw error;
+    if (error instanceof MusicDataError && /HTTP 404\b/.test(error.message)) return null;
+    const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
+    throw new DeckRuntimeSourceError(network ? "network" : "format", `${factsUrl}: ${message(error)}`);
+  }
+  if (factsData && factsData.replay !== undefined && factsData.replay !== null) {
+    return { kind: "music-data" as const, url: factsUrl, reference: replayReference(factsData.replay, "music-facts.json") };
+  }
+  return null;
 }
 
 /**
@@ -244,13 +263,14 @@ export async function resolveDeckRuntime(server: GameServer, options: DeckRuntim
   const override = options.engineOverride === undefined ? assetConfig.deck.recommendEngine : options.engineOverride;
   const sites = options.sites ?? (override === "ournotes-deck"
     ? { intl: `${LOCAL_DECK_ROOT}/intl`, jp: `${LOCAL_DECK_ROOT}/jp` }
-    : { intl: assetConfig.musicDataSite, jp: assetConfig.musicDataSiteJp });
+    : { intl: musicDataSiteFor(server), jp: assetConfig.musicDataSiteJp });
   const transport: Transport = { fetch: options.fetch ?? ((url, init) => getNativeFetch()(url, init)), signal: options.signal };
   try {
     const site = new URL(`${sites[deckServer].replace(/\/+$/, "")}/`, pageBase());
     const pointer = await replayPointer(site, transport, options.loadMusicData ?? sharedMusicData);
     if (!pointer) throw new DeckRuntimeUnavailable("no-replay", `${site.href}: neither build.json nor music-data.json names a replay manifest`);
     const manifestUrl = new URL(pointer.reference.manifestUrl, pointer.url).href;
+    if (isReleaseResource(pointer.url) && !isReleaseResource(manifestUrl)) throw new DeckRuntimeSourceError("format", "Replay manifest is outside the configured release");
     const manifest = parseJson(await verified(manifestUrl, pointer.reference, transport), "replay manifest");
     if (!record(manifest) || manifest.format !== REPLAY_MANIFEST_FORMAT) throw new DeckRuntimeSourceError("format", `${manifestUrl}: unsupported manifest format`);
     if (manifest.deckData === undefined) throw new DeckRuntimeUnavailable("no-deck-data", `${manifestUrl}: no deckData`);

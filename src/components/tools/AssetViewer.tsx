@@ -12,7 +12,7 @@ import Modal from "@/components/shared/Modal";
 import Popover from "@/components/shared/Popover";
 import { useQuickFilter } from "@/lib/filter/use-quick-filter";
 import { useAssetBrowserQuery } from "@/components/tools/use-asset-browser-query";
-import { AssetBrowserError, assetBrowserUrl, defaultCatalog, downloadAssetFile, fetchAssetBrowser } from "@/lib/assets/browser-client";
+import { AssetBrowserError, assetBrowserUrl, defaultCatalog, downloadAssetFile, fetchAssetBrowser, formatAssetBytes } from "@/lib/assets/browser-client";
 import { getAssetBrowserPreview } from "@/lib/assets/preview";
 import { serverOfAssetRegion } from "@/lib/assets/release";
 import { GAME_SERVER_PROFILES, GAME_SERVERS, PRIMARY_SERVER, type GameServer } from "@/config/servers";
@@ -210,7 +210,7 @@ function getFileExtension(path: string): string {
 function getFileCategory(path: string): FileCategory {
   const ext = getFileExtension(path);
   if (["png", "jpg", "jpeg", "webp", "spriteatlasv2"].includes(ext)) return "image";
-  if (["acb", "awb", "hca", "aac", "ogg", "wav", "mp3"].includes(ext)) return "audio";
+  if (["acb", "awb", "hca", "aac", "m4a", "ogg", "wav", "mp3"].includes(ext)) return "audio";
   if (["usm", "mp4", "webm"].includes(ext)) return "video";
   return "data";
 }
@@ -232,10 +232,11 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
   const regions = useAssetBrowserQuery<AssetRegion[]>(assetBrowserUrl("regions"));
   const [scope, setScope] = useState({ language: "", snapshot: "" });
   const region = regions.data?.find(item => item.id === GAME_SERVER_PROFILES[server].assetRegion)
-    ?? regions.data?.find(item => item.id === assetConfig.region) ?? regions.data?.[0];
+    ?? (assetConfig.releaseRoot ? undefined : regions.data?.find(item => item.id === assetConfig.region) ?? regions.data?.[0]);
   const regionServer = serverOfAssetRegion(region?.id) ?? PRIMARY_SERVER;
   const languages = region ? [...new Set([region.default_locale, ...region.locales])] : [];
-  const language = region && languages.includes(scope.language) ? scope.language : region?.default_locale ?? "";
+  const preferred = assetConfig.releaseRoot && locale === "zh-TW" && languages.includes("zh-Hant") ? "zh-Hant" : region?.default_locale;
+  const language = region && languages.includes(scope.language) ? scope.language : preferred ?? "";
   const languageNames = useMemo(() => new Intl.DisplayNames([locale], { type: "language" }), [locale]);
   const catalogs = useAssetBrowserQuery<AssetCatalog[]>(region ? assetBrowserUrl("catalogs", { region: region.id, locale: language }) : null);
   const catalog = catalogs.data?.find((item) => item.snapshot === scope.snapshot) ?? defaultCatalog(catalogs.data ?? []);
@@ -258,7 +259,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set(["", "Assets", "Assets/AddressableResources"]));
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
 
-  const status = useAssetBrowserQuery<BundleScanStatus>(snapshot ? assetBrowserUrl("scan/status", { snapshot }) : null, 10000);
+  const status = useAssetBrowserQuery<BundleScanStatus>(snapshot && !assetConfig.releaseRoot ? assetBrowserUrl("scan/status", { snapshot }) : null, 10000);
   const browseUrl = snapshot ? assetBrowserUrl("browse", {
     snapshot,
     directory: location.directory,
@@ -271,7 +272,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
   const browse = useAssetBrowserQuery<BundleBrowsePage>(browseUrl);
 
   useEffect(() => {
-    if (browse.data?.folders) {
+    if (browse.data?.folders && !browse.data.query) {
       const dir = location.directory;
       setTreeCache((prev) => ({ ...prev, [dir]: browse.data.folders }));
     }
@@ -398,7 +399,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
       expandLabel={t(locale, "filter.expand")}
     >
       <ScopeSelect title={t(locale, "assetBrowser.language")} value={language} options={languages.map((value) => ({ value, label: languageNames.of(value) ?? value }))} onChange={(value) => changeScope({ language: value, snapshot: "" })} />
-      <ScopeSelect title={t(locale, "assetBrowser.snapshot")} value={snapshot} options={(catalogs.data ?? []).map((item) => ({ value: item.snapshot, label: `${item.version} · ${new Date(item.created * 1000).toLocaleString(locale)}${item.current ? ` · ${t(locale, "assetBrowser.current")}` : ""}` }))} onChange={(value) => changeScope({ language, snapshot: value })} />
+      <ScopeSelect title={t(locale, "assetBrowser.snapshot")} value={snapshot} options={(catalogs.data ?? []).map((item) => ({ value: item.snapshot, label: `${item.version}${item.created ? ` · ${new Date(item.created * 1000).toLocaleString(locale)}` : ""}${item.current ? ` · ${t(locale, "assetBrowser.current")}` : ""}` }))} onChange={(value) => changeScope({ language, snapshot: value })} />
     </BaseFilters>
   );
   useQuickFilter(t(locale, "assetBrowser.filterTitle"), filterContent, [locale, query, sort, region, language, catalog, regions.data, catalogs.data, navigation]);
@@ -480,7 +481,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider p-2 text-caption text-muted">
           <span className="flex items-center gap-2">
             <span>{language ? languageNames.of(language) ?? language : ""}</span>
-            {catalog && <span>· {catalog.version} ({new Date(catalog.created * 1000).toLocaleDateString(locale)})</span>}
+            {catalog && <span>· {catalog.version}{catalog.created ? ` (${new Date(catalog.created * 1000).toLocaleDateString(locale)})` : ""}</span>}
           </span>
           {status.data && (
             <span role="status">
@@ -571,7 +572,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
                     </li>
                   ))}
                   {filteredFiles.map((file, index) => {
-                    const preview = getAssetBrowserPreview(file.path, locale, regionServer);
+                    const preview = getAssetBrowserPreview(file, locale, regionServer);
                     return (
                       <li key={`file:${file.bundle_id}:${file.path}:${file.path_id}:${index}`} className="min-w-0">
                         <AssetEntry
@@ -611,6 +612,7 @@ function AssetBrowser({ locale, server }: Props & { server: GameServer }) {
         locale={locale}
         server={regionServer}
         file={selectedFile}
+        onDependency={(id) => { setSelectedFile(null); navigate(ROOT); setCategoryFilter("all"); setQuery(id); }}
         onClose={() => setSelectedFile(null)}
       />
     </section>
@@ -739,11 +741,12 @@ function ContentDetails({
   locale,
   file,
   onClose,
+  onDependency,
   server,
-}: Props & { isOpen: boolean; file: BundleContent | null; onClose: () => void; server: GameServer }) {
+}: Props & { isOpen: boolean; file: BundleContent | null; onClose: () => void; onDependency: (id: string) => void; server: GameServer }) {
   const [copyPathState, setCopyPathState] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const preview = file ? getAssetBrowserPreview(file.path, locale, server) : null;
+  const preview = file ? getAssetBrowserPreview(file, locale, server) : null;
 
   const copyPath = async () => {
     if (!file) return;
@@ -769,7 +772,7 @@ function ContentDetails({
     try {
       const urlObj = new URL(preview.url);
       const name = urlObj.pathname.split("/").filter(Boolean).pop();
-      return name || "download";
+      return name ? decodeURIComponent(name) : "download";
     } catch {
       return preview.url.split("/").pop() || "download";
     }
@@ -785,7 +788,7 @@ function ContentDetails({
             <audio controls src={preview.url} className="w-full" />
           ) : preview?.type === "video" ? (
             <video controls preload="metadata" playsInline src={preview.url} className="mx-auto max-h-80 w-full bg-black" />
-          ) : (
+          ) : preview ? null : (
             <p className="py-2 text-sm text-muted">{t(locale, "assetBrowser.previewUnavailable")}</p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -812,8 +815,31 @@ function ContentDetails({
             </div>
             <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
               <dt className="text-muted">{t(locale, "assetBrowser.resourceType")}</dt>
-              <dd className="min-w-0 font-medium">{getFileExtension(file.path).toUpperCase() || file.kind}</dd>
+              <dd className="min-w-0 font-medium">{file.published?.media_type || getFileExtension(file.path).toUpperCase() || file.kind}</dd>
             </div>
+            {file.published && (
+              <>
+                <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
+                  <dt className="text-muted">{t(locale, "assetBrowser.size")}</dt>
+                  <dd>{formatAssetBytes(file.published.bytes)}</dd>
+                </div>
+                <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
+                  <dt className="text-muted">{t(locale, "assetBrowser.downloadHash")}</dt>
+                  <dd className="break-all font-mono select-text">{file.published.sha256}</dd>
+                </div>
+                {file.published.dependencies.length > 0 && (
+                  <div className="grid gap-1 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
+                    <dt className="text-muted">{t(locale, "assetBrowser.archiveId")}</dt>
+                    <dd>
+                      {file.published.dependencies.map(id => (
+                        <button key={id} type="button" className="block break-all text-left font-mono text-primary underline" onClick={() => onDependency(id)}>{id}</button>
+                      ))}
+                      <p className="text-muted">{t(locale, "assetBrowser.dependenciesHint")}</p>
+                    </dd>
+                  </div>
+                )}
+              </>
+            )}
           </dl>
         </div>
       )}

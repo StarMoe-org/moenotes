@@ -13,14 +13,29 @@ scripts); copy `storyPlayer.*`.
 
 ## Data
 
-The episodes come from the **story sites** in the storage bucket, one per game region: the international site
-(`assetConfig.storySite`, `PUBLIC_STORY_SITE`, default `https://storage.bdon.moe/moenotes`; TW/HK/MO, every text
-language) and the JP site (`assetConfig.storySiteJp`, `PUBLIC_STORY_SITE_JP`, default
-`https://storage.bdon.moe/moenotes/jp`; Japanese only, JP-only episodes such as the event stories). They are separate
-sites because JP Live2D model ids overlap the international ones. The server reads each regional index, matches entries to that region's MasterData, and returns only officially released
-stories through `/api/v1/story-site/index`. The browser receives same-origin proxy roots, not the storage bucket URLs;
-an episode on both sites remains associated with its source region. Each site is the layout `nnnotes web` writes (the
-format is ournotes-player's `docs/story-data-format.md`, manifests `ournotes.story-manifest/2`):
+The browser loads story data **directly from static CDN URLs** — there is no `/api/v1/story-site` backend route,
+proxy fallback, or server-side assembly envelope.
+
+When `assetConfig.storyPoolCdn` (derived from `PUBLIC_ASSET_POOL_CDN` + `/story-pool/`) is configured, the browser
+reads the shared static story pool:
+
+```text
+{storyPoolCdn}/meta/pool-ready-<region>.json       pool index (moenotes.story-index-lite/1)
+{storyPoolCdn}/meta/media-maps/<region>/<advId>.json  Stage 2 media map (preferred when releaseRoot is set)
+{storyPoolCdn}/meta/adv-field-map.json            Stage 2 ADV field map
+{storyPoolCdn}/meta/manifests/<region>/<advId>.json Stage 1 thin manifest fallback
+{storyPoolCdn}/assets/<sha256>.<ext>[.gz]         content-addressed pool blobs
+{storyPoolCdn}/models/<id>.json                   Live2D model manifests
+```
+
+Stage 2 assembly fetches the five Story TextAsset tables (`Episode`, `Text`, `Sound`, `SoundCueSheet`, optional
+`Video`) directly from the immutable static `assetConfig.releaseRoot`, assembles the episode documents in the browser
+(worker with main-thread fallback), and streams real media and models straight from `storyPoolCdn` (IndexedDB-backed
+`storyPlayerFetch`). Stage 1 loads the pool thin manifest and its pool blobs/models directly.
+
+When `storyPoolCdn` is unset (local dev or a legacy static deployment), the browser reads the regional **story sites**
+directly: `assetConfig.storySite` (`PUBLIC_STORY_SITE`, default `https://storage.bdon.moe/moenotes`) and
+`assetConfig.storySiteJp` (`PUBLIC_STORY_SITE_JP`, default `https://storage.bdon.moe/moenotes/jp`):
 
 ```text
 {storySite}/stories.json                 story index (ournotes.stories/1: titles, languages, sizes), read at runtime
@@ -29,25 +44,25 @@ format is ournotes-player's `docs/story-data-format.md`, manifests `ournotes.sto
 {storySite}/assets/<sha256>.<ext>[.gz]   content-addressed files; .gz ones the player decodes itself
 ```
 
+They are separate sites because JP Live2D model ids overlap the international ones. An episode on both sites remains
+associated with its source region.
+
 The site is kept up to date by the `story-site` workflow of StarMoe-org/nnnotes (its `.github/STORY_SITE.md`):
 moenotes-masterdata-sync dispatches it when new master data is served, and it builds and uploads the stories the
 bucket lacks. The bucket's CORS allows `https://bdon.moe` (and `http://localhost:4321` for the dev server); a preview on another
 origin needs that origin added there.
 The player version (`ournotes-player` in package.json) must read what that workflow writes (`STORY_PLAYER_REF` there).
 
-- The picker intersects the filtered cloud index with the locally built story catalog (`getBuildStories`: names, groups,
-  episode numbers and banners, localized at build time). Cloud-only rows are omitted because cloud presence is not proof
-  of an in-game release. `/api/v1/story-site/index` checks the same-region MasterData release date and rejects unknown,
-  missing-date and malformed-date records. The global picker stays locked until every region that lists a story has
-  officially released it. Chapter and episode artwork keep their source server; entries played from the JP site use the
-  JP Japanese asset catalog.
-- A `?story=` is only an id hint: unknown or unreleased ids are never fetched directly from a cloud manifest. The
-  story-scoped `/api/v1/story-site/{tw|jp}/stories/{advId}.json` proxy repeats the regional MasterData check, validates
-  the upstream manifest's `advId` and region, and only serves content-addressed assets and model manifests listed by
-  that episode's manifests. The proxy rewrites the story root so the player loads those resources through the same
-  gate. This intentionally drops the previous early-manifest shortcut, where the storage workflow could publish a
-  manifest before rewriting `stories.json`. The story-page link checks the filtered regional index instead of probing a
-  public manifest with `HEAD`.
+- The picker intersects the static CDN index with the locally built story catalog (`getBuildStories`: names, groups,
+  episode numbers and banners, localized at build time) and applies `isStoryReleasedForServer` in the browser against
+  each region's own MasterData release date, rejecting unknown, missing-date and malformed-date records (untimed
+  categories stay public). `StoryPlayerTool` additionally keeps the picker locked until every region listing a story
+  has officially released it. Chapter and episode artwork keep their source server; entries played from the JP site
+  use the JP Japanese asset catalog.
+- A `?story=` is only an id hint: it selects only an entry already present in the browser's release-filtered index,
+  never an arbitrary manifest URL. Pool fetches are pinned to `storyPoolCdn` and reject non-pool origins and traversal
+  paths fail-closed. The story-page link checks the direct CDN regional index instead of probing a public manifest
+  with `HEAD`.
 - The story starts in the first of the locale's text languages that the episode has (masterdata's order,
   `assetLanguageOrder`); the controls' labels follow the locale. Switching the language in the header goes through
   the player (`setLanguage`: it loads that language's files and restarts at the current line), not a reload.
@@ -56,11 +71,9 @@ The player version (`ournotes-player` in package.json) must read what that workf
   the manifests again. The settings' Data tab shows what is kept (backgrounds with the images, voices and music with the
   audio) and clears it ([browser-cache.md](browser-cache.md)).
 
-**Deployment limitation:** the same-origin proxy gates requests made through this site, but the configured storage
-bucket is still publicly addressable. This repository cannot prevent a caller from requesting a known raw
-`{storySite}/stories/<advId>.json`, `{storySite}/models/<id>.json`, or `{storySite}/assets/<hash>` URL directly. To satisfy
-a no-direct-link guarantee, the bucket/CDN must also deny public reads (or serve gated URLs only); until that is changed,
-release protection is not complete outside the Moenotes application.
+**Deployment note:** static CDN URLs are publicly addressable and CORS-enabled for the site. Spoiler gating is a
+frontend presentation rule over MasterData release dates, not access control over the underlying bucket; hiding raw
+files would require restricting the bucket/CDN itself.
 
 ## Layout
 

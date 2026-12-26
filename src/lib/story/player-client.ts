@@ -1,9 +1,18 @@
 import { assetConfig } from "@/config/assets";
 import { createPlayerFileFetch } from "@/lib/cache/player-files";
 import { loadCubismCore } from "@/lib/live2d/client";
-import { getStorySiteProxyRoot, getStorySites, type StorySiteEntry, type StorySiteRegion } from "@/lib/story/player-data";
+import {
+  getIndexedStoryManifestPath,
+  getStoriesIndexUrl,
+  getStorySites,
+  isStoryPickerStoryReleasedForServer,
+  STORY_LANGUAGES,
+  type StoryPickerStory,
+  type StorySiteEntry,
+  type StorySiteRegion,
+} from "@/lib/story/player-data";
 
-/** Network side of the story player: the published story index, one story's presence and the page-side scripts. */
+/** Network side of the story player: static CDN story indexes and the page-side runtimes. */
 
 /**
  * The story player's fetch function: a story's files (its models' too) come from the browser's player file cache once
@@ -11,39 +20,167 @@ import { getStorySiteProxyRoot, getStorySites, type StorySiteEntry, type StorySi
  */
 export const storyPlayerFetch = createPlayerFileFetch("story");
 
-/** A site's server-filtered public index; unreleased cloud entries never cross into the browser. */
-async function fetchSiteIndex(site: { server: StorySiteRegion }, signal: AbortSignal): Promise<StorySiteEntry[]> {
-  const url = `/api/v1/story-site/index?server=${encodeURIComponent(site.server)}`;
-  const response = await fetch(url, { signal, credentials: "same-origin", headers: { Accept: "application/json" } });
+/** Compile-time switch: this build's patched player streams manifest.externalFiles videos directly. */
+export const STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO = true;
+
+const STORY_LANGUAGE_SET: ReadonlySet<string> = new Set(STORY_LANGUAGES);
+
+type JsonRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Browser-native fetch looked up per call so spies and AbortSignal overrides behave normally. */
+const directFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
+export interface FetchStorySiteOptions {
+  stories?: readonly StoryPickerStory[];
+  now?: number;
+  metadataFetch?: typeof fetch;
+}
+
+function supportsRegion(entry: JsonRecord, server: StorySiteRegion): boolean {
+  if (entry.regions === undefined) return true;
+  return Array.isArray(entry.regions) && entry.regions.every((region) => typeof region === "string") && entry.regions.includes(server);
+}
+
+/** Sanitize one upstream `stories.json` row into a direct static CDN index entry. */
+export function buildDirectStaticStoryEntry(
+  raw: unknown,
+  site: { root: string; server: StorySiteRegion },
+): StorySiteEntry | null {
+  if (!isRecord(raw) || typeof raw.advId !== "number" || !Number.isSafeInteger(raw.advId) || raw.advId <= 0) return null;
+  const advId = raw.advId;
+  const manifest = getIndexedStoryManifestPath(raw.manifest, advId);
+  if (!manifest || !supportsRegion(raw, site.server)) return null;
+
+  const languages = Array.isArray(raw.languages)
+    ? [...new Set(raw.languages.filter((lang): lang is string => typeof lang === "string" && STORY_LANGUAGE_SET.has(lang)))]
+    : [];
+  if (languages.length === 0) return null;
+
+  const titles: Record<string, string> = {};
+  if (isRecord(raw.titles)) {
+    for (const lang of STORY_LANGUAGES) {
+      const title = raw.titles[lang];
+      if (typeof title === "string" && title.trim()) titles[lang] = title;
+    }
+  }
+  const language = typeof raw.language === "string" && languages.includes(raw.language)
+    ? raw.language
+    : languages[0]!;
+
+  let size: StorySiteEntry["size"];
+  if (isRecord(raw.size) && typeof raw.size.common === "number" && Number.isFinite(raw.size.common) && raw.size.common >= 0) {
+    const languageSizes: Record<string, number> = {};
+    if (isRecord(raw.size.languages)) {
+      for (const [key, value] of Object.entries(raw.size.languages)) {
+        if (typeof value === "number" && Number.isFinite(value) && value >= 0) languageSizes[key] = value;
+      }
+    }
+    size = { common: raw.size.common, languages: languageSizes };
+  }
+
+  return {
+    id: String(advId),
+    advId,
+    server: site.server,
+    root: site.root.replace(/\/+$/, ""),
+    manifest,
+    titles,
+    languages,
+    language,
+    playbackMode: raw.playbackMode === 1 ? 1 : 0,
+    audio: raw.audio !== false,
+    ...(size ? { size } : {}),
+  };
+}
+
+/** Browser-direct read of `<storySite>/stories.json` (never a same-origin backend proxy). */
+export async function fetchStaticStorySiteIndex(
+  site: { root: string; server: StorySiteRegion },
+  signal: AbortSignal,
+  options?: FetchStorySiteOptions,
+): Promise<StorySiteEntry[]> {
+  const url = getStoriesIndexUrl(site.root);
+  const response = await (options?.metadataFetch ?? directFetch)(url, {
+    signal,
+    credentials: "omit",
+    redirect: "error",
+    headers: { Accept: "application/json" },
+  });
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const index = (await response.json()) as { stories?: unknown };
-  return Array.isArray(index.stories)
-    ? index.stories
-      .filter((entry): entry is Omit<StorySiteEntry, "root" | "server"> => typeof entry === "object" && entry !== null
-        && typeof (entry as StorySiteEntry).advId === "number" && typeof (entry as StorySiteEntry).manifest === "string"
-        && Array.isArray((entry as StorySiteEntry).languages))
-      .map((entry) => ({ ...entry, root: getStorySiteProxyRoot(site.server), server: site.server }))
-    : [];
+  const index: unknown = await response.json();
+  if (!isRecord(index) || (index.format !== undefined && index.format !== "ournotes.stories/1") || !Array.isArray(index.stories)) {
+    return [];
+  }
+
+  const now = options?.now ?? Date.now();
+  const out: StorySiteEntry[] = [];
+  const seen = new Set<number>();
+  for (const raw of index.stories) {
+    const entry = buildDirectStaticStoryEntry(raw, site);
+    if (!entry || seen.has(entry.advId)) continue;
+    if (options?.stories) {
+      const local = options.stories.find((story) => story.advId === entry.advId);
+      if (!local || !isStoryPickerStoryReleasedForServer(local, site.server, now)) continue;
+    }
+    seen.add(entry.advId);
+    out.push(entry);
+  }
+  return out;
 }
 
 /**
- * The filtered stories of every regional site. A site that cannot be read leaves only its stories out; the list fails
- * only when no site can be read. Keep duplicate ids until the local release metadata selects the eligible region.
+ * The release-gated stories of every configured region, loaded directly by the browser from static CDN files:
+ *  - `assetConfig.storyPoolCdn` set: `meta/pool-ready-<region>.json` of the static story pool;
+ *  - otherwise: `stories.json` of `assetConfig.storySite` / `assetConfig.storySiteJp`.
+ * No backend proxy is consulted. A region that cannot be read is skipped when another succeeds; the call only fails
+ * when every configured region fails.
  */
-export async function fetchStorySite(signal: AbortSignal): Promise<StorySiteEntry[]> {
-  const results = await Promise.allSettled(getStorySites().map((site) => fetchSiteIndex(site, signal)));
-  const sites = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-  if (sites.length === 0) throw results.find((result): result is PromiseRejectedResult => result.status === "rejected")?.reason;
-  for (const result of results) if (result.status === "rejected") console.warn("[story-player] a story site could not be read:", result.reason);
-  return sites.flat();
+export async function fetchStorySite(
+  signal: AbortSignal,
+  options?: FetchStorySiteOptions,
+): Promise<StorySiteEntry[]> {
+  const regions: StorySiteRegion[] = ["tw", "jp"];
+  const results = assetConfig.storyPoolCdn?.trim()
+    ? await Promise.allSettled(regions.map((region) => import("./pool-direct").then(({ fetchDirectPoolRegionIndex }) =>
+      fetchDirectPoolRegionIndex(region, {
+        signal,
+        metadataFetch: options?.metadataFetch ?? directFetch,
+        ...(options?.stories ? { stories: options.stories } : {}),
+        ...(options?.now !== undefined ? { now: options.now } : {}),
+      }))))
+    : await Promise.allSettled(getStorySites().map((site) => fetchStaticStorySiteIndex(site, signal, options)));
+
+  const entries = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+  if (entries.length === 0) {
+    throw results.find((result): result is PromiseRejectedResult => result.status === "rejected")?.reason
+      ?? new Error("Story index could not be read");
+  }
+  for (const result of results) if (result.status === "rejected") console.warn("[story-player] a story region could not be read:", result.reason);
+  return entries.flat();
 }
 
-/** Whether the server-side, release-filtered regional indexes make this episode available to the player. */
+/** Direct browser story source resolver (Stage 2 media-map assembly preferred, Stage 1 thin manifest fallback). */
+export async function resolveDirectPoolStorySource(
+  options: import("./pool-direct").ResolveDirectStoryOptions,
+): Promise<import("./pool-direct").DirectStorySession> {
+  const { resolveDirectStorySource } = await import("./pool-direct");
+  return resolveDirectStorySource(options);
+}
+
+/** Whether the static CDN story index lists this episode (used by already release-gated story pages for the player link). */
 export async function hasSiteStory(advId: number, signal: AbortSignal): Promise<boolean> {
-  if (!Number.isSafeInteger(advId) || advId <= 0) return false;
-  const results = await Promise.allSettled(getStorySites().map((site) => fetchSiteIndex(site, signal)));
-  return results.some((result) => result.status === "fulfilled" && result.value.some((entry) => entry.advId === advId));
+  if (!Number.isSafeInteger(advId) || advId <= 0 || signal.aborted) return false;
+  try {
+    const entries = await fetchStorySite(signal);
+    return entries.some((entry) => entry.advId === advId);
+  } catch {
+    return false;
+  }
 }
 
 /** What the page could load besides Cubism Core: missing optional scripts only take their part out of the story. */

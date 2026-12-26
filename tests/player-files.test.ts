@@ -26,6 +26,23 @@ describe("player file cache keys", () => {
     expect(getPlayerFileKey(`${assetConfig.chartSite}/assets/${hash}.png#frame`)).toBe(`${assetConfig.chartSite}/assets/${hash}.png`);
   });
 
+  test("a configured storyPoolCdn makes pool content-addressed assets cacheable", () => {
+    const previous = assetConfig.storyPoolCdn;
+    try {
+      Object.assign(assetConfig, { storyPoolCdn: "https://cdn-pool.example.test/pool/story-pool/" });
+      expect(getPlayerFileKey(`https://cdn-pool.example.test/pool/story-pool/assets/${hash}.m4a`))
+        .toBe(`https://cdn-pool.example.test/pool/story-pool/assets/${hash}.m4a`);
+      expect(getPlayerFileKey(`https://cdn-pool.example.test/pool/story-pool/assets/${hash}.json.gz`))
+        .toBe(`https://cdn-pool.example.test/pool/story-pool/assets/${hash}.json.gz`);
+      expect(getPlayerFileKey(`https://cdn-pool.example.test/pool/story-pool/models/m.json`)).toBeNull();
+      const modelManifest = { format: 3, id: "m", files: { "m.moc3": { asset: `assets/${hash}.moc3.gz`, size: 2, stored: 1 } } };
+      expect([...classifyManifestFiles(`https://cdn-pool.example.test/pool/story-pool/models/m.json`, modelManifest)])
+        .toEqual([[`https://cdn-pool.example.test/pool/story-pool/assets/${hash}.moc3.gz`, "live2d"]]);
+    } finally {
+      Object.assign(assetConfig, { storyPoolCdn: previous });
+    }
+  });
+
   test("manifests, indexes and other hosts pass through", () => {
     expect(getPlayerFileKey(`${assetConfig.storySite}/stories.json`)).toBeNull();
     expect(getPlayerFileKey(`${assetConfig.storySite}/stories/10000.json`)).toBeNull();

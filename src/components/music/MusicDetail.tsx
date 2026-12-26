@@ -63,7 +63,7 @@ export default function MusicDetail({ locale, initialSong, liveDetail, liveExtra
 function MusicDetailView({ locale, song, liveDetail, extras }: { locale: AppLocale; song: MusicViewModel | null; liveDetail: MusicDetailData | null; extras: MusicLiveExtras | null }) {
   const assetUrl = useAssetUrl();
   const titleOf = useSongTitle();
-  const { index: metrics, status: metricsStatus } = useChartMetrics();
+  const { index: metrics, status: metricsStatus } = useChartMetrics(locale);
   const timeZone = useDisplayTimeZone();
   const [sheetDifficulty, setSheetDifficulty] = useState<SongDifficultyModel["difficulty"] | null>(null);
 

@@ -185,7 +185,7 @@ export async function getReleasedLive2DEntries(server: GameServer, now = Date.no
   if (!Number.isFinite(now) || costumes._allData.length === 0 || groups._allData.length === 0) return [];
   const gate = createLive2DReleaseGate(costumes._allData, groups._allData, now);
 
-  const sources: Live2DSource[] = ["chart", "story"];
+  const sources: Live2DSource[] = assetConfig.releaseRoot ? ["chart"] : ["chart", "story"];
   const indexes = await Promise.all(sources.map(async (source) => {
     const root = sourceRoot(server, source);
     if (!root) return [] as ReleasedLive2DEntry[];

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { ChartRow } from "@/lib/chart-data/catalog";
-import { aptitudeRate, aptitudeRadius, aptitudeSe, chartAptitude, chartFactors, MEASURES, shapeSkills, shapeBands, zeroGain } from "@/lib/chart-data/gekisou";
+import { aptitudeData, aptitudeRate, aptitudeRadius, aptitudeSe, chartAptitude, chartFactors, MEASURES, shapeSkills, shapeBands, zeroGain } from "@/lib/chart-data/gekisou";
 import { hasNominalStatistics } from "@/lib/chart-data/expectation";
 import { playScenario } from "@/lib/chart-data/query";
 import { modelPower } from "@/lib/chart-data/ranking";
@@ -19,7 +19,7 @@ export default function AptitudeDetail({ ctx, row }: { ctx: ChartDataContext; ro
   const { tr, state, data, locale } = ctx;
   const rows = useMemo(() => chartAptitude(data, row.stats, playScenario(state)), [data, row.stats, state.mode, state.ranks, state.just, state.great]);
   const factors = useMemo(() => chartFactors(row.stats), [row.stats]);
-  if (state.mode !== "battle" || row.unplayable) return null;
+  if (state.mode !== "battle" || row.unplayable || !aptitudeData(data)) return null;
   const P0 = modelPower(data), P = state.power || P0;
   const nominal = hasNominalStatistics(row.stats);
   const sample = (value: MeanSe | null | undefined, digits = 1) => nominal ? fmtEstimate(value) : legacySample(value, digits);

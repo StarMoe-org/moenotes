@@ -65,14 +65,14 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     setSite({ kind: "loading" });
-    fetchStorySite(controller.signal).then(
+    fetchStorySite(controller.signal, { stories }).then(
       (entries) => setSite({ kind: "ready", entries }),
       (error: unknown) => {
         if (!controller.signal.aborted) setSite({ kind: "error", detail: error instanceof Error ? error.message : String(error) });
       },
     );
     return () => controller.abort();
-  }, [siteAttempt]);
+  }, [siteAttempt, stories]);
 
   const entries = useMemo<StoryPlayerEntry[]>(() => {
     if (site.kind !== "ready") return [];
@@ -100,7 +100,8 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
   const dialogOpen = pickerOpen || infoOpen;
   useEffect(() => {
     if (!restored || dialogOpen) return;
-    replaceUrl(getStoryPlayerHref(locale, advId ?? undefined));
+    const baseHref = getStoryPlayerHref(locale, advId ?? undefined);
+    replaceUrl(baseHref);
   }, [restored, dialogOpen, advId, locale]);
 
   const choose = useCallback((id: number) => {
@@ -188,6 +189,8 @@ function StoryView({ locale, entry, language, onLanguage, previous, next, onChoo
         key={startLanguage}
         locale={locale}
         manifest={getStoryManifestUrl(entry.site.root, entry.site.manifest)}
+        region={entry.site.server}
+        advId={entry.advId}
         language={startLanguage}
         title={entry.title}
         simple={entry.site.playbackMode === 1}

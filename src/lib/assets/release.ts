@@ -26,11 +26,15 @@ export function assetLanguageOrder(locale: AppLocale): AssetLanguage[] {
   return masterTextFieldOrder(locale).map((field) => ASSET_LOCALE_ROUTES[assetLocaleByField[field]].language);
 }
 
-/** Ordinary image paths use the locale's source. Keep scores, scripts and media tied to their original catalog. */
+/** Images have public aliases; other files use the source's region and native language. */
 export function releaseFileUrl(key: string, fileName: string, locale: AppLocale): string {
-  const prefix = assetConfig.localePaths && /\.(webp|png)$/i.test(fileName) ? assetLocale(locale) : assetLanguage(locale);
-  const segments = [prefix, ...key.split("/"), fileName].map(encodeURIComponent);
-  return `${assetConfig.api}/${segments.join("/")}`;
+  const alias = assetLocale(locale);
+  const source = ASSET_LOCALE_ROUTES[alias];
+  const image = assetConfig.localePaths && /\.(webp|png)$/i.test(fileName);
+  const prefix = image ? `/${alias}` : `${assetConfig.releaseRoot ? regionPrefix(source.server) : ""}/${source.language}`;
+  const segments = key ? [...key.split("/"), fileName] : [fileName];
+  if (assetConfig.releaseRoot && segments.some(segment => !segment || segment === "." || segment === "..")) return "";
+  return `${assetConfig.api}${prefix}/${segments.map(encodeURIComponent).join("/")}`;
 }
 
 /** Path prefix of a server's files: none for the default region, `/{region}` for the others. */
@@ -43,10 +47,40 @@ function isAssetLanguage(value: string | undefined): value is AssetLanguage {
   return ASSET_LANGUAGES.includes(value as AssetLanguage);
 }
 
+const nativeLocales = Object.keys(ASSET_LOCALE_ROUTES) as AssetLocale[];
+
+function staticServerUrl(url: string, rest: string, server: GameServer): string {
+  // "en" can be the region or TW's media alias. Only strip a region in front of a known language.
+  const [first, second] = rest.split("/", 2);
+  if (first && first !== assetConfig.region && serverOfAssetRegion(first) && isAssetLanguage(second)) {
+    rest = rest.slice(first.length + 1);
+  }
+  const slash = rest.indexOf("/");
+  if (slash < 0) return url;
+  const code = rest.slice(0, slash);
+  const suffix = rest.slice(slash);
+  if (suffix.startsWith("Live/MusicScore/", 1)) {
+    // Canonical score routes are published once per region without cross-locale shared fan-out.
+    return server === "jp" ? `${assetConfig.api}/jp/ja${suffix}` : `${assetConfig.api}/zh-Hans${suffix}`;
+  }
+  const alias = nativeLocales.find((locale) => locale === code);
+  const language = alias ? ASSET_LOCALE_ROUTES[alias].language : code;
+  if (!isAssetLanguage(language)) return url;
+  const native = nativeLocales.find((locale) => {
+    const source = ASSET_LOCALE_ROUTES[locale];
+    return source.server === server && source.language === language;
+  }) ?? nativeLocales.find((locale) => ASSET_LOCALE_ROUTES[locale].server === server)!;
+  if (alias) return `${assetConfig.api}/${native}${suffix}`;
+  const shared = /^\/(?:Image\/Jacket|Cri)\//.test(suffix) || /\.(?:m4a|mp4|ogg|wav|webm)(?:[?#]|$)/i.test(suffix);
+  const published = shared && server !== "jp" ? language : ASSET_LOCALE_ROUTES[native].language;
+  return `${assetConfig.api}${regionPrefix(server)}/${published}${suffix}`;
+}
+
 export function serverAssetUrl(url: string, server: GameServer): string {
   const root = `${assetConfig.api}/`;
   if (!url.startsWith(root)) return url;
   const rest = url.slice(root.length);
+  if (assetConfig.releaseRoot) return staticServerUrl(url, rest, server);
   const slash = rest.indexOf("/");
   const language = rest.slice(0, slash);
   if (slash < 0) return url;

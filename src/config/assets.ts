@@ -1,10 +1,20 @@
 import deckRuntime from "../../public/deck/search-697a47b99406/runtime.json";
+import { assetPoolRoot, assetRelease } from "./asset-release";
 import { buildEnvOrigin } from "./build-env";
 import { gameUiSources } from "./game-ui";
+import type { AppLocale } from "./locales";
+import type { GameServer } from "./servers";
 
-const assetApi = (process.env.PUBLIC_ASSET_API || "https://assets.bdon.moe").replace(/\/+$/, "");
-const recognitionSite = (process.env.PUBLIC_RECOGNITION_SITE || "https://storage.bdon.moe/moenotes").replace(/\/+$/, "");
-const nativeUi = gameUiSources({
+const release = assetRelease(process.env.PUBLIC_ASSET_RELEASE_ROOT, process.env.PUBLIC_GAME_UI_LIBRARY_TW, process.env.PUBLIC_GAME_UI_LIBRARY_JP);
+const poolRoot = assetPoolRoot(process.env.PUBLIC_ASSET_POOL_CDN);
+
+function site(path: string, legacy: string): string {
+  return release ? release.root + path : legacy.replace(/\/+$/, "");
+}
+
+const assetApi = site("", process.env.PUBLIC_ASSET_API || "https://assets.bdon.moe");
+const recognitionSite = site("", process.env.PUBLIC_RECOGNITION_SITE || "https://storage.bdon.moe/moenotes");
+const nativeUi = release?.gameUi ?? gameUiSources({
   tw: process.env.PUBLIC_GAME_UI_LIBRARY_TW,
   jp: process.env.PUBLIC_GAME_UI_LIBRARY_JP,
   kr: process.env.PUBLIC_GAME_UI_LIBRARY_KR,
@@ -17,39 +27,20 @@ const nativeUi = gameUiSources({
 export const deckEngine = deckRuntime;
 const engineRoot = `/deck/${deckEngine.model.version}`;
 export const assetConfig = {
-  /**
-   * moenotes-assets service: published files by asset path (/{region}/{language}/{key}/{label}.{ext}, see
-   * src/lib/assets/release.ts and docs/release-assets.md) and the bundle browser API.
-   */
+  releaseRoot: release?.root,
+  poolCdn: poolRoot ? `${poolRoot}/` : "",
+  storyPoolCdn: poolRoot ? `${poolRoot}/story-pool/` : "",
+  musicPoolCdn: poolRoot ? `${poolRoot}/music/` : "",
   api: assetApi,
-  /** Opt in only after the asset origin has the five locale routes. */
-  localePaths: process.env.PUBLIC_ASSET_LOCALE_PATHS === "true",
-  /**
-   * Build-time origin of the same service, e.g. its k3s Service address (`MOENOTES_ASSET_INTERNAL`). The build
-   * and the deploy server fetch through it; pages still link to `api`. See docs/deployment.md.
-   */
-  internal: buildEnvOrigin("MOENOTES_ASSET_INTERNAL"),
-  /**
-   * ournotes-player chart site (charts/<musicId>_<difficulty>.json + assets/<sha256>.<ext>), published by
-   * moenotes-assets at /chart-site/; see docs/chart-preview.md.
-   */
-  chartSite: (process.env.PUBLIC_CHART_SITE || "https://assets.bdon.moe/chart-site").replace(/\/+$/, ""),
-  /**
-   * The story site (stories.json + stories/<advId>.json + models/ + assets/), built by the story-site workflow of
-   * StarMoe-org/nnnotes into the storage bucket; see docs/story-player.md.
-   */
-  storySite: (process.env.PUBLIC_STORY_SITE || "https://storage.bdon.moe/moenotes").replace(/\/+$/, ""),
-  /**
-   * The music data site the chart data tool reads at runtime: `{musicDataSite}/music-data.json` (nnnotes `music-data`,
-   * with the ournotes-deck statistics), published into the storage bucket by StarMoe-org/nnnotes workflows like the
-   * story site. A new file needs no rebuild of this site.
-   */
-  musicDataSite: (process.env.PUBLIC_MUSIC_DATA_SITE || "https://storage.bdon.moe/moenotes/music-data").replace(/\/+$/, ""),
-  /**
-   * The JP music data site, published separately from `musicDataSite` (which the tw, kr and en servers share) by the
-   * same workflows: `{musicDataSiteJp}/music-data.json` and `build.json`.
-   */
-  musicDataSiteJp: (process.env.PUBLIC_MUSIC_DATA_SITE_JP || "https://storage.bdon.moe/moenotes/jp/music-data").replace(/\/+$/, ""),
+  localePaths: !!release || process.env.PUBLIC_ASSET_LOCALE_PATHS === "true",
+  // An old cluster origin would discard the immutable siteRoot prefix.
+  internal: release ? undefined : buildEnvOrigin("MOENOTES_ASSET_INTERNAL"),
+  chartSite: site("/chart-site", process.env.PUBLIC_CHART_SITE || "https://assets.bdon.moe/chart-site"),
+  storySite: site("", process.env.PUBLIC_STORY_SITE || "https://storage.bdon.moe/moenotes"),
+  storySiteJp: site("/jp", process.env.PUBLIC_STORY_SITE_JP || "https://storage.bdon.moe/moenotes/jp"),
+  musicDataSite: site("/music/zh-cn", process.env.PUBLIC_MUSIC_DATA_SITE || "https://storage.bdon.moe/moenotes/music-data"),
+  musicDataSiteJp: site("/music/ja-jp", process.env.PUBLIC_MUSIC_DATA_SITE_JP || "https://storage.bdon.moe/moenotes/jp/music-data"),
+  musicPlayerSite: site("", process.env.PUBLIC_MUSIC_PLAYER_SITE || process.env.PUBLIC_STORY_SITE || "https://storage.bdon.moe/moenotes"),
   // The verified solver ships with the site. Regional snapshots update separately.
   deck: {
     workerUrl: "/deck/deck-worker.js",
@@ -57,42 +48,24 @@ export const assetConfig = {
     engineRoot,
     masterOverlayUrl: "/api/v1/meta/deck-master",
     chartsOverlayUrl: "/api/v1/meta/deck-charts",
-    recommendEngine: process.env.NODE_ENV === "development" && process.env.PUBLIC_DECK_RECOMMEND_ENGINE !== undefined
+    recommendEngine: !release && process.env.NODE_ENV === "development" && process.env.PUBLIC_DECK_RECOMMEND_ENGINE !== undefined
       ? (String(process.env.PUBLIC_DECK_RECOMMEND_ENGINE) || null)
       : `${engineRoot}/runtime.json`,
   },
   /** Published prefab sources; TW/KR/EN reuse the international client UI. */
   gameUiLibraries: nativeUi.libraries,
   gameUiLibraryRegions: nativeUi.regions,
-  /**
-   * Screenshot recognition, shared by every server. The Worker and its modules are served from this site
-   * (`public/recognition/`). The recognition site holds `recognition/current.json`, a pointer to the current bundle
-   * manifest by SHA-256 and size, and the content-addressed `assets/<sha256>.<ext>` files it lists: the gallery,
-   * OpenCV and ONNX Runtime WASM, the field model and the card artwork. A new bundle needs no rebuild of this site.
-   * See docs/card-box.md.
-   */
+  /** The recognition Worker ships with the site; the bundle and its pointer come from the release. */
   recognition: {
     site: recognitionSite,
     pointerUrl: `${recognitionSite}/recognition/current.json`,
     workerUrl: "/recognition/recognition-worker.js",
   },
-  /** Shared song-page modules; published at the storage site's root, beside the music-data directory. */
-  musicPlayerSite: (process.env.PUBLIC_MUSIC_PLAYER_SITE || process.env.PUBLIC_STORY_SITE || "https://storage.bdon.moe/moenotes").replace(/\/+$/, ""),
-  /**
-   * Offline solution repository and index for the song sliding puzzle minigame.
-   * Hosted on R2 storage (matching musicDataSite / storySite) with local and upstream GitHub fallbacks.
-   */
   slidePuzzle: {
-    site: (process.env.PUBLIC_SLIDE_PUZZLE_SITE || "https://storage.bdon.moe/moenotes/slidepuzzle/dist").replace(/\/+$/, ""),
-    localSite: "/slidepuzzle",
-    fallbackSite: "https://raw.githubusercontent.com/luoxiadesu/moenotes_slidepuzzle/master/dist",
+    site: site("/slidepuzzle/dist", process.env.PUBLIC_SLIDE_PUZZLE_SITE || "https://storage.bdon.moe/moenotes/slidepuzzle/dist"),
+    localSite: release ? "" : "/slidepuzzle",
+    fallbackSite: release ? "" : "https://raw.githubusercontent.com/luoxiadesu/moenotes_slidepuzzle/master/dist",
   },
-  /**
-   * The JP story site, built separately (JP Live2D model ids overlap the international ones): `jp/` of the same bucket.
-   * The story player lists both; an episode both have plays from `storySite`. Set `PUBLIC_STORY_SITE_JP` to the
-   * `storySite` root to list one site only.
-   */
-  storySiteJp: (process.env.PUBLIC_STORY_SITE_JP || "https://storage.bdon.moe/moenotes/jp").replace(/\/+$/, ""),
   /**
    * Live2D Cubism Core for Web, which the Live2D viewer loads before a model (ournotes-player does not bundle it; Live2D's
    * own license applies). Override with `PUBLIC_CUBISM_CORE` to serve a copy; see docs/live2d-viewer.md.
@@ -112,9 +85,34 @@ export const assetConfig = {
   /** The license the MotionSync Core comes under, linked from the story player's help dialog. */
   motionSyncLicense: "https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html",
   spineRuntime: process.env.PUBLIC_SPINE_RUNTIME || "",
-  /**
-   * The asset service's default region (its `region` setting), whose files are also served without the region
-   * segment. It is the primary server's region (src/config/servers.ts); other servers' files carry `/{region}`.
-   */
+  /** Files of this region omit the leading /{region} segment. */
   region: "tw",
 } as const;
+
+/** Whether `url` is a parseable absolute URL under the configured pool root. */
+export function isPoolResource(url: string): boolean {
+  if (!assetConfig.poolCdn) return false;
+  try {
+    return new URL(url).href.startsWith(new URL(assetConfig.poolCdn).href);
+  } catch {
+    return false;
+  }
+}
+
+/** A manifest published under a release must not send the player back to an older bucket (or the shared pool). */
+export function isReleaseResource(url: string): boolean {
+  const root = assetConfig.releaseRoot;
+  if (!root) return true;
+  try {
+    return new URL(url).href.startsWith(new URL(`${root}/`).href) || (Boolean(assetConfig.poolCdn) && isPoolResource(url));
+  } catch {
+    return false;
+  }
+}
+
+/** The legacy chart data tool has one international site. Static releases have a dataset per native locale. */
+export function musicDataSiteFor(server: GameServer, locale?: AppLocale): string {
+  if (!assetConfig.releaseRoot) return assetConfig.musicDataSite;
+  const language = { tw: locale === "zh-TW" ? "zh-tw" : "zh-cn", jp: "ja-jp", en: "en-us", kr: "ko-kr" }[server];
+  return `${assetConfig.releaseRoot}/music/${language}`;
+}
