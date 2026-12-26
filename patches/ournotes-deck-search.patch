@@ -1239,16 +1239,504 @@ index 7c4747d..4a47aeb 100644
  }
  
  /// Exactly evaluates `d` unless it was evaluated before or the traversal would prune it by its leaf bound `value`;
+diff --git a/crates/ournotes-search/src/search/joint/orders.rs b/crates/ournotes-search/src/search/joint/orders.rs
+index a8a77da..c5ad403 100644
+--- a/crates/ournotes-search/src/search/joint/orders.rs
++++ b/crates/ournotes-search/src/search/joint/orders.rs
+@@ -313,15 +313,17 @@ impl JointBounds {
+             *computed += orders.len() as u64;
+             return below(caps.iter().fold(0i128, |a, &c| a.saturating_add(c)));
+         };
+-        if self.fine.is_none() {
+-            return below(sum);
+-        }
++        let Some(fine) = &self.fine else { return below(sum) };
++        let choices = Self::prefix_choices(domain, p, 5);
++        let pairs = Self::team_pairs(p, &choices);
++        let payoff = |score| self.points.as_ref().map_or(score, |pt| pt.team_order_payoff(&pairs, score));
++        let mut order_cap = fine.order_caps(power, p.members, choices, scratch);
+         for (positions, cap) in orders.iter().zip(caps.iter_mut()) {
+             let mut lowered = *cap;
+-            if let Some(raw) = self.raw_upper(domain, p, power, positions) {
+-                lowered = lowered.min(raw);
++            if let Some(raw) = fine.raw_upper(power, p.members, choices, positions) {
++                lowered = lowered.min(payoff(raw));
+             }
+-            lowered = lowered.min(self.fine_upper(domain, p, power, positions, scratch).expect("compiled fine bound"));
++            lowered = lowered.min(payoff(i128::from(order_cap(positions))));
+             *computed += 1;
+             sum -= *cap - lowered;
+             *cap = lowered;
+diff --git a/crates/ournotes-search/src/search/matching.rs b/crates/ournotes-search/src/search/matching.rs
+index 5122a3f..302e4e1 100644
+--- a/crates/ournotes-search/src/search/matching.rs
++++ b/crates/ournotes-search/src/search/matching.rs
+@@ -75,7 +75,6 @@ pub(crate) fn best_k_constrained_assignments(
+     let mut init_mask = 0usize;
+     let mut init_power = 0i64;
+     let mut init_binding = [None; 5];
+-    let mut placed_cols = [false; 5];
+     let mut fixed_cols = Vec::new();
+     for slot in 0..5 {
+         if let Some(choice) = fixed[slot] {
+@@ -90,36 +89,62 @@ pub(crate) fn best_k_constrained_assignments(
+             }
+         }
+     }
+-    let _ = &mut placed_cols;
+-    let mut states: Vec<Vec<PowerAssignment>> = vec![Vec::new(); 32];
++    // At most four better columns can be occupied elsewhere. Any optional edge outside
++    // the first K+4 therefore has K strictly better replacements, including ID ties.
++    let n = w[0].len();
++    let keep = k.saturating_add(4);
++    let mut slots = vec![0usize; n];
++    let mut columns: Vec<usize> = (0..n).collect();
++    for slot in 0..5 {
++        if fixed[slot].is_some() {
++            continue;
++        }
++        if keep < n {
++            columns.select_nth_unstable_by(keep, |&a, &b| w[slot][b].cmp(&w[slot][a]).then(a.cmp(&b)));
++        }
++        for &col in columns.iter().take(keep) {
++            slots[col] |= 1 << slot;
++        }
++    }
++    let mut states: [Vec<PowerAssignment>; 32] = std::array::from_fn(|_| Vec::new());
+     states[init_mask].push((init_power, init_binding));
+     let rank = |a: &PowerAssignment, b: &PowerAssignment| b.0.cmp(&a.0).then(a.1.cmp(&b.1));
+-    for snap in 0..w[0].len() {
++    for (snap, allowed) in slots.into_iter().enumerate() {
+         if fixed_cols.contains(&snap) {
+             continue;
+         }
+-        let is_required = required_cols.contains(&snap);
+-        let mut next: Vec<Vec<PowerAssignment>> = if is_required { vec![Vec::new(); 32] } else { states.clone() };
+-        for (mask, rows) in states.iter().enumerate() {
++        let required = required_cols.contains(&snap);
++        let allowed = if required { 31 } else { allowed };
++        if allowed == 0 {
++            continue;
++        }
++        // Descending masks consume each column once. Required columns cannot be skipped.
++        for mask in (0..32).rev() {
++            let (before, after) = states.split_at_mut(mask + 1);
++            let rows = &mut before[mask];
+             if rows.is_empty() {
+                 continue;
+             }
+-            for slot in 0..5 {
+-                if mask & (1 << slot) != 0 {
+-                    continue;
+-                }
+-                for &(power, binding) in rows {
+-                    let mut binding = binding;
++            let mut free = allowed & !mask;
++            while free != 0 {
++                let slot = free.trailing_zeros() as usize;
++                free &= free - 1;
++                let dest = &mut after[(1 << slot) - 1];
++                for &(power, mut binding) in rows.iter() {
+                     binding[slot] = Some(snap);
+-                    next[mask | (1 << slot)].push((power + w[slot][snap], binding));
++                    dest.push((power + w[slot][snap], binding));
+                 }
+             }
++            if required {
++                rows.clear();
++            }
+         }
+-        for rows in &mut next {
+-            rows.sort_unstable_by(rank);
+-            rows.truncate(k);
++        for rows in &mut states {
++            if rows.len() > k {
++                rows.select_nth_unstable_by(k, rank);
++                rows.truncate(k);
++            }
+         }
+-        states = next;
+     }
+     let mut rows: Vec<_> = states.into_iter().flatten().collect();
+     rows.sort_unstable_by(rank);
+@@ -154,7 +179,7 @@ mod canonical_frontier_tests {
+     }
+     #[test]
+     fn resource_dp_matches_exhaustive_bindings_with_empty_negative_and_tied_edges() {
+-        for n in 0..=4 {
++        for n in 0..=8 {
+             let weights: [Vec<i64>; 5] =
+                 std::array::from_fn(|slot| (0..n).map(|s| ((slot * 7 + s * 3) % 9) as i64 - 4).collect());
+             let mut all = Vec::new();
+@@ -175,8 +200,22 @@ mod canonical_frontier_tests {
+             }
+             enumerate(0, &weights, &mut [None; 5], &mut all);
+             all.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+-            for k in [1, 3, 100] {
+-                assert_eq!(best_k_assignments(weights.each_ref().map(|v| v.as_slice()), k), all[..k.min(all.len())]);
++            let w = weights.each_ref().map(|v| v.as_slice());
++            for k in [0, 1, 3, 100] {
++                assert_eq!(best_k_assignments(w, k), all[..k.min(all.len())]);
++                if n >= 5 {
++                    let fixed = [Some(None), None, Some(Some(1)), None, None];
++                    let required = [1, n - 1, 2];
++                    let expected: Vec<_> = all
++                        .iter()
++                        .filter(|(_, b)| {
++                            b[0].is_none() && b[2] == Some(1) && required.iter().all(|&s| b.contains(&Some(s)))
++                        })
++                        .take(k)
++                        .copied()
++                        .collect();
++                    assert_eq!(super::best_k_constrained_assignments(w, k, fixed, &required), expected);
++                }
+             }
+         }
+     }
+diff --git a/crates/ournotes-search/src/search/snaps/envelope_data.rs b/crates/ournotes-search/src/search/snaps/envelope_data.rs
+index d7dbe8c..dcaa202 100644
+--- a/crates/ournotes-search/src/search/snaps/envelope_data.rs
++++ b/crates/ournotes-search/src/search/snaps/envelope_data.rs
+@@ -215,7 +215,7 @@ pub(super) type ConvSource = (Vec<(i32, Vec<i64>)>, Vec<SnapConv>);
+ pub(super) type SnapConv = (i32, Vec<i64>, u32, bool, Option<Vec<(i64, i64)>>, Option<u64>);
+
+ /// One window of score factors of a performer: entries `lo..hi` (time order), note factor and judgement factors.
+-#[derive(Clone, Copy, Debug)]
++#[derive(Clone, Copy, Debug, PartialEq)]
+ pub(super) struct Window {
+     pub(super) lo: u32,
+     pub(super) hi: u32,
+@@ -230,7 +230,7 @@ pub(super) struct Window {
+
+ /// A Gekisou cumulative note score up counting the playing range's combo (7001): its note factor by unit count
+ /// (the last value repeats), its concurrent executions in the window and the executions' starts.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, PartialEq)]
+ pub(super) struct ComboRamp {
+     pub(super) unit: i64,
+     pub(super) max_count: i64,
+diff --git a/crates/ournotes-search/src/search/snaps/fine_view.rs b/crates/ournotes-search/src/search/snaps/fine_view.rs
+index 8dcffbb..c7d0af5 100644
+--- a/crates/ournotes-search/src/search/snaps/fine_view.rs
++++ b/crates/ournotes-search/src/search/snaps/fine_view.rs
+@@ -180,7 +180,7 @@ impl FineView<'_> {
+         rush_masks: Option<&RushMasks>,
+     ) -> i64 {
+         let margin = (self.cand_drift(parts, rush_masks), self.chain());
+-        self.fine_bound_with_eps(power, parts, src, life, scratch, margin, rush_masks)
++        self.fine_bound_with_eps(power, parts, src, life, scratch, margin, rush_masks, false)
+     }
+
+     /// The production caller supplies the certified candidate margin `(drift, chain)`: the absolute drift of the
+@@ -198,6 +198,7 @@ impl FineView<'_> {
+         scratch: &mut Scratch,
+         (drift, chain): (f64, f64),
+         rush_masks: Option<&RushMasks>,
++        reuse_combo: bool,
+     ) -> i64 {
+         if !drift.is_finite() || !chain.is_finite() {
+             return i64::MAX;
+@@ -286,21 +287,21 @@ impl FineView<'_> {
+             std::array::from_fn(|k| (src[k] != 0).then(|| &f.extra[src[k] as usize][k][..]));
+         let extra_v: [Option<&[u8]>; 5] =
+             std::array::from_fn(|k| (src[k] != 0).then(|| &f.extra_v[src[k] as usize][k][..]));
+-        // the candidate's own Gekisou combo factors, from its combo bonus windows
+-        self.fill_combo_factors(parts, scratch);
+-        let gk_g = std::mem::take(&mut scratch.gk_g);
+-        // Combo ramps: each entry reads the factor at the count of the frame it reads (the flat factor where unknown).
+-        scratch.ramp.clear();
+-        scratch.ramp.resize(ne, 0.0);
+-        if let Some(gc) = &f.gcombo {
+-            let reads = RampReads { gc, sums: &scratch.sums, times: &c.times };
+-            for &(k, w) in &scratch.ramp_windows {
+-                let r = &parts[k].ramps[w.ramp as usize - 1];
+-                for e in w.lo as usize..w.hi as usize {
+-                    scratch.ramp[e] += reads.factor(&w, r, e);
++        if !reuse_combo {
++            self.fill_combo_factors(parts, scratch);
++            scratch.ramp.clear();
++            scratch.ramp.resize(ne, 0.0);
++            if let Some(gc) = &f.gcombo {
++                let reads = RampReads { gc, sums: &scratch.sums, times: &c.times };
++                for &(k, w) in &scratch.ramp_windows {
++                    let r = &parts[k].ramps[w.ramp as usize - 1];
++                    for e in w.lo as usize..w.hi as usize {
++                        scratch.ramp[e] += reads.factor(&w, r, e);
++                    }
+                 }
+             }
+         }
++        let gk_g = &scratch.gk_g;
+         // the candidate's rows with a conversion budget
+         scratch.brow.clear();
+         for &sid in src.iter().filter(|&&x| x != 0) {
+@@ -417,7 +418,6 @@ impl FineView<'_> {
+         for (bi, &(sid, r, _)) in scratch.brow.iter().enumerate() {
+             conv += top_sum(&mut scratch.bterms[bi], f.budget[sid as usize][r].1);
+         }
+-        scratch.gk_g = gk_g;
+         if let Some(terms) = scratch.terms.as_mut() {
+             terms.conv = conv;
+             terms.ranked = !f.rank.is_empty();
+@@ -474,7 +474,7 @@ impl JointFineBounds {
+         let mut scratch = Scratch::default();
+         let fine_upper = view.fine_bound(power, parts, src, CandLife::Unknown, &mut scratch, rush_masks);
+         let zero_margin =
+-            view.fine_bound_with_eps(power, parts, src, CandLife::Unknown, &mut scratch, (0.0, 0.0), rush_masks);
++            view.fine_bound_with_eps(power, parts, src, CandLife::Unknown, &mut scratch, (0.0, 0.0), rush_masks, false);
+         let slots: Vec<_> = (0..5)
+             .map(|s| {
+                 let p = parts[s];
+@@ -701,6 +701,51 @@ impl JointFineBounds {
+         )
+     }
+
++    /// Only the combo bonus and ramp inputs may be shared, and only within this team.
++    pub(crate) fn order_caps(
++        &self,
++        power: i64,
++        members: [usize; 5],
++        choices: [usize; 5],
++        scratch: &mut JointScratch,
++    ) -> impl FnMut(&[usize; 5]) -> i64 {
++        let classes: [usize; 5] = std::array::from_fn(|s| self.choice_class(members[s], choices[s]));
++        let by_slot: [&[Contrib; 5]; 5] = std::array::from_fn(|s| &self.contrib[members[s]][classes[s]]);
++        let sources: [u32; 5] = std::array::from_fn(|s| self.fine.src[members[s]][classes[s]]);
++        let unconverted = sources == [0; 5];
++        fn ramps(p: &Contrib, unconverted: bool) -> impl Iterator<Item = &Window> {
++            let windows = p.unconverted.as_ref().filter(|_| unconverted).unwrap_or(&p.windows);
++            windows.iter().filter(|w| w.ramp != 0)
++        }
++        let share = self.fine.gcombo.is_some()
++            && by_slot.iter().all(|parts| {
++                parts[1..].iter().all(|p| {
++                    p.cb == parts[0].cb
++                        && p.ramps == parts[0].ramps
++                        && (p.ramps.is_empty() || ramps(p, unconverted).eq(ramps(&parts[0], unconverted)))
++                })
++            });
++        let view = FineView { coef: &self.coef, fine: &self.fine, chain_extra: self.chain_extra };
++        let mut reuse = false;
++        move |positions| {
++            let parts = std::array::from_fn(|s| &by_slot[s][positions[s]]);
++            let mut src = [0; 5];
++            for s in 0..5 {
++                src[positions[s]] = sources[s];
++            }
++            let margin = (view.cand_drift(parts, None), view.chain());
++            let cap =
++                view.fine_bound_with_eps(power, parts, src, CandLife::Unknown, &mut scratch.0, margin, None, reuse);
++            #[cfg(test)]
++            if reuse {
++                let mut fresh = JointScratch::default();
++                assert_eq!(cap, self.upper(power, members, choices, positions, &mut fresh, None));
++            }
++            reuse = share && cap != i64::MAX;
++            cap
++        }
++    }
++
+     /// The sum of [`JointFineBounds::upper`] (without Rush masks) over performance orders, each of `orders` holding
+     /// the positions of the slots, as one bound (see `order_sums`): None when a slot has a conversion source or the
+     /// bounds are not expected ones. With `below` the bound only needs to decide it (see [`OrderSums::upper`]).
+diff --git a/crates/ournotes-search/src/search/snaps/gk_schedule/combo.rs b/crates/ournotes-search/src/search/snaps/gk_schedule/combo.rs
+index 8356d84..86b81ce 100644
+--- a/crates/ournotes-search/src/search/snaps/gk_schedule/combo.rs
++++ b/crates/ournotes-search/src/search/snaps/gk_schedule/combo.rs
+@@ -41,7 +41,7 @@ const READ_UNKNOWN: u32 = u32::MAX;
+ /// The executions one factor window of a row covers: each one's start frame and the earliest time its first factor
+ /// can be filed at, by that time ascending (`at`); `lo[i]` and `hi[i]` are the least and the greatest start frame
+ /// among the first `i + 1`.
+-#[derive(Clone, Debug, Default)]
++#[derive(Clone, Debug, Default, PartialEq)]
+ pub(crate) struct RampStarts {
+     pub(crate) at: Vec<i64>,
+     pub(crate) lo: Vec<u32>,
+diff --git a/crates/ournotes-sim/src/live/full/combo.rs b/crates/ournotes-sim/src/live/full/combo.rs
+index 46470f1..cfe60a9 100644
+--- a/crates/ournotes-sim/src/live/full/combo.rs
++++ b/crates/ournotes-sim/src/live/full/combo.rs
+@@ -119,22 +119,14 @@ impl ComboCounter {
+         if self.entries[0].time_ms >= t {
+             return Ok(-1);
+         }
+-        let mut hi = n - 1;
+-        if hi < 1 {
+-            return Ok(0);
+-        }
+-        let mut lo = 0usize;
+-        loop {
+-            let mid = lo + (hi - lo).div_ceil(2);
+-            if self.entries[mid].time_ms < t {
+-                lo = mid;
+-            } else {
+-                hi = mid - 1;
+-            }
+-            if lo >= hi {
+-                return Ok(lo as isize);
++        // Frame and note queries usually read the tail, just before a simultaneous group.
++        let start = n.saturating_sub(3);
++        for i in (start..n).rev() {
++            if self.entries[i].time_ms < t {
++                return Ok(i as isize);
+             }
+         }
++        Ok(self.entries[..start].partition_point(|e| e.time_ms < t) as isize - 1)
+     }
+
+     /// The combo the score reads for a note at `t`: the state of the last judgement before `t`.
+@@ -146,3 +138,24 @@ impl ComboCounter {
+         Ok(if i >= 0 { self.states[i as usize].combo } else { 0 })
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn timing_excludes_simultaneous_groups_and_replays_late_breaks() {
++        let mut counter = ComboCounter::new(10);
++        for t in [10, 30, 30, 30, 30, 40] {
++            counter.add_judgement(t, 5).unwrap();
++        }
++        assert_eq!(counter.timing_combo(10).unwrap(), 0);
++        assert_eq!(counter.timing_combo(30).unwrap(), 1);
++        assert_eq!(counter.timing_combo(40).unwrap(), 5);
++        counter.add_judgement(20, 1).unwrap();
++        assert_eq!(counter.timing_combo(20).unwrap(), 1);
++        assert_eq!(counter.timing_combo(30).unwrap(), 0);
++        assert_eq!(counter.timing_combo(31).unwrap(), 4);
++        assert_eq!(counter.timing_combo(41).unwrap(), 5);
++    }
++}
+diff --git a/crates/ournotes-sim/src/live/full/luck_score_bounds/exact_paths.rs b/crates/ournotes-sim/src/live/full/luck_score_bounds/exact_paths.rs
+index 6fffac1..5f603b5 100644
+--- a/crates/ournotes-sim/src/live/full/luck_score_bounds/exact_paths.rs
++++ b/crates/ournotes-sim/src/live/full/luck_score_bounds/exact_paths.rs
+@@ -995,11 +995,14 @@ impl ExactReplay {
+     ) -> Result<&[(i32, Orders)], Error> {
+         let prev = self.prev;
+         let every = first_orders(self.lanes);
+-        let filings = self.filed.earliest();
+         let floor = self.floors.get(self.queries).copied().unwrap_or(i32::MAX).min(to + 1).max(self.base);
+         let later = |filing: Option<i32>| filing.is_none_or(|frame| frame > prev);
++        let forward = to >= prev
++            && later(self.filed.mandatory)
++            && self.filed.partial.iter().all(|&(frame, _)| frame > prev)
++            && self.paths.iter().all(|p| later(p.filed));
+         self.firsts.clear();
+-        if to == prev && filings.iter().all(|&(filing, _)| later(filing)) && self.paths.iter().all(|p| later(p.filed)) {
++        if forward && to == prev {
+             // Nothing to undo or execute.
+             self.work.idle_queries += 1;
+             let drop = (floor - self.base) as usize;
+@@ -1015,7 +1018,48 @@ impl ExactReplay {
+                 self.settle()?;
+             }
+             self.firsts.push((prev + 1, every));
++        } else if forward
++            && to == prev + 1
++            && self.filed.frame(to as usize)?.ops.is_empty()
++            && self.paths.iter().all(|path| !path.switches.iter().any(|&(f, _)| f == to))
++        {
++            // No undo, command or probe switch: every path keeps its class and factor bits.
++            self.firsts.push((to, every));
++            self.observed.clear();
++            for &index in &self.filed.frames[to as usize].notes {
++                let &(ordinary, gekisou) = combos
++                    .get(&self.filed.notes[index].key)
++                    .ok_or_else(|| refuse("note combo observation is missing"))?;
++                let combo = (ordinary.to_bits(), gekisou.to_bits());
++                for path in &self.paths {
++                    self.observed.push((
++                        index,
++                        NoteValue { orders: path.orders, class: path.class, combo, low: path.low, high: path.high },
++                    ));
++                }
++            }
++            self.filed.observe(
++                &mut self.observed,
++                &self.firsts,
++                &mut self.scratch.values,
++                &mut self.scratch.merged_values,
++            )?;
++            self.work.runs += self.paths.len() as u64;
++            self.work.executed_frames += self.paths.len() as u64;
++            for path in &mut self.paths {
++                let drop = ((floor - self.base) as usize).min(path.starts.len());
++                path.starts.drain(..drop);
++                path.sums.drain(..drop);
++                if floor <= to {
++                    path.starts.push(path.class);
++                    path.sums.push([0; FIELDS]);
++                }
++                path.switches.retain(|&(frame, _)| frame >= floor);
++                path.filed = None;
++            }
++            self.settle()?;
+         } else {
++            let filings = self.filed.earliest();
+             self.execute_query(to, floor, &filings, combos)?;
+         }
+         self.base = floor;
+@@ -1654,3 +1698,46 @@ impl ExactReplay {
+         Ok(1 - class)
+     }
+ }
++
++#[test]
++fn forward_note_frame_matches_full_replay_before_and_after_a_partial_rewind() {
++    let mut fast = ExactReplay::new(4, &[(3, vec![])], vec![0, 1, 1, 3], 2).unwrap();
++    let mut full = ExactReplay::new(4, &[(3, vec![])], vec![0, 1, 1, 3], 2).unwrap();
++    let mut combos = FxHashMap::default();
++    combos.insert((1, 0), (1.25, 1.5));
++    combos.insert((1, 1), (1.5, 1.75));
++    for (step, to) in [0, 1, 1, 2].into_iter().enumerate() {
++        for replay in [&mut fast, &mut full] {
++            match step {
++                0 => replay.file_command(0, &FactorCommand { note_mill: 12_345, ..Default::default() }, 1).unwrap(),
++                1 => {
++                    replay.file_note(1, 20, 2, (1, 0)).unwrap();
++                    replay.file_note(1, 20, 1, (1, 1)).unwrap();
++                }
++                3 => replay
++                    .file_command(1, &FactorCommand { time_ms: 19, note_mill: 777, ..Default::default() }, 2)
++                    .unwrap(),
++                _ => {}
++            }
++        }
++        fast.query(to, &combos).unwrap();
++        let floor = full.floors[step];
++        let filings = full.filed.earliest();
++        full.firsts.clear();
++        full.execute_query(to, floor, &filings, &combos).unwrap();
++        full.prev = to;
++        full.filed.clear();
++        assert_eq!(fast.firsts, full.firsts);
++        assert_eq!(fast.paths.len(), full.paths.len());
++        for (a, b) in fast.paths.iter().zip(&full.paths) {
++            assert_eq!(Path::schedule(a, b), Ordering::Equal);
++            assert_eq!(a.orders, b.orders);
++            assert_eq!(a.low.map(f32::to_bits), b.low.map(f32::to_bits));
++            assert_eq!(a.high.map(f32::to_bits), b.high.map(f32::to_bits));
++        }
++        for (a, b) in fast.notes().iter().zip(full.notes()) {
++            assert_eq!(a.revision, b.revision);
++            assert!(a.values.iter().map(NoteValue::bits).eq(b.values.iter().map(NoteValue::bits)));
++        }
++    }
++}
 diff --git a/crates/ournotes-search/tests/frontend_features.rs b/crates/ournotes-search/tests/frontend_features.rs
-index 1030af9..f6cffc1 100644
+index 1030af9..444b8fd 100644
 --- a/crates/ournotes-search/tests/frontend_features.rs
 +++ b/crates/ournotes-search/tests/frontend_features.rs
-@@ -1000,6 +1000,187 @@ fn arena_sections_priority_search() {
+@@ -1000,6 +1000,189 @@ fn arena_sections_priority_search() {
      assert!(sp.all_win.is_some());
      assert!(sp.metrics.is_some());
      assert!(sp.baseline_metrics.is_some());
 +
-+    // Base score excludes the rank bonus: compare with the same team's rank-1 and rank-5 expected scores.
++    // Later ranges can include earlier bonuses, so rank-1 and rank-5 totals are not linear in the percentage.
 +    let layout = res.teams[0].layout.clone();
 +    let mut score_req = json!({
 +        "format": "ournotes-deck.recommendation-request/2",
@@ -1273,23 +1761,25 @@ index 1030af9..f6cffc1 100644
 +        },
 +        "limits": {"timeLimitMs": null}
 +    });
-+    let expected_score = |req: &Value| -> f64 {
-+        let ans = recommend_account(&data, &account.to_string(), &req.to_string(), None);
++    let expected_score = |input: &DeckData, req: &Value| -> f64 {
++        let ans = recommend_account(input, &account.to_string(), &req.to_string(), None);
 +        assert_eq!(ans.status, Status::Ok, "{:?}", ans.errors);
-+        let value = ans.result.as_ref().unwrap().teams[0].value.as_ref().unwrap();
-+        let fraction = value.exact.as_ref().expect("exact expected score");
++        let team = &ans.result.as_ref().unwrap().teams[0];
++        assert_eq!(team.layout.members, layout.members);
++        assert_eq!(team.layout.snaps, layout.snaps);
++        let fraction = team.value.as_ref().unwrap().exact.as_ref().expect("exact expected score");
 +        fraction.numerator.parse::<f64>().unwrap() / fraction.denominator.parse::<f64>().unwrap()
 +    };
-+    let rank1 = expected_score(&score_req);
++    let mut no_bonus = data.clone();
++    for row in &mut no_bonus.master.gekisou_ranking_score_bonuses {
++        row.score_bonus_percent = 0;
++    }
++    let expected_base = expected_score(&no_bonus, &score_req);
++    let rank1 = expected_score(&data, &score_req);
 +    score_req["goal"]["rank"] = json!(5);
-+    let rank5 = expected_score(&score_req);
-+    // Fixture percentages are 25/20/15/10/5 for ranks 1..5: base = rank5 - (rank1 - rank5) / 4.
-+    let expected_base = rank5 - (rank1 - rank5) / 4.0;
-+    assert!(
-+        (sp.base_mean - expected_base).abs() < 10.0,
-+        "base_mean {} should exclude the rank bonus (expected {expected_base})",
-+        sp.base_mean
-+    );
++    let rank5 = expected_score(&data, &score_req);
++    assert!(rank1 > rank5 && rank5 > expected_base);
++    assert!((sp.base_mean - expected_base).abs() < 1e-6, "{} != {expected_base}", sp.base_mean);
 +    assert!((sp.total_mean - (sp.base_mean + sp.bonus_mean)).abs() < 1e-6);
 +
 +    // Declared placements do not describe the section objective: they are normalized away.
