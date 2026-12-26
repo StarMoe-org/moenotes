@@ -1,4 +1,4 @@
-import deckRuntime from "../../public/deck/search-8f4fa79412af/runtime.json";
+import deckRuntime from "../../public/deck/search-897d5afa6daf/runtime.json";
 import { buildEnvOrigin } from "./build-env";
 import { gameUiSources } from "./game-ui";
 

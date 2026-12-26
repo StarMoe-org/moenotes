@@ -15,7 +15,7 @@ test("the engine notice identifies the override or the pinned solver in the guid
   expect(html).toContain(`href="https://example.invalid/ournotes-deck/tree/${model.commit}"`);
   expect(html).not.toContain("Haneoka");
   const guide = renderToStaticMarkup(<DeckEngineNotice locale="en-US" />);
-  expect(guide).toContain("ournotes-deck · search-8f4fa79412af");
+  expect(guide).toContain("ournotes-deck · search-897d5afa6daf");
   expect(guide).not.toContain("Haneoka");
   expect(guide).not.toContain("Loading");
   expect(t("en-US", "deckShare.engineFooter", { name: model.name, commit: model.commit.slice(0, 8) })).toContain("ournotes-deck · 1234abcd");

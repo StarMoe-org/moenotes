@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { assetConfig } from "../src/config/assets";
@@ -84,6 +84,23 @@ async function fixture(options: { data?: unknown; glue?: Parameters<typeof synth
   return { files, init, runtime, deckSha };
 }
 
+async function chartFixture() {
+  const data = catalogueData();
+  const masterOverlayUrl = `${BASE}/overlay`, chartsOverlayUrl = `${BASE}/charts`;
+  const master = { MasterLiveMusicScore: {
+    columns: ["_id", "_musicScoreTextFileName"], rows: [[10011102, "missing"], [10011103, "existing"]],
+  } };
+  const chart = { scoreId: 10011102, durationMs: 12345 };
+  const withMaster = { ...data, master: { ...data.master, ...master } };
+  const withCharts = { ...withMaster, charts: [...data.charts, chart],
+    provenance: { ...data.provenance, replay: { musicLengthsMs: { "10011102": 12345 } } } };
+  const chartsSha = await digest(encode(withCharts));
+  const { files, init } = await fixture({ data, glue: { datasetId: chartsSha } });
+  files.set(masterOverlayUrl, encode({ format: "moenotes.deck-master-overlay/1", master, chartsOverlayUrl }));
+  files.set(`${chartsOverlayUrl}?ids=10011102`, encode({ format: "moenotes.deck-chart-overlay/1", charts: [chart] }));
+  return { init: { ...init, masterOverlayUrl }, files, chartsSha, masterSha: await digest(encode(withMaster)) };
+}
+
 type Message = Record<string, unknown>;
 function core(files: Map<string, Uint8Array>, overrides: Record<string, unknown> = {}) {
   const posted: Message[] = [], requested: string[] = [];
@@ -98,6 +115,68 @@ const run = (jobId: string, inputRevision: number, request: Record<string, unkno
   ({ type: "run", jobId, inputRevision, accountJson, requestJson: JSON.stringify(request), progressIntervalMs: 250 });
 
 describe("deck Worker core", () => {
+  test("loads the verified engine during the master request and fetches missing charts before the engine resolves", async () => {
+    const { init, files, chartsSha } = await chartFixture();
+    const engineStarted = Promise.withResolvers<void>(), releaseEngine = Promise.withResolvers<void>();
+    const masterRequested = Promise.withResolvers<void>(), releaseMaster = Promise.withResolvers<void>();
+    const chartRequested = Promise.withResolvers<string>();
+    const { worker, posted } = core(files, {
+      fetch: async (url: string) => {
+        if (url === init.masterOverlayUrl) {
+          masterRequested.resolve();
+          await releaseMaster.promise;
+        }
+        if (url.startsWith(`${BASE}/charts`)) chartRequested.resolve(url);
+        return new Response(files.get(url)!.slice());
+      },
+      loadSolver: async (bytes: Parameters<typeof loadDeckSolverModule>[0]) => {
+        engineStarted.resolve();
+        await releaseEngine.promise;
+        return loadDeckSolverModule(bytes);
+      },
+    });
+    const pending = worker.handle(init);
+    await Promise.all([masterRequested.promise, engineStarted.promise]);
+    releaseMaster.resolve();
+    expect(await chartRequested.promise).toBe(`${BASE}/charts?ids=10011102`);
+    expect(posted).toHaveLength(0);
+    releaseEngine.resolve();
+    await pending;
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ type: "ready", datasetId: chartsSha });
+    expect((posted[0]!.catalog as DeckDataCatalog).musics.find(row => row.id === 100111)?.difficulties).toEqual(["easy", "hard", "expert"]);
+  });
+
+  test("rejected candidates fall back from hydrated charts to master only and then to the verified data", async () => {
+    const { init, files, chartsSha, masterSha } = await chartFixture();
+    const attempted: string[] = [];
+    const { worker, posted } = core(files, { loadSolver: async () => class {
+      datasetId: string;
+      constructor(_bytes: Uint8Array, { datasetId }: { datasetId: string }) {
+        attempted.push(datasetId);
+        if (datasetId !== init.deckDataSha256) throw new Error("unsupported overlay");
+        this.datasetId = datasetId;
+      }
+    } });
+    await worker.handle(init);
+    expect(attempted).toEqual([chartsSha, masterSha, init.deckDataSha256]);
+    expect(posted[0]).toMatchObject({ type: "ready", datasetId: init.deckDataSha256, catalog: CATALOG });
+  });
+
+  test("an engine failure is reported once without waiting for a late overlay failure", async () => {
+    const { files, init } = await fixture();
+    const masterOverlayUrl = `${BASE}/overlay`, overlay = Promise.withResolvers<Response>();
+    const { worker, posted } = core(files, {
+      fetch: async (url: string) => url === masterOverlayUrl ? overlay.promise : new Response(files.get(url)!.slice()),
+      loadSolver: async () => { throw new Error("module failed"); },
+    });
+    await worker.handle({ ...init, masterOverlayUrl });
+    expect(posted).toEqual([{ type: "failed", code: "init", message: "Engine: module failed" }]);
+    overlay.reject(new Error("offline"));
+    await tick();
+    expect(posted).toHaveLength(1);
+  });
+
   test("live tables override published rows and missing-table defaults never erase them", async () => {
     const empty = { columns: ["_id"], rows: [] };
     const published = { columns: ["_id"], rows: [[10]] };
@@ -239,13 +318,19 @@ describe("deck Worker core", () => {
     const body = changed.files.get(changed.init.deckDataUrl)!.slice();
     body[body.length - 2] ^= 1;
     changed.files.set(changed.init.deckDataUrl, body);
-    const hash = core(changed.files);
+    const loadSolver = mock(loadDeckSolverModule);
+    const hash = core(changed.files, { loadSolver });
     await hash.worker.handle(changed.init);
     expect(hash.posted).toEqual([{ type: "failed", code: "integrity", message: expect.stringContaining("deck data: SHA-256") }]);
 
-    const sized = await fixture(), size = core(sized.files);
+    const sized = await fixture(), size = core(sized.files, { loadSolver });
     await size.worker.handle({ ...sized.init, wasmBytes: sized.init.wasmBytes + 1 });
     expect(size.posted).toEqual([{ type: "failed", code: "integrity", message: expect.stringContaining("engine WASM: 8 bytes") }]);
+
+    const glue = core(sized.files, { loadSolver });
+    await glue.worker.handle({ ...sized.init, glueSha256: "0".repeat(64) });
+    expect(glue.posted).toEqual([{ type: "failed", code: "integrity", message: expect.stringContaining("engine glue: SHA-256") }]);
+    expect(loadSolver).not.toHaveBeenCalled();
   });
 
   test("a solver that reports another dataset is an integrity failure", async () => {
@@ -255,9 +340,11 @@ describe("deck Worker core", () => {
   });
 
   test("deck data of another model commit is an identity failure; a null commit skips the check", async () => {
-    const { files, init } = await fixture({ commit: "ffff0000" }), mismatch = core(files);
+    const loadSolver = mock(loadDeckSolverModule);
+    const { files, init } = await fixture({ commit: "ffff0000" }), mismatch = core(files, { loadSolver });
     await mismatch.worker.handle(init);
     expect(mismatch.posted).toEqual([{ type: "failed", code: "identity", message: expect.stringContaining("model 0123abcd") }]);
+    expect(loadSolver).not.toHaveBeenCalled();
     const skipped = core(files);
     await skipped.worker.handle({ ...init, modelCommit: null });
     expect(skipped.posted[0]).toMatchObject({ type: "ready" });
@@ -617,8 +704,8 @@ describe("deck Worker protocol and files", () => {
 
   test("the site ships its Worker with the pinned ournotes-deck engine", () => {
     expect(assetConfig.deck.workerUrl).toBe("/deck/deck-worker.js");
-    expect(assetConfig.deck.recommendEngine).toBe("/deck/search-8f4fa79412af/runtime.json");
-    expect(readdirSync(runtimeDir)).toContain("search-8f4fa79412af");
+    expect(assetConfig.deck.recommendEngine).toBe("/deck/search-897d5afa6daf/runtime.json");
+    expect(readdirSync(runtimeDir)).toContain("search-897d5afa6daf");
     expect(readFileSync(path.join(runtimeDir, "deck-worker.js"), "utf8")).toContain("import('./deck-worker-core.mjs')");
   });
 

@@ -208,6 +208,18 @@ export function createDeckWorkerCore({
     if (commit !== expected) throw new Failure('identity', 'The deck data names model ' + String(commit) + ', expected ' + expected);
   }
 
+  async function downloadVerifiedFiles(message) {
+    const [deckData, wasm, glue] = await Promise.all(FILES.map(([name, label]) => download(message, name, label)));
+    const data = readDeckData(deckData);
+    if (message.modelCommit !== null) checkModelCommit(data, message.modelCommit);
+    return { deckData, data, wasm, glue };
+  }
+
+  async function loadEngine({ glue, wasm }) {
+    try { return await loadSolver({ glue, wasm }); }
+    catch (error) { throw new Failure('init', 'Engine: ' + describe(error)); }
+  }
+
   function capabilities(created) {
     if (typeof created.capabilities !== 'function') return null;
     const value = created.capabilities();
@@ -276,6 +288,33 @@ export function createDeckWorkerCore({
     return { charts, musicLengthsMs };
   }
 
+  async function prepareDeckData(message, verifiedFiles) {
+    const [{ deckData, data }, overlay] = await Promise.all([verifiedFiles, downloadOverlay(message.masterOverlayUrl)]);
+    const baseMaster = record(data.master) ? data.master : {};
+    // Older regions can lack new tables. A published table takes precedence over its empty default.
+    const master = overlay ? { ...(record(overlay.masterDefaults) ? overlay.masterDefaults : {}), ...baseMaster, ...overlay.master } : baseMaster;
+    const baseCharts = Array.isArray(data.charts) ? data.charts : [];
+    const chartsOverlayUrl = message.chartsOverlayUrl ?? overlay?.chartsOverlayUrl;
+    const missingScoreIds = typeof chartsOverlayUrl === 'string' && chartsOverlayUrl ? findMissingChartScoreIds(master, baseCharts) : [];
+    const candidates = [];
+    if (missingScoreIds.length > 0) {
+      const hydrated = await downloadMissingCharts(chartsOverlayUrl, message.masterOverlayUrl, missingScoreIds);
+      if (hydrated.charts.length > 0) {
+        const provenance = record(data.provenance) ? data.provenance : {};
+        const replay = record(provenance.replay) ? provenance.replay : {};
+        const lengths = record(replay.musicLengthsMs) ? replay.musicLengthsMs : {};
+        candidates.push({
+          ...data,
+          provenance: { ...provenance, replay: { ...replay, musicLengthsMs: { ...lengths, ...hydrated.musicLengthsMs } } },
+          master,
+          charts: [...baseCharts, ...hydrated.charts],
+        });
+      }
+    }
+    if (overlay) candidates.push({ ...data, master });
+    return { deckData, data, candidates };
+  }
+
   async function tryCreateCandidateSolver(DeckSolver, candidateData) {
     try {
       const mergedBytes = new TextEncoder().encode(JSON.stringify(candidateData));
@@ -304,70 +343,26 @@ export function createDeckWorkerCore({
     initKey = key;
     const started = now();
     try {
-      const [[deckData, wasm, glue], overlay] = await Promise.all([
-        Promise.all(FILES.map(([name, label]) => download(message, name, label))),
-        downloadOverlay(message.masterOverlayUrl),
+      const verifiedFiles = downloadVerifiedFiles(message);
+      const [DeckSolver, { deckData, data, candidates }] = await Promise.all([
+        verifiedFiles.then(loadEngine),
+        prepareDeckData(message, verifiedFiles),
       ]);
-      const data = readDeckData(deckData);
-      if (message.modelCommit !== null) checkModelCommit(data, message.modelCommit);
-      let DeckSolver;
-      try { DeckSolver = await loadSolver({ glue, wasm }); }
-      catch (error) { throw new Failure('init', 'Engine: ' + describe(error)); }
-
-      const baseMaster = record(data.master) ? data.master : {};
-      // Older regions can lack new tables. A published table takes precedence over its empty default.
-      const mergedMaster = overlay ? { ...(record(overlay.masterDefaults) ? overlay.masterDefaults : {}), ...baseMaster, ...overlay.master } : baseMaster;
-      const baseCharts = Array.isArray(data.charts) ? data.charts : [];
-      const chartsOverlayUrl = message.chartsOverlayUrl ?? (record(overlay) && typeof overlay.chartsOverlayUrl === 'string' ? overlay.chartsOverlayUrl : undefined);
-      const missingScoreIds = chartsOverlayUrl ? findMissingChartScoreIds(mergedMaster, baseCharts) : [];
-      const hydrated = missingScoreIds.length > 0
-        ? await downloadMissingCharts(chartsOverlayUrl, message.masterOverlayUrl, missingScoreIds)
-        : { charts: [], musicLengthsMs: {} };
 
       let created = null;
       let expectedDatasetId = message.deckDataSha256;
       let activeData = data;
-
-      if (hydrated.charts.length > 0) {
-        const baseProvenance = record(data.provenance) ? data.provenance : {};
-        const baseReplay = record(baseProvenance.replay) ? baseProvenance.replay : {};
-        const baseLengths = record(baseReplay.musicLengthsMs) ? baseReplay.musicLengthsMs : {};
-        const withCharts = await tryCreateCandidateSolver(DeckSolver, {
-          ...data,
-          provenance: {
-            ...baseProvenance,
-            replay: {
-              ...baseReplay,
-              musicLengthsMs: { ...baseLengths, ...hydrated.musicLengthsMs },
-            },
-          },
-          master: mergedMaster,
-          charts: [...baseCharts, ...hydrated.charts],
-        });
-        if (withCharts) {
-          created = withCharts.solver;
-          expectedDatasetId = withCharts.datasetId;
-          activeData = withCharts.data;
-        }
+      for (const candidateData of candidates) {
+        const candidate = await tryCreateCandidateSolver(DeckSolver, candidateData);
+        if (!candidate) continue;
+        created = candidate.solver;
+        expectedDatasetId = candidate.datasetId;
+        activeData = candidate.data;
+        break;
       }
-
-      if (!created && overlay) {
-        const withMasterOnly = await tryCreateCandidateSolver(DeckSolver, {
-          ...data,
-          master: mergedMaster,
-        });
-        if (withMasterOnly) {
-          created = withMasterOnly.solver;
-          expectedDatasetId = withMasterOnly.datasetId;
-          activeData = withMasterOnly.data;
-        }
-      }
-
       if (!created) {
         try { created = new DeckSolver(new Uint8Array(deckData), { datasetId: message.deckDataSha256 }); }
         catch (error) { throw new Failure('init', 'DeckSolver: ' + describe(error)); }
-        expectedDatasetId = message.deckDataSha256;
-        activeData = data;
       }
 
       const catalog = dataCatalog(activeData);
