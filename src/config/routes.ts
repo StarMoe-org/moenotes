@@ -445,6 +445,21 @@ export const routeRegistry = [
         keywords: ["chart", "score", "preview", "3d", "player"],
       },
       {
+        id: "live-play",
+        path: "/tools/live-play",
+        labelKey: "nav.items.livePlay",
+        component: "live-play",
+        seo: {
+          titleKey: "seo.livePlay.title",
+          descriptionKey: "seo.livePlay.description",
+          keywords: ["Our Notes simulator", "play Our Notes in browser", "BanG Dream rhythm game online", "Our Notes chart practice"],
+          sitemap: { priority: 0.5, changefreq: "weekly" },
+        },
+        nav: { order: 35, icon: "music" },
+        searchable: true,
+        keywords: ["play", "live", "simulator", "practice", "rhythm"],
+      },
+      {
         // rankd's copy of each song's high-score ranking, fetched in the browser (`?music=` picks the song).
         id: "music-ranking",
         path: "/tools/music-ranking",

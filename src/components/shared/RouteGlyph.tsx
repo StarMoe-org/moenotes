@@ -33,6 +33,7 @@ const routePaths: Record<string, ReactNode> = {
   music: <><path d="M3.5 6h10M3.5 11h10M3.5 16h6"/><path d="M18.5 17.5V5l2.5-.8"/><circle cx="16.5" cy="17.5" r="2"/></>,
   "chart-data": <><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="m12 17 4.2-5.2"/><path d="M3.5 17h2.5M18 17h2.5M12 8.5V11M6.2 11.2l1.6 1.4M17.8 11.2l-1.6 1.4"/><path d="M7 20.5h10"/></>,
   "chart-preview": <><path d="M9.5 4h5L20 20H4z"/><path d="M12 4v16M7.2 12h9.6"/></>,
+  "live-play": <><path d="M9 4h6l5 16H4z"/><path d="M6 15h12M10 11l4-2.5"/></>,
   "music-ranking": <><path d="M8 3.5h8V9a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5a2.5 2.5 0 0 0 2.7 3.8M16 5.5h2.5a2.5 2.5 0 0 1-2.7 3.8"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/></>,
   "guess-music": <><circle cx="10" cy="12" r="7"/><path d="M8 10a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2v.5M10 16h.01"/><path d="M19 6v8"/><circle cx="17.5" cy="15" r="2"/></>,
   events: <><path d="M5 21V3"/><path d="M5 4h13l-2.8 4.5L18 13H5"/></>,

@@ -8,6 +8,7 @@ import LevelSwitch from "@/components/shared/LevelSwitch";
 import RewardChip from "@/components/shared/RewardChip";
 import { getMusicRankingHref } from "@/lib/game-api/links";
 import { getChartPreviewHref } from "@/lib/music/chart-preview";
+import { getLivePlayHref } from "@/lib/music/live-player";
 import type { MusicViewModel, SongDifficultyModel } from "@/lib/music/data";
 import { MUSIC_DIFFICULTIES, type MusicDifficulty } from "@/lib/music/difficulty";
 import type { GekisoTimingSegment, PerfectTimingEntry } from "@/lib/music/gekiso-timing";
@@ -165,6 +166,10 @@ export default function MusicChartPanel({ locale, song, metrics, status, comboTi
           <a href={getChartPreviewHref(locale, { musicId: song.id, difficulty })} className={linkButton}>
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
             {t(locale, "music.chart.openPreview", { difficulty: difficultyLabel(difficulty) })}
+          </a>
+          <a href={getLivePlayHref(locale, { musicId: song.id, difficulty })} className={linkButton}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4h6l5 16H4z" /><path d="M6 15h12" /></svg>
+            {t(locale, "music.playLabel", { difficulty: difficultyLabel(difficulty) })}
           </a>
           <a href={getMusicRankingHref(locale, song.id)} className={linkButton}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /></svg>

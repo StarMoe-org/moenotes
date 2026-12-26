@@ -24,6 +24,7 @@ describe("navigation group membership", () => {
       // A music page that lives under /tools still belongs to the music group, not the tools group.
       ["/tools/chart-data", "musics"],
       ["/tools/chart-preview", "musics"],
+      ["/tools/live-play", "musics"],
       ["/tools/music-ranking", "musics"],
       ["/tools", "tools"],
       ["/tools/live2d", "tools"],

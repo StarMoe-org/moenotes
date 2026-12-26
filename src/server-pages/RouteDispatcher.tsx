@@ -52,6 +52,7 @@ import {
   AssetViewerServerPage,
   ChartDataServerPage,
   ChartPreview3DServerPage,
+  LivePlayServerPage,
   DeckGuideServerPage,
   DeckWorkspaceServerPage,
   DesignSystemServerPage,
@@ -359,6 +360,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <ChartPreview3DServerPage locale={locale} />
+        </>
+      );
+    case "live-play":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <LivePlayServerPage locale={locale} />
         </>
       );
     case "live2d-viewer":

@@ -35,6 +35,14 @@ export const assetConfig = {
    */
   chartSite: (process.env.PUBLIC_CHART_SITE || "https://assets.bdon.moe/chart-site").replace(/\/+$/, ""),
   /**
+   * The playable live (docs/live-play.md): `site` is the NotesSL web build, `assets` the game's asset files it reads,
+   * laid out as on the game's CDN, which itself answers no other site.
+   */
+  livePlayer: {
+    site: (process.env.PUBLIC_LIVE_PLAYER_SITE || "https://storage.bdon.moe/moenotes/live-player").replace(/\/+$/, ""),
+    assets: (process.env.PUBLIC_LIVE_PLAYER_ASSETS || "https://storage.bdon.moe/moenotes/live-assets").replace(/\/+$/, ""),
+  },
+  /**
    * The story site (stories.json + stories/<advId>.json + models/ + assets/), built by the story-site workflow of
    * StarMoe-org/nnnotes into the storage bucket; see docs/story-player.md.
    */

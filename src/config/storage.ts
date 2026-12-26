@@ -17,6 +17,7 @@ export const storageKeys = {
   scrollPrefix: "moenotes:scroll:",
   assetCacheBypass: "moenotes:asset-cache-bypass",
   chartLiveSettings: "moenotes:chart-live-settings",
+  livePlaySettings: "moenotes:live-play-settings",
   storyPlayerVolumes: "moenotes:story-player-volumes",
   newsSeen: "moenotes:news-seen",
   homeLayout: "moenotes:home-layout:v1",
