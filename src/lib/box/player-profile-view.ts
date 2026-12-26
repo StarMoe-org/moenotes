@@ -46,6 +46,16 @@ export interface PlayerProfileLabels {
   unknown: string; owned: string; notOwned: string; history: string; review: string;
   unavailable: string; catalogVersion: string;
 }
+/** Where an issue jump opens the player growth panel; `fieldKey` scrolls to and highlights that field. */
+export interface PlayerIssueFocus {
+  area: "vip" | "characters" | "bandItems" | "memory";
+  fieldKey?: string;
+}
+/** A player growth section and field to reveal when the panel opens. */
+export interface PlayerProfileFocus {
+  section: PlayerProfileGroupView["section"];
+  fieldKey?: string;
+}
 /** A display-only projection: account snapshots and local Box facts can share this panel. */
 export interface PlayerProfilePanelProps {
   server: GameServer;
@@ -55,6 +65,7 @@ export interface PlayerProfilePanelProps {
   groups: readonly PlayerProfileGroupView[];
   labels: PlayerProfileLabels;
   showTitle?: boolean;
+  focus?: PlayerProfileFocus | null;
   onChange?: (key: string, value: number | string | null) => void;
   onPresenceChange?: (key: string, value: "owned" | "not-owned" | null) => void;
   footer?: ReactNode | ((section: PlayerProfileGroupView["section"] | undefined) => ReactNode);

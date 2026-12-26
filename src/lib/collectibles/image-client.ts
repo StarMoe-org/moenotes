@@ -11,21 +11,47 @@ export function imageFileName(url: string, fallback: string): string {
   return name ? decodeURIComponent(name) : fallback;
 }
 
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export async function downloadImage(url: string, fileName: string): Promise<void> {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(String(response.status));
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
+    triggerBlobDownload(await response.blob(), fileName);
   } catch {
     window.open(url, "_blank", "noopener");
+  }
+}
+
+/** Fetches all parts concurrently before triggering downloads so multi-part assets avoid staggered gesture loss. */
+export async function downloadFiles(items: ReadonlyArray<{ url: string; fileName: string }>): Promise<void> {
+  if (items.length <= 1) {
+    if (items[0]) await downloadImage(items[0].url, items[0].fileName);
+    return;
+  }
+  const results = await Promise.all(
+    items.map(async (item) => {
+      try {
+        const response = await fetch(item.url);
+        if (!response.ok) throw new Error(String(response.status));
+        return { ...item, blob: await response.blob() };
+      } catch {
+        return { ...item, blob: null };
+      }
+    }),
+  );
+  for (const item of results) {
+    if (item.blob) triggerBlobDownload(item.blob, item.fileName);
+    else window.open(item.url, "_blank", "noopener");
   }
 }
 

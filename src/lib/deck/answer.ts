@@ -523,17 +523,32 @@ export function challengeWorth(answer: DeckAnswer, cost: number): ChallengeWorth
 /** A solver answer whose WASM ran out of memory: the message the page shows instead of a generic crash. */
 export const isOutOfMemory = (message: string): boolean => /out of memory|memory access out of bounds|allocation|RangeError.*memory/i.test(message);
 
+/** The player growth areas an issue can point at. */
+export type DeckPlayerIssueArea = "characters" | "bandItems" | "memory";
+
 /** What an issue asks of the user. */
 export type DeckIssueTarget =
   | { kind: "card"; cardKind: CardKind; masterId: string; field: CardFieldName | null; card: BoxCard | null }
   | { kind: "vip" }
-  | { kind: "player"; area: "characters" | "bandItems" | "memory" }
+  | { kind: "player"; area: DeckPlayerIssueArea; fieldKey?: string }
   | { kind: "request" }
   | { kind: "other" };
 
 const CARD_FIELDS: Readonly<Record<string, CardFieldName>> = {
   _exp: "level", _awakeCount: "awake", _rank: "rank", _liveSkillLevel: "liveSkillLevel", _performanceSkillLevel: "gekisouSkillLevel",
 };
+
+/** The player growth field an issue names, when its message carries one. */
+function playerIssueFieldKey(area: DeckPlayerIssueArea, message: string): string | undefined {
+  if (area === "memory") return "memory";
+  if (area === "bandItems") {
+    const id = /band item _masterId (\d+)/.exec(message)?.[1] ?? /band item (\d+) is not listed/.exec(message)?.[1];
+    return id ? `bandItem.${id}` : undefined;
+  }
+  const id = /character _masterId (\d+)/.exec(message)?.[1]
+    ?? /characters (\d+)/.exec(message)?.[1];
+  return id ? `characterRank.${id}` : undefined;
+}
 
 /**
  * Map an issue back to the Box: a card (by the `_masterId` the message names, the list the path names and the field
@@ -551,18 +566,23 @@ export function issueTarget(issue: DeckIssue, box: CardBox | null): DeckIssueTar
     const card = box?.cards.find(item => item.kind === cardKind && item.identity.value === masterId) ?? null;
     return { kind: "card", cardKind, masterId, field: cardKind === "snap" && (field === "awake" || field === "liveSkillLevel" || field === "gekisouSkillLevel") ? null : field, card };
   }
-  if (path.startsWith("_player._characters")) return { kind: "player", area: "characters" };
-  if (path.startsWith("_player._bandItems")) return { kind: "player", area: "bandItems" };
-  if (path.startsWith("_player._memory")) return { kind: "player", area: "memory" };
+  if (path.startsWith("_player._characters")) return playerTarget("characters", issue.message);
+  if (path.startsWith("_player._bandItems")) return playerTarget("bandItems", issue.message);
+  if (path.startsWith("_player._memory")) return playerTarget("memory", issue.message);
   if (path === "request" || /^(goal|metric|aggregation|constraints|eventIds|eventContext|room|limits|k)\b/.test(path)) return { kind: "request" };
   return { kind: "other" };
+}
+
+function playerTarget(area: DeckPlayerIssueArea, message: string): DeckIssueTarget {
+  const fieldKey = playerIssueFieldKey(area, message);
+  return { kind: "player", area, ...(fieldKey ? { fieldKey } : {}) };
 }
 
 /** Issues grouped for the page: per card (in Box order), then VIP, player areas, the request and the rest. */
 export interface DeckIssueGroups {
   cards: { card: BoxCard | null; cardKind: CardKind; masterId: string; fields: CardFieldName[]; issues: DeckIssue[] }[];
   vip: DeckIssue[];
-  player: { area: "characters" | "bandItems" | "memory"; issues: DeckIssue[] }[];
+  player: { area: DeckPlayerIssueArea; fieldKey?: string; issues: DeckIssue[] }[];
   request: DeckIssue[];
   other: DeckIssue[];
 }
@@ -578,7 +598,8 @@ export function groupIssues(answer: DeckAnswer, box: CardBox | null): DeckIssueG
     } else if (target.kind === "vip") groups.vip.push(issue);
     else if (target.kind === "player") {
       let entry = groups.player.find(item => item.area === target.area);
-      if (!entry) groups.player.push(entry = { area: target.area, issues: [] });
+      if (!entry) groups.player.push(entry = { area: target.area, ...(target.fieldKey ? { fieldKey: target.fieldKey } : {}), issues: [] });
+      else if (!entry.fieldKey && target.fieldKey) entry.fieldKey = target.fieldKey;
       entry.issues.push(issue);
     } else if (target.kind === "request") groups.request.push(issue);
     else groups.other.push(issue);

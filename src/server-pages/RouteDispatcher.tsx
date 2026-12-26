@@ -46,7 +46,7 @@ import {
   StoryDetailServerPage,
   SupportCardDetailServerPage,
 } from "@/server-pages/DetailServerPages";
-import BlogServerPage from "@/server-pages/BlogServerPage";
+import BlogServerPage, { BlogDetailServerPage } from "@/server-pages/BlogServerPage";
 import HomeServerPage from "@/server-pages/HomeServerPage";
 import {
   AssetViewerServerPage,
@@ -99,6 +99,8 @@ export default async function RouteDispatcher({
           <BlogServerPage locale={locale} />
         </>
       );
+    case "blog-detail":
+      return <BlogDetailServerPage locale={locale} pathname={pathname} paramId={paramId} />;
     case "about":
       return (
         <>

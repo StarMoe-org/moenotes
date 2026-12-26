@@ -335,7 +335,7 @@ describe("Shared Arena aggregate answer parsing and UI rendering", () => {
         onOpenSongPicker={() => {}}
       />,
     );
-    expect(controlsHtml).toContain("竞技场规则来源");
+    expect(controlsHtml).toContain("激奏舞台规则来源");
     expect(controlsHtml).toContain("LUCK / LUCK / LUCK");
     expect(controlsHtml).toContain("5 曲共用一队");
     expect(controlsHtml).toContain("候选曲池（1/5）");

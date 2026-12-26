@@ -80,8 +80,8 @@ export function buildDeckChartsOverlayUrl(
 
 /** The published data offers no recommendation runtime; retrying does not help until the data is published again. */
 export type DeckRuntimeUnavailableReason = "no-replay" | "no-deck-data" | "no-recommend-engine" | "model-mismatch";
-/** Reading the published data failed: transport, a SHA-256 or size mismatch, or a file this version cannot read. */
-export type DeckRuntimeFailureCode = "network" | "integrity" | "format";
+/** Reading the published data failed: transport, a deadline, a SHA-256 or size mismatch, or a file this version cannot read. */
+export type DeckRuntimeFailureCode = "network" | "integrity" | "format" | "timeout";
 export type DeckRuntimeResolution =
   | { status: "available"; runtime: DeckSolverRuntime }
   | { status: "unavailable"; server: DeckServer; reason: DeckRuntimeUnavailableReason; message: string }

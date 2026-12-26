@@ -309,12 +309,23 @@ const OURNOTES_TABLE_SPECS: Readonly<Record<string, DeckTableSpec>> = {
   MasterArenaLeagueRegulation: {
     columns: ["_id", "_leagueId", "_liveMusicType", "_gekisouMission1", "_gekisouMission2", "_gekisouMission3", "_startAt", "_endAt"],
   },
-  MasterTryMusic: { columns: ["_id", "_eventId", "_liveMusicId", "_liveMusicType"] },
+  MasterTryMusic: {
+    columns: ["_id", "_eventId", "_liveMusicId", "_liveMusicType"],
+    optionalColumns: ["_startAt", "_endAt"],
+  },
   MasterTryMission: {
     columns: [
-      "_id", "_eventId", "_missionType", "_level", "_tryType", "_achievementCount", "_value", "_isEx", "_isTryMusicOnly",
-      "_isAssistDisallowed", "_liveMusicType", "_useMusicDifficulty", "_musicDifficulty", "_musicLevel", "_notesJudgement",
-      "_bandId", "_musicId", "_rewardEventPoint", "_priority",
+      "_id", "_eventId", "_missionType", "_descriptionTextId", "_level", "_tryType", "_achievementCount", "_value",
+      "_isEx", "_isTryMusicOnly", "_isAssistDisallowed", "_liveMusicType", "_useMusicDifficulty", "_musicDifficulty",
+      "_musicLevel", "_notesJudgement", "_bandId", "_missionRewardIds", "_rewardEventPoint",
+    ],
+  },
+  MasterGekisouLiveRankingEventPoint: { columns: ["_id", "_eventGroup", "_ranking", "_value"] },
+  MasterMissionLiveStage: {
+    columns: [
+      "_id", "_missionLiveChapterId", "_stage", "_musicId",
+      "_characterIds", "_cardTypes", "_liveMusicType",
+      "_gekisouMission1", "_gekisouMission2", "_gekisouMission3",
     ],
   },
 };

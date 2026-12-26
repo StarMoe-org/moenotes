@@ -54,7 +54,9 @@ In `astro dev`, build data is memoized on `globalThis` and survives hot reloads;
 the dev server after changing how asset URLs are built.
 
 Known gaps (2026-09-25): `MemberCard/30/member_character` and one ACB sheet have no
-export; member-card USM movies are not exported. The CDN in front of the service does not cache
+export. Member-card gacha movies are exported as `MemberCard/<card id>/movie/anime_part1`
+and `anime_part2` MP4s; their alpha `live2d_in` / `live2d_loop` movies are skipped by the
+exporter. The CDN in front of the service does not cache
 responses of 400 and above, so a path requested before its export resolves once the export
 is published (it previously cached 404s for a year). 21 yumemita
 chapter-1 stills (`adv_still_anime_000194`–`000299`, `adv_still_charaillust_000028`) are

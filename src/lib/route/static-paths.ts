@@ -20,6 +20,7 @@ import {
 } from "@/lib/masterdata/build-data";
 import { getBuildHelpTopics } from "@/lib/masterdata/build-help";
 import { getBuildShops } from "@/lib/masterdata/build-shop";
+import { getBlogPost } from "@/lib/home/blog";
 import { groupStoryChapters } from "@/lib/story/chapters";
 import { isStoryReleasedAcrossServers } from "@/lib/story/release";
 import { isChapterSection } from "@/lib/story/sections";
@@ -117,6 +118,10 @@ const detailLabelLoaders: Record<string, (locale: AppLocale) => Promise<Map<stri
 };
 
 export async function getDetailBreadcrumb(component: string | undefined, id: string, locale: AppLocale): Promise<BreadcrumbDetail | undefined> {
+  if (component === "blog-detail") {
+    const post = await getBlogPost(Number(id), locale);
+    return post ? { label: post.title } : undefined;
+  }
   const labels = component ? detailLabelsFor(component, locale) : null;
   return (await labels)?.get(id);
 }

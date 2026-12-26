@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { PlayerProfileFieldView, PlayerProfileGroupView, PlayerProfileLabels, PlayerProfilePanelProps } from "@/lib/box/player-profile-view";
 import "@/styles/player-profile.css";
 import CharacterRankArtwork from "@/components/shared/CharacterRankArtwork";
@@ -44,8 +44,8 @@ function FieldEditor({ field, disabled, id, labels, onChange }: {
   return null;
 }
 
-function ProfileField({ field, labels, canEdit, busy, onChange, onPresenceChange, id }: {
-  field: PlayerProfileFieldView; labels: PlayerProfileLabels; canEdit: boolean; busy: boolean; id: string;
+function ProfileField({ field, labels, canEdit, busy, highlighted = false, onChange, onPresenceChange, id }: {
+  field: PlayerProfileFieldView; labels: PlayerProfileLabels; canEdit: boolean; busy: boolean; highlighted?: boolean; id: string;
   onChange: PlayerProfilePanelProps["onChange"]; onPresenceChange: PlayerProfilePanelProps["onPresenceChange"];
 }) {
   const inputId = `${id}-value`;
@@ -53,7 +53,7 @@ function ProfileField({ field, labels, canEdit, busy, onChange, onPresenceChange
   const hasEditor = !!field.editor || !!onChange && (!!field.options || !!field.range);
   const hasPresenceEditor = editable && !!onPresenceChange;
   const levelUnavailable = field.presence?.value === "not-owned";
-  return <div className={`pp-field ${field.needsReview ? " pp-field-review" : ""}`} data-field-key={field.key}>
+  return <div className={`pp-field${field.needsReview ? " pp-field-review" : ""}${highlighted ? " pp-field-focus" : ""}`} data-field-key={field.key}>
     <div className="pp-field-heading"><label htmlFor={editable && hasEditor && !field.editor ? inputId : undefined}>{field.label}</label>
       {field.statusLabel && <small className="pp-source">{field.statusLabel}</small>}
     </div>
@@ -77,10 +77,12 @@ function ProfileField({ field, labels, canEdit, busy, onChange, onPresenceChange
 }
 
 /** Small source PNGs and HTML controls only. Catalogue binding and persistence belong to the caller. */
-export default function PlayerProfilePanel({ server, currentCatalog, mode, busy, groups, labels, showTitle = true, onChange, onPresenceChange, footer }: PlayerProfilePanelProps) {
+export default function PlayerProfilePanel({ server, currentCatalog, mode, busy, groups, labels, showTitle = true, focus = null, onChange, onPresenceChange, footer }: PlayerProfilePanelProps) {
   const id = useId();
-  const [section, setSection] = useState<Section>("characters");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [section, setSection] = useState<Section>(() => focus?.section ?? "characters");
   const [selectedGroups, setSelectedGroups] = useState<Partial<Record<Section, string>>>({});
+  const [highlightKey, setHighlightKey] = useState<string | null>(() => focus?.fieldKey ?? null);
   const bound = currentCatalog?.server === server;
   const available = sections.filter(value => groups.some(group => group.section === value));
   const activeSection = available.includes(section) ? section : available[0];
@@ -90,6 +92,50 @@ export default function PlayerProfilePanel({ server, currentCatalog, mode, busy,
   const groupStyle: ProfileStyle = { "--pp-band-color": activeGroup?.color };
   const footerContent = typeof footer === "function" ? footer(activeSection) : footer;
 
+  // Open the focused section and, for a named field, its band group, so the field renders before scrolling.
+  useEffect(() => {
+    if (!focus) return;
+    setSection(focus.section);
+    setHighlightKey(focus.fieldKey ?? null);
+  }, [focus]);
+
+  useEffect(() => {
+    if (!focus?.fieldKey) return;
+    const key = focus.fieldKey;
+    const group = groups.find(item => item.section === focus.section && [
+      ...item.entities.flatMap(entity => entity.fields.map(field => field.key)),
+      ...(item.summaryFields ?? []).map(field => field.key),
+    ].includes(key));
+    if (group) setSelectedGroups(previous => previous[focus.section] === group.id ? previous : { ...previous, [focus.section]: group.id });
+  }, [focus, groups]);
+
+  // Scroll to the focused field once its section renders, then move focus to its control.
+  useEffect(() => {
+    if (!focus?.fieldKey || activeSection !== focus.section) return;
+    const root = panelRef.current;
+    if (!root) return;
+    const field = Array.from(root.querySelectorAll<HTMLElement>("[data-field-key]"))
+      .find(element => element.dataset.fieldKey === focus.fieldKey);
+    if (!field) return;
+    const details = field.closest("details");
+    if (details) details.open = true;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        field.scrollIntoView({ block: "center", behavior: "smooth" });
+        field.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), button:not([disabled])")
+          ?.focus({ preventScroll: true });
+      });
+    });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [focus, activeSection, activeGroup?.id]);
+
+  useEffect(() => {
+    if (!highlightKey) return;
+    const timer = setTimeout(() => setHighlightKey(null), 3000);
+    return () => clearTimeout(timer);
+  }, [highlightKey]);
+
   return <section className="pp-profile" data-profile-mode={mode} data-profile-server={server} aria-labelledby={`${id}-title`}>
     <header className="pp-header"><div><h2 id={`${id}-title`} className={showTitle ? undefined : "sr-only"}>{labels.title}</h2><p>{labels.description}</p></div>
       {bound && <span className="pp-catalog-version">{labels.catalogVersion}</span>}
@@ -98,7 +144,7 @@ export default function PlayerProfilePanel({ server, currentCatalog, mode, busy,
       <div className="pp-section-tabs" role="tablist" aria-label={labels.title}>{available.map(value => <button type="button" role="tab" key={value}
         id={`${id}-tab-${value}`} aria-controls={`${id}-panel`} aria-selected={activeSection === value} tabIndex={activeSection === value ? 0 : -1}
         onClick={() => setSection(value)} onKeyDown={event => keyboardTab(event, index => setSection(available[index]!))}>{labels[value]}</button>)}</div>
-      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${activeSection}`} className={`pp-section pp-section-${activeSection}`}>
+      <div ref={panelRef} id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${activeSection}`} className={`pp-section pp-section-${activeSection}`}>
         {visibleGroups.length > 1 && <div className="pp-band-tabs" role="tablist" aria-label={labels[activeSection!]}>{visibleGroups.map(group => <button type="button" role="tab"
           key={group.id} aria-controls={`${id}-group`} id={`${id}-group-tab-${group.id}`} aria-selected={activeGroup?.id === group.id} tabIndex={activeGroup?.id === group.id ? 0 : -1}
           style={{ "--pp-band-color": group.color } as ProfileStyle} onClick={() => setSelectedGroups(previous => ({ ...previous, [activeSection!]: group.id }))}
@@ -111,14 +157,14 @@ export default function PlayerProfilePanel({ server, currentCatalog, mode, busy,
           {activeGroup.description && <p className="pp-group-description">{activeGroup.description}</p>}
           {!!activeGroup.summaryFields?.length && <details className="pp-group-summary"><summary>{activeGroup.summaryLabel ?? activeGroup.title}</summary>
             <div className="pp-summary-fields">{activeGroup.summaryFields.map((field, index) => <ProfileField key={field.key} field={field} labels={labels}
-              canEdit={canEdit} busy={busy} onChange={onChange} onPresenceChange={onPresenceChange} id={`${id}-${activeGroup.id}-summary-${index}`} />)}</div>
+              canEdit={canEdit} busy={busy} highlighted={field.key === highlightKey} onChange={onChange} onPresenceChange={onPresenceChange} id={`${id}-${activeGroup.id}-summary-${index}`} />)}</div>
           </details>}
           <div className="pp-entities">{activeGroup.entities.map(entity => <article className="pp-entity" key={entity.id} data-entity-id={entity.id}>
             <header className="pp-entity-heading">{entity.image && <div className="pp-entity-image">
               {activeSection === "characters" && entity.rankBadge ? <CharacterRankArtwork src={entity.image.src} name={entity.title} value={entity.rankBadge.valueLabel} label={entity.rankBadge.label} /> : <img src={entity.image.src} alt={entity.image.alt} crossOrigin="anonymous" loading="lazy" decoding="async" />}
             </div>}<h4>{entity.title}</h4></header>
             <div className="pp-entity-fields">{entity.fields.map((field, index) => <ProfileField key={field.key} field={field} labels={labels} canEdit={canEdit}
-              busy={busy} onChange={onChange} onPresenceChange={onPresenceChange} id={`${id}-${entity.id}-${index}`} />)}</div>
+              busy={busy} highlighted={field.key === highlightKey} onChange={onChange} onPresenceChange={onPresenceChange} id={`${id}-${entity.id}-${index}`} />)}</div>
           </article>)}</div>
         </div>}
       </div>

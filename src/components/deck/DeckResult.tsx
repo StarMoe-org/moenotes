@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import { getRoutePathById } from "@/lib/route/registry";
 import type { BoxCard, CardBox, CardFieldName } from "@/lib/box/model";
+import type { PlayerIssueFocus } from "@/lib/box/player-profile-view";
 import type {
   DeckAnswer,
   DeckGekisoGuide,
@@ -62,8 +63,8 @@ export interface DeckResultProps {
   onEvaluateGrowth?: ((teamKey: string, team: DeckTeam) => void) | undefined;
   onStop: () => void;
   onRerun: () => void;
-  onEditCard: (key: string) => void;
-  onPlayer: () => void;
+  onEditCard: (key: string, fields?: readonly CardFieldName[]) => void;
+  onPlayer: (target: PlayerIssueFocus) => void;
   onAnswerAll: (keys: string[], field: CardFieldName, value: number) => void;
 }
 
@@ -82,12 +83,71 @@ export default function DeckResult(props: DeckResultProps) {
     [props.catalog.snaps],
   );
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
+  const staleNotice = props.stale ? <div className="dr-stale" role="status"><strong>{tr("stale")}</strong><Button variant="text" size="small" onClick={props.onRerun}>{tr("rerun")}</Button></div> : null;
   if (job.status === "failed") {
     const memory = job.code === "runtime" && isOutOfMemory(job.message);
-    return <div className="dr-result" data-state="failed"><div className="dr-alert" role="alert"><strong>{tr(memory ? "outOfMemory" : "runFailed")}</strong>
-      {!memory && <small>{job.message}</small>}</div></div>;
+    const isTimeout = job.code === "timeout";
+    // The challenge live's rating teams are not the goal's teams, so only a goal-stage answer is partial progress.
+    const partialResult = job.lastAnswer?.status === "ok" && job.lastStage === "goal" ? job.lastAnswer.result : null;
+    const partialTeams = partialResult?.teams ?? [];
+    const partialMetric = partialResult?.metric ?? (props.goal === "power" ? "power" : ["eventPoints", "challengePoints", "eventItems"].includes(props.goal) ? props.goal : "score");
+    const partialAggregation = partialResult?.aggregation ?? "expected";
+    const partialLevels = partialResult?.levels ?? null;
+    const partialDeterministic = partialResult?.goalKind === "skip" || partialMetric === "power";
+    return (
+      <div className="dr-result" data-state="failed">
+        <div className="dr-alert" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong>{tr(memory ? "outOfMemory" : isTimeout ? "watchdogTimeout" : "runFailed")}</strong>
+            <Button variant="contained" size="small" onClick={props.onRerun}>{tr("retryCalculation")}</Button>
+          </div>
+          {memory ? (
+            <small>{tr("failureHintOom")}</small>
+          ) : isTimeout ? null : (
+            <>
+              <small>{tr("failureHintRuntime", { code: job.code })}</small>
+              {job.message && <small className="opacity-80">{job.message}</small>}
+            </>
+          )}
+        </div>
+        {staleNotice}
+        {partialTeams.length > 0 && (
+          <>
+            <p className="dr-note" role="status">{tr("partialProgressNote")}</p>
+            <ol className="dr-teams">
+              {partialTeams.map((team, index) => (
+                <TeamCard
+                  key={index}
+                  {...props}
+                  team={team}
+                  teamKey={`${job.key}:partial:${index}:${team.layout.members.join("-")}:${team.layout.snaps.join("-")}`}
+                  memberById={memberById}
+                  snapById={snapById}
+                  best={partialTeams[0]!}
+                  metric={partialMetric}
+                  aggregation={partialAggregation}
+                  levels={partialLevels}
+                  deterministic={partialDeterministic}
+                  first={index === 0}
+                  final={false}
+                />
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
+    );
   }
-  if (job.status === "stopped") return <div className="dr-result" data-state="stopped"><p className="dr-muted">{tr("stoppedEmpty")}</p></div>;
+  if (job.status === "stopped") {
+    return (
+      <div className="dr-result" data-state="stopped">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="dr-muted">{tr("stoppedEmpty")}</p>
+          <Button variant="text" size="small" onClick={props.onRerun}>{tr("retryCalculation")}</Button>
+        </div>
+      </div>
+    );
+  }
   const answer = job.status === "running" ? job.progress : job.answer;
   const model = props.model;
   const running = job.status === "running";
@@ -105,7 +165,8 @@ export default function DeckResult(props: DeckResultProps) {
   const rate = props.rateBasis && job.rate?.result?.teams[0] ? { ...props.rateBasis, answer: job.rate.result } : null;
   const rateProven = !rate || rate.answer.optimality.proven;
   const usesItems = metric === "eventItems" || !!levels?.some(level => level.some(term => term.kind === "eventItems"));
-  const elapsed = result?.elapsedMs ?? null;
+  const elapsed = running ? Math.max(result?.elapsedMs ?? 0, job.elapsedMs ?? 0) : (result?.elapsedMs ?? null);
+  const stalled = running && Boolean(job.stalled);
   const teams = result?.teams ?? [];
   return <div className="dr-result" data-state={running ? "running" : "done"} aria-busy={running}>
     {model?.name && <small className="dr-muted" title={model.commit}>{tr("engineAttribution", { name: model.name, commit: model.version ?? model.commit.slice(0, 8) })}</small>}
@@ -114,7 +175,7 @@ export default function DeckResult(props: DeckResultProps) {
         <strong>{t(locale, "deckWorkspace.theoretical.resultNotice")}</strong>
       </div>
     )}
-    {props.stale && !running && <div className="dr-stale" role="status"><strong>{tr("stale")}</strong><Button variant="text" size="small" onClick={props.onRerun}>{tr("rerun")}</Button></div>}
+    {staleNotice}
     <div className="dr-status" data-proof={running ? "running" : optimality?.proven && rateProven ? "proven" : "unproven"}>
       {running ? <>
         <div className="dr-phase"><CircularProgress size={18} thickness={5} /><strong>{rating ? t(locale, "deckWorkspace.rewardMix.rating") : tr(`phase.${result?.phase ?? "preprocess"}`)}</strong>
@@ -127,6 +188,18 @@ export default function DeckResult(props: DeckResultProps) {
           value={optimality?.fraction != null ? Math.min(100, Math.max(0, optimality.fraction * 100)) : undefined}
           aria-label={tr("progressLabel")}
         />
+        {stalled && (
+          <div className="dr-stale" role="status">
+            <div className="min-w-0 flex-1">
+              <strong className="block">{tr("stalledTitle")}</strong>
+              <small className="block">{tr("stalledNote")}</small>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button variant="text" size="small" onClick={props.onStop}>{tr("stop")}</Button>
+              <Button variant="text" size="small" onClick={props.onRerun}>{tr("retryCalculation")}</Button>
+            </div>
+          </div>
+        )}
       </> : optimality?.proven && rateProven ? <div className="dr-proven"><Icon name="check" className="h-[18px] w-[18px] shrink-0" />
         <ProofLink locale={locale} anchor="proven" label={tr("proven")} />{elapsed !== null && <small>{tr("elapsed", { n: (elapsed / 1000).toFixed(1) })}</small>}</div>
         : <div className="dr-unproven"><Icon name="info" className="h-[18px] w-[18px] shrink-0" />
@@ -753,6 +826,14 @@ function Issues(props: DeckResultProps & { answer: DeckAnswer }) {
   const linkedIssue = linked && (groups.cards.length > 0 || groups.player.length > 0);
   const statusNote = linkedIssue && answer.status === "invalid" && answer.errors.some(issue => issue.code === "unknown_id" && issue.path.startsWith("_player."))
     ? "invalidDataLinked" : `${answer.status}${linkedIssue ? "Linked" : ""}`;
+  const playerIssues: { key: string; label: string; target: PlayerIssueFocus }[] = [
+    ...(groups.vip.length ? [{ key: "vip", label: tr("vipMissing"), target: { area: "vip" as const } }] : []),
+    ...groups.player.map(entry => ({
+      key: entry.area,
+      label: tr(`playerArea.${entry.area}`),
+      target: { area: entry.area, ...(entry.fieldKey ? { fieldKey: entry.fieldKey } : {}) },
+    })),
+  ];
   return <div className="dr-result" data-state={answer.status}>
     <div className="dr-issues-head" role="status"><strong>{tr(`status.${answer.status}`)}</strong><p>{tr(`statusNote.${statusNote}`)}</p></div>
     {!linked && skillFields.map(name => <div className="dc-bulk-skills" key={name}><strong>{field(name)}</strong><div>
@@ -762,11 +843,12 @@ function Issues(props: DeckResultProps & { answer: DeckAnswer }) {
       {entry.card ? <BoxArtwork card={entry.card} catalog={catalog} locale={locale} square /> : <span className="dw-card-art dw-card-unknown">?</span>}
       <div><strong>{entry.card ? cardName(entry.card, catalog) : tr("unknownCard", { id: entry.masterId })}</strong>
         <small>{entry.fields.length ? entry.fields.map(field).join(" · ") : entry.issues[0]?.code}</small></div>
-      {entry.card && !linked && <Button variant="text" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key)}>{tr("fill")}</Button>}
+      {entry.card && !linked && <Button variant="text" size="small" disabled={busy} onClick={() => props.onEditCard(entry.card!.key, entry.fields)}>{tr("fill")}</Button>}
     </li>)}</ul>}
-    {(groups.vip.length > 0 || groups.player.length > 0) && <div className="dr-issue-player">
-      <p>{[...(groups.vip.length ? [tr("vipMissing")] : []), ...groups.player.map(entry => tr(`playerArea.${entry.area}`))].join(" · ")}</p>
-      <Button variant="text" size="small" disabled={busy} onClick={props.onPlayer}>{tr("openPlayer")}</Button></div>}
+    {playerIssues.length > 0 && <ul className="dr-issue-players">{playerIssues.map(entry => <li key={entry.key}>
+      <p>{entry.label}</p>
+      <Button variant="text" size="small" disabled={busy} data-issue-area={entry.target.area} data-issue-field={entry.target.fieldKey ?? ""} onClick={() => props.onPlayer(entry.target)}>{tr("openPlayer")}</Button>
+    </li>)}</ul>}
     {details.length > 0 && <details className="dr-issue-details"><summary>{tr("details")}</summary>
       <ul>{details.map((issue, index) => <li key={index}><code>{issue.path}</code> <code>{issue.code}</code> {issue.message}</li>)}</ul></details>}
   </div>;
