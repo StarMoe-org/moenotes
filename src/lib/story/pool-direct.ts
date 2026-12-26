@@ -31,7 +31,6 @@ import type {
  */
 
 export const POOL_READY_FORMAT = "moenotes.story-index-lite/1";
-export const THIN_MANIFEST_FORMAT = "ournotes.story-manifest/2";
 export const STORY_MEDIA_MAP_FORMAT = "moenotes.story-media-map/1";
 
 const POOL_ASSET_PATH = /^assets\/[0-9a-f]{64}\.[a-z0-9]+(?:\.gz)?$/;
@@ -55,14 +54,12 @@ interface CacheSlot<T> {
 
 const poolReadyCache = new Map<string, CacheSlot<unknown[]>>();
 const mediaMapCache = new Map<string, Promise<StoryMediaMap>>();
-const thinManifestCache = new Map<string, Promise<JsonRecord>>();
 const advFieldMapCache = new Map<string, Promise<AdvFieldMap>>();
 
 /** Clear session metadata caches between tests or after explicit pool refreshes. */
 export function resetDirectStoryPoolCaches(): void {
   poolReadyCache.clear();
   mediaMapCache.clear();
-  thinManifestCache.clear();
   advFieldMapCache.clear();
 }
 
@@ -174,32 +171,6 @@ function isValidFilesMap(value: unknown): value is JsonRecord {
   return Object.entries(value).every(([key, descriptor]) => isValidLogicalKey(key) && isValidDescriptor(descriptor));
 }
 
-/** Strict fail-closed thin manifest validator (only pool content-addressed assets and pool model manifests). */
-export function isValidDirectThinManifest(raw: unknown, expectedAdvId: number): raw is JsonRecord {
-  if (!isRecord(raw) || raw.format !== THIN_MANIFEST_FORMAT || raw.advId !== expectedAdvId) return false;
-  if (!Number.isSafeInteger(expectedAdvId) || expectedAdvId <= 0) return false;
-  if (!isValidFilesMap(raw.files)) return false;
-  if (!isRecord(raw.languages)) return false;
-  for (const group of Object.values(raw.languages)) {
-    if (!isRecord(group) || !isValidFilesMap(group.files)) return false;
-  }
-  if (raw.models !== undefined) {
-    if (!isRecord(raw.models)) return false;
-    for (const [modelId, modelPath] of Object.entries(raw.models)) {
-      if (!POOL_MODEL_ID.test(modelId) || typeof modelPath !== "string" || !POOL_MODEL_PATH.test(modelPath)) return false;
-    }
-  }
-  if (raw.playbackMode === 1) {
-    const host = raw.host;
-    if (!isRecord(host) || typeof host.kind !== "string" || !host.kind
-      || typeof host.doc !== "string" || !isValidLogicalKey(host.doc)
-      || typeof host.ui !== "string" || !isValidLogicalKey(host.ui)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /** Strict fail-closed Stage 2 media map validator before browser assembly. */
 export function isValidDirectMediaMap(raw: unknown, expectedAdvId: number): raw is StoryMediaMap {
   if (!isRecord(raw) || raw.format !== STORY_MEDIA_MAP_FORMAT || raw.advId !== expectedAdvId) return false;
@@ -277,53 +248,6 @@ export function applyDirectExternalVideoProtocol(
   }
   if (Object.keys(externalFiles).length > 0) out.externalFiles = externalFiles;
   return out;
-}
-
-function inputHref(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.href;
-  return input.url;
-}
-
-function sameHref(left: string, right: string): boolean {
-  if (left === right) return true;
-  try {
-    return new URL(left).href === new URL(right).href;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Custom StoryPlayer fetch for direct Stage 1 playback: serves only the virtual manifest from memory and
- * otherwise fetches strictly `${storyPoolCdn}assets/...` or `${storyPoolCdn}models/...` via baseFetch.
- */
-export function createDirectPoolStoryFetch(
-  virtualManifestUrl: string,
-  manifest: JsonRecord,
-  storyPoolCdn: string,
-  baseFetch: typeof fetch = storyPlayerFetch,
-): typeof fetch {
-  const root = normalizedStoryPoolCdn(storyPoolCdn);
-  assertStoryPoolUrl(virtualManifestUrl, root);
-  const manifestBody = JSON.stringify(manifest);
-  const rootUrl = new URL(root);
-
-  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const rawUrl = inputHref(input);
-    if (sameHref(rawUrl, virtualManifestUrl)) {
-      return new Response(manifestBody, { status: 200, headers: { "content-type": "application/json" } });
-    }
-    const parsed = assertStoryPoolUrl(rawUrl, root);
-    if (parsed.origin !== rootUrl.origin) {
-      throw new DirectPoolSecurityError(`Refused cross-origin pool request: ${rawUrl}`);
-    }
-    const relative = parsed.pathname.slice(rootUrl.pathname.length);
-    if (!relative.startsWith("assets/") && !relative.startsWith("models/")) {
-      throw new DirectPoolSecurityError(`Refused non-asset/model pool path: ${rawUrl}`);
-    }
-    return baseFetch(parsed.href, init);
-  }) as typeof fetch;
 }
 
 async function fetchJsonRecord(
@@ -424,29 +348,6 @@ function getAdvFieldMap(
   return promise;
 }
 
-function getThinManifest(
-  region: string,
-  advId: number,
-  storyPoolCdn: string,
-  fetcher: typeof fetch,
-  signal?: AbortSignal,
-): Promise<JsonRecord> {
-  const url = poolUrl(`meta/manifests/${region}/${advId}.json`, storyPoolCdn);
-  const existing = thinManifestCache.get(url);
-  if (existing) return existing;
-  const promise = fetchJsonRecord(url, fetcher, signal).then((raw) => {
-    if (!isValidDirectThinManifest(raw, advId)) {
-      throw new DirectPoolSecurityError(`Refused invalid or non-pool thin manifest: ${url}`);
-    }
-    return raw;
-  }).catch((error: unknown) => {
-    if (thinManifestCache.get(url) === promise) thinManifestCache.delete(url);
-    throw error;
-  });
-  putBounded(thinManifestCache, url, promise);
-  return promise;
-}
-
 function buildPoolIndexEntry(entry: JsonRecord, region: StorySiteRegion, storyPoolCdn: string): StorySiteEntry | null {
   const advId = entry.advId;
   if (typeof advId !== "number" || !Number.isSafeInteger(advId) || advId <= 0) return null;
@@ -486,7 +387,7 @@ function buildPoolIndexEntry(entry: JsonRecord, region: StorySiteRegion, storyPo
     advId,
     server: region,
     root: storyPoolCdn.replace(/\/+$/, ""),
-    manifest: `meta/manifests/${region}/${advId}.json`,
+    manifest: `meta/media-maps/${region}/${advId}.json`,
     titles,
     languages,
     language,
@@ -537,7 +438,7 @@ export interface DirectStorySession {
   src: string;
   fetch: typeof fetch;
   manifest: JsonRecord;
-  mode: "stage1" | "stage2";
+  mode: "stage2";
   dispose(): void;
 }
 
@@ -549,9 +450,9 @@ export interface ResolveDirectStoryOptions {
   signal?: AbortSignal;
   /** Pool blob/model fetcher (defaults to IndexedDB-backed storyPlayerFetch). */
   baseFetch?: typeof fetch;
-  /** Metadata JSON fetcher (pool-ready, media-map, adv-field-map, thin manifest). */
+  /** Metadata JSON fetcher (media-map, adv-field-map). */
   metadataFetch?: typeof fetch;
-  /** Static release script table fetcher (defaults to metadataFetch / native fetch). */
+  /** Static release script table fetcher (defaults to metadataFetch / baseFetch / native fetch). */
   tableFetch?: typeof fetch;
   /** Player asset/model fetcher used inside the assembly fetch wrapper. */
   playerFetch?: typeof fetch;
@@ -560,19 +461,12 @@ export interface ResolveDirectStoryOptions {
   externalVideo?: boolean;
   useWorker?: boolean;
   workerFactory?: () => Worker;
-  preferStage?: "auto" | "stage1" | "stage2";
-}
-
-function isPoolSecurityFailure(error: unknown): boolean {
-  return error instanceof DirectPoolSecurityError
-    || (error instanceof Error && /refused non-pool resource URL|outside the configured pool/i.test(error.message));
 }
 
 /**
- * Resolve a story directly from the static story pool with ZERO backend proxy requests.
- * Prefers Stage 2 (media map + adv-field-map + static release Story TextAsset tables) when releaseRoot is set,
- * and falls back to the Stage 1 thin manifest for seeded/Overlay stories without a media map. Fail-closed
- * pool containment violations never fall back to a proxy or another origin.
+ * Resolve a story directly via Stage 2 assembly (media map + adv-field-map + static release Story TextAsset tables)
+ * with ZERO backend proxy requests. Fail-closed: missing releaseRoot, missing/invalid media maps, and pool containment
+ * violations all throw without any fallback to meta/manifests/ or a backend proxy.
  */
 export async function resolveDirectStorySource(options: ResolveDirectStoryOptions): Promise<DirectStorySession> {
   const { advId, signal } = options;
@@ -585,72 +479,41 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
   }
   const storyPoolCdn = normalizedStoryPoolCdn(options.storyPoolCdn);
   if (!storyPoolCdn) throw new DirectPoolSecurityError("storyPoolCdn is required for direct story loading");
+  const releaseRoot = (options.releaseRoot ?? assetConfig.releaseRoot ?? "").trim().replace(/\/+$/, "");
+  if (!releaseRoot) {
+    throw new StoryAssemblyUnavailableError("Static releaseRoot is required for direct Stage 2 story assembly");
+  }
 
   const metadataRequest = options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch;
   const playerRequest = options.playerFetch ?? options.baseFetch ?? storyPlayerFetch;
   const externalVideo = options.externalVideo ?? STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO;
-  const releaseRoot = (options.releaseRoot ?? assetConfig.releaseRoot ?? "").replace(/\/+$/, "");
+  const mediaMap = await getMediaMap(region, advId, storyPoolCdn, metadataRequest, signal);
+  const advFieldMap = options.advFieldMap
+    ? options.advFieldMap
+    : await getAdvFieldMap(storyPoolCdn, metadataRequest, signal);
 
-  const tryStage2 = options.preferStage !== "stage1";
-  if (tryStage2 && releaseRoot) {
-    let mediaMap: StoryMediaMap | null = null;
-    try {
-      mediaMap = await getMediaMap(region, advId, storyPoolCdn, metadataRequest, signal);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      // Missing/failed media map: fall back to Stage 1 thin manifest. Validation refusals are fail-closed.
-      if (isPoolSecurityFailure(error)) throw error;
-      if (options.preferStage === "stage2") throw error;
-    }
-
-    if (mediaMap) {
-      const fieldMapPromise = options.advFieldMap
-        ? Promise.resolve(options.advFieldMap)
-        : getAdvFieldMap(storyPoolCdn, metadataRequest, signal);
-      try {
-        const advFieldMap = await fieldMapPromise;
-        const session = await resolveDirectAssemblyStorySource({
-          advId,
-          server: region,
-          mediaMap,
-          assetBase: storyPoolCdn,
-          releaseRoot,
-          advFieldMap,
-          ...(signal ? { signal } : {}),
-          // Templates and pool metadata go straight to pool CDN; script tables go straight to static releaseRoot.
-          ...(options.baseFetch ? { baseFetch: options.baseFetch } : { baseFetch: playerRequest }),
-          tableFetch: options.tableFetch ?? options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch,
-          playerFetch: playerRequest,
-          ...(options.scriptTableUrls ? { scriptTableUrls: options.scriptTableUrls } : {}),
-          externalVideo,
-          ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
-          ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
-        });
-        return {
-          src: session.src,
-          fetch: session.fetch,
-          manifest: session.manifest as unknown as JsonRecord,
-          mode: "stage2",
-          dispose: session.dispose,
-        };
-      } catch (error) {
-        if (signal?.aborted || isPoolSecurityFailure(error)) throw error;
-        if (options.preferStage === "stage2") throw error;
-        // Otherwise Stage 1 thin manifest below remains playable.
-      }
-    }
-  } else if (options.preferStage === "stage2") {
-    throw new StoryAssemblyUnavailableError("Static releaseRoot is required for direct Stage 2 assembly");
-  }
-
-  const raw = await getThinManifest(region, advId, storyPoolCdn, metadataRequest, signal);
-  const manifest = applyDirectExternalVideoProtocol({ ...raw, root: "../" }, storyPoolCdn, externalVideo);
-  const src = poolUrl(`stories/${advId}.json`, storyPoolCdn);
+  const session = await resolveDirectAssemblyStorySource({
+    advId,
+    server: region,
+    mediaMap,
+    assetBase: storyPoolCdn,
+    releaseRoot,
+    advFieldMap,
+    ...(signal ? { signal } : {}),
+    // Templates and pool metadata go straight to pool CDN; script tables go straight to static releaseRoot.
+    ...(options.baseFetch ? { baseFetch: options.baseFetch } : { baseFetch: playerRequest }),
+    tableFetch: options.tableFetch ?? options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch,
+    playerFetch: playerRequest,
+    ...(options.scriptTableUrls ? { scriptTableUrls: options.scriptTableUrls } : {}),
+    externalVideo,
+    ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+    ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
+  });
   return {
-    src,
-    fetch: createDirectPoolStoryFetch(src, manifest, storyPoolCdn, options.baseFetch ?? playerRequest),
-    manifest,
-    mode: "stage1",
-    dispose: () => {},
+    src: session.src,
+    fetch: session.fetch,
+    manifest: session.manifest as unknown as JsonRecord,
+    mode: "stage2",
+    dispose: session.dispose,
   };
 }

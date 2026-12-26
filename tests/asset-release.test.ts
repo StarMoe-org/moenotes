@@ -11,20 +11,45 @@ import { fetchMusicReplayResource } from "../src/lib/chart-data/client";
 
 const hash = "a".repeat(64);
 const root = `https://cdn.example.test/moenotes-assets/versions/${"b".repeat(64)}/versions/${hash}`;
+const fixedRoot = "https://cdn.example.test/moenotes-assets/current";
+const pinnedRoot = `https://cdn.example.test/moenotes-assets/versions/${hash}`;
 const tw = `game-ui/tw/${hash}/manifest.json`, jp = `game-ui/jp/${hash}/manifest.json`;
 
-test("only a resolved HTTPS siteRoot and its own regional manifests can be injected into Next", () => {
+test("fixed HTTPS site roots, pinned roots, and their own regional manifests can be injected into Next", () => {
   expect(assetRelease(undefined)).toBeUndefined();
   expect(assetRelease(" ")).toBeUndefined();
-  const env = buildPublicEnv({ PUBLIC_ASSET_RELEASE_ROOT: root, PUBLIC_GAME_UI_LIBRARY_TW: tw, PUBLIC_GAME_UI_LIBRARY_JP: `${root}/${jp}` }, { version: "test", revision: "test" });
-  expect(env.PUBLIC_ASSET_RELEASE_ROOT).toBe(root);
-  const release = assetRelease(`${root}/`, `./${tw}`, `${root}/${jp}`)!;
-  expect(release.root).toBe(root);
-  expect(release.gameUi.libraries).toEqual({ tw: `${root}/${tw}`, en: `${root}/${tw}`, kr: `${root}/${tw}`, jp: `${root}/${jp}` });
-  expect(assetRelease(root)?.gameUi.libraries).toEqual({ tw: "", jp: "", kr: "", en: "" });
-  for (const invalid of ["https://cdn.example.test", "http://cdn.example.test/versions/" + hash, `https://user@cdn.example.test/versions/${hash}`,
-    `${root}?a`, `${root}#a`, `${root}/../versions/${hash}`, `${root}/index.json`, `/versions/${hash}`, root.slice(0, -1)]) {
-    expect(() => assetRelease(invalid)).toThrow("PUBLIC_ASSET_RELEASE_ROOT");
+  const env = buildPublicEnv({
+    PUBLIC_ASSET_RELEASE_ROOT: fixedRoot,
+    PUBLIC_ASSET_POOL_CDN: "https://storage-next.bdon.moe/moenotes-assets/pool",
+    PUBLIC_ASSET_BROWSER_V2: "true",
+    PUBLIC_MUSIC_DATA_CONTRACT: "moenotes.music-data/2",
+    PUBLIC_GAME_UI_LIBRARY_TW: tw,
+    PUBLIC_GAME_UI_LIBRARY_JP: `${fixedRoot}/${jp}`,
+  }, { version: "test", revision: "test" });
+  expect(env.PUBLIC_ASSET_RELEASE_ROOT).toBe(fixedRoot);
+  expect(env.PUBLIC_ASSET_POOL_CDN).toBe("https://storage-next.bdon.moe/moenotes-assets/pool");
+  expect(env.PUBLIC_ASSET_BROWSER_V2).toBe("true");
+  expect(env.PUBLIC_MUSIC_DATA_CONTRACT).toBe("moenotes.music-data/2");
+
+  const release = assetRelease(`${fixedRoot}/`, `./${tw}`, `${fixedRoot}/${jp}`)!;
+  expect(release.root).toBe(fixedRoot);
+  expect(release.gameUi.libraries).toEqual({ tw: `${fixedRoot}/${tw}`, en: `${fixedRoot}/${tw}`, kr: `${fixedRoot}/${tw}`, jp: `${fixedRoot}/${jp}` });
+  expect(assetRelease(root)?.root).toBe(root);
+  expect(assetRelease(`${pinnedRoot}/`)?.root).toBe(pinnedRoot);
+  expect(assetRelease(pinnedRoot)?.gameUi.libraries).toEqual({ tw: "", jp: "", kr: "", en: "" });
+  for (const invalid of [
+    "https://cdn.example.test",
+    "http://cdn.example.test/moenotes-assets/current",
+    `http://cdn.example.test/versions/${hash}`,
+    `https://user@cdn.example.test/moenotes-assets/current`,
+    `https://user:pass@cdn.example.test/moenotes-assets/current`,
+    `${fixedRoot}?a`, `${fixedRoot}?`, `${fixedRoot}#a`, `${fixedRoot}#`,
+    `${fixedRoot}/../versions/${hash}`, `${fixedRoot}/./x`, `${fixedRoot}/.`, `${fixedRoot}/..`,
+    `${fixedRoot}/index.json`, `${fixedRoot}/current.json`, "https://cdn.example.test/moenotes-assets/current.json",
+    `/versions/${hash}`, "/moenotes-assets/current", "moenotes-assets/current",
+    `${fixedRoot}/has space`, `${fixedRoot}/tab\there`, "https://cdn.example.test\\evil/current",
+  ]) {
+    expect(() => assetRelease(invalid), invalid).toThrow("PUBLIC_ASSET_RELEASE_ROOT");
   }
   for (const invalid of [jp, `${root}/${jp}`, `https://other.invalid/${tw}`, `${root}/../${tw}`, `/${tw}`, tw + "?q", "game-ui/tw/1/manifest.json"]) {
     expect(() => buildPublicEnv({ PUBLIC_ASSET_RELEASE_ROOT: root, PUBLIC_GAME_UI_LIBRARY_TW: invalid }, { version: "", revision: "" })).toThrow("PUBLIC_GAME_UI_LIBRARY_TW");

@@ -2,15 +2,15 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { assetConfig } from "../src/config/assets";
 import { DEFAULT_ADV_FIELD_MAP } from "../src/lib/story/assembly/field-map";
-import { STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO } from "../src/lib/story/player-client";
+import { StoryAssemblyUnavailableError } from "../src/lib/story/assembly/client";
 import { fetchStorySite } from "../src/lib/story/player-client";
 import {
-  createDirectPoolStoryFetch,
+  applyDirectExternalVideoProtocol,
+  DirectPoolHttpError,
   DirectPoolSecurityError,
   fetchDirectPoolRegionIndex,
   isDirectStoryPoolEnabled,
   isValidDirectMediaMap,
-  isValidDirectThinManifest,
   resetDirectStoryPoolCaches,
   resolveDirectStorySource,
 } from "../src/lib/story/pool-direct";
@@ -19,7 +19,7 @@ import type { StoryPickerStory } from "../src/lib/story/player-data";
 
 const POOL_CDN = "https://pool-cdn.example.test/pool/";
 const STORY_POOL_CDN = `${POOL_CDN}story-pool/`;
-const RELEASE_ROOT = `https://cdn.example.test/moenotes-assets/versions/${"c".repeat(64)}`;
+const RELEASE_ROOT = "https://cdn.example.test/moenotes-assets/current";
 const ADV_ID = 10001;
 
 const savedConfig = {
@@ -54,44 +54,17 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function makeThinManifest(overrides: Record<string, unknown> = {}) {
-  const jsonSha = "a".repeat(64);
-  const webmSha = "b".repeat(64);
-  const mp4Sha = "d".repeat(64);
-  return {
-    format: "ournotes.story-manifest/2",
-    root: "../",
-    advId: ADV_ID,
-    asset: "adv_script_sample",
-    playbackMode: 0,
-    language: "ja",
-    audio: true,
-    models: { model_a: "models/model_a.json" },
-    files: {
-      "story.json": { asset: `assets/${jsonSha}.json`, size: 11 },
-      "video/op.webm": { asset: `assets/${webmSha}.webm`, size: 100 },
-      "video/pv.mp4": { asset: `assets/${mp4Sha}.mp4`, size: 200 },
-    },
-    languages: {
-      ja: { files: { "ui/fonts.json": { asset: `assets/${"e".repeat(64)}.json`, size: 5 } } },
-      en: { files: { "ui/fonts.json": { asset: `assets/${"e".repeat(64)}.json`, size: 5 } } },
-    },
-    story: { advId: ADV_ID, asset: "adv_script_sample", playbackMode: 0 },
-    ...overrides,
-  };
-}
-
-function makeMediaMap(fontAsset: string): StoryMediaMap {
-  return {
+function makeMediaMap(fontAsset: string, playbackMode: 0 | 1 = 0): StoryMediaMap {
+  const map: StoryMediaMap = {
     format: "moenotes.story-media-map/1",
     advId: ADV_ID,
     asset: "adv_script_sample",
-    playbackMode: 0,
+    playbackMode,
     master: {
       _id: ADV_ID,
       _advEpisodeAsset: "adv_script_sample",
       _titleTextId: "777",
-      _playbackMode: 0,
+      _playbackMode: playbackMode,
       _sheetName: "main",
     },
     resources: [{ kind: "stage", address: "Adv/Stage/stg_a", present: true }],
@@ -117,6 +90,15 @@ function makeMediaMap(fontAsset: string): StoryMediaMap {
     audio: true,
     audioFormat: "aac",
   };
+  if (playbackMode === 1) {
+    map.overlay = {
+      hostKind: "afterlive",
+      hostDoc: { asset: `assets/${"6".repeat(64)}.json` },
+      simpleUiByLang: Object.fromEntries(["ja", "en", "zh-Hant"].map((lang) => [lang, { asset: `assets/${"7".repeat(64)}.json` }])),
+      simpleFontsByLang: Object.fromEntries(["ja", "en", "zh-Hant"].map((lang) => [lang, { asset: fontAsset }])),
+    };
+  }
+  return map;
 }
 
 const SCRIPT_TABLES: Record<string, unknown> = {
@@ -127,7 +109,52 @@ const SCRIPT_TABLES: Record<string, unknown> = {
   Video: [],
 };
 
-describe("direct browser story pool (zero backend proxy)", () => {
+async function makeAssemblyFetch(overrides: { mediaMap?: StoryMediaMap; fieldMapStatus?: number } = {}) {
+  const sceneBase = { settings: { playerSettings: { _initializeEpisodes: [] } }, stages: {} };
+  const uiBase = { nodes: [{ path: "Talk" }], chatStatusTexts: {} };
+  const fontsDoc = { fonts: { ja: "font" } };
+  const fontsBytes = new TextEncoder().encode(JSON.stringify(fontsDoc));
+  const fontSha = await sha256Hex(fontsBytes);
+  const fontAsset = `assets/${fontSha}.json`;
+
+  const mediaMap = overrides.mediaMap ?? makeMediaMap(fontAsset);
+  const fieldMap = {
+    ...DEFAULT_ADV_FIELD_MAP,
+    commands: { ...DEFAULT_ADV_FIELD_MAP.commands },
+  };
+
+  const calls: string[] = [];
+  const allFetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    calls.push(url);
+    if (url.includes("/api/")) throw new Error("proxy must never be called");
+    if (url.includes("/meta/manifests/")) throw new Error("thin manifests must never be requested");
+    if (url === `${STORY_POOL_CDN}meta/media-maps/tw/${ADV_ID}.json`) {
+      return Response.json(mediaMap);
+    }
+    if (url === `${STORY_POOL_CDN}meta/adv-field-map.json`) {
+      if (overrides.fieldMapStatus === 404) return new Response("missing", { status: 404 });
+      return Response.json(fieldMap);
+    }
+    if (url === `${STORY_POOL_CDN}${fontAsset}`) return new Response(fontsBytes.slice(), { status: 200 });
+    if (url === `${STORY_POOL_CDN}assets/${"1".repeat(64)}.json`) return Response.json(sceneBase);
+    if (url === `${STORY_POOL_CDN}assets/${"2".repeat(64)}.json`) return Response.json(uiBase);
+    if (url === `${STORY_POOL_CDN}assets/${"6".repeat(64)}.json`) return Response.json({ host: true });
+    if (url === `${STORY_POOL_CDN}assets/${"7".repeat(64)}.json`) return Response.json({ nodes: [] });
+
+    const tablePrefix = `${RELEASE_ROOT}/zh-Hant/Adv/Episode/adv_script_sample/adv_script_sample-`;
+    if (url.startsWith(tablePrefix) && url.endsWith(".json")) {
+      const table = url.slice(tablePrefix.length, -".json".length);
+      return Response.json(SCRIPT_TABLES[table] ?? []);
+    }
+    if (url.startsWith(STORY_POOL_CDN)) return new Response("{}", { status: 200 });
+    throw new Error(`unexpected URL in test: ${url}`);
+  }) as typeof fetch;
+
+  return { calls, fetch: allFetch, fontAsset };
+}
+
+describe("direct browser story pool (pure Stage 2, zero backend proxy)", () => {
   test("direct pool enablement depends only on storyPoolCdn, never on legacy PUBLIC_STORY_POOL_MODE", () => {
     enableDirect();
     expect(isDirectStoryPoolEnabled()).toBe(true);
@@ -142,7 +169,7 @@ describe("direct browser story pool (zero backend proxy)", () => {
     expect(isDirectStoryPoolEnabled("https://pool-cdn.example.test/custom-story-pool")).toBe(true);
   });
 
-  test("direct pool index reads meta/pool-ready directly, dedupes requests and applies isStoryReleasedForServer", async () => {
+  test("direct pool index reads meta/pool-ready, points entries at media-maps, dedupes and applies release gating", async () => {
     enableDirect();
     const now = Date.parse("2026-06-01T00:00:00Z");
     const localStories = [
@@ -177,7 +204,7 @@ describe("direct browser story pool (zero backend proxy)", () => {
     expect(first.map((entry) => entry.advId)).toEqual([101]);
     expect(second.map((entry) => entry.advId)).toEqual([101]);
     expect(first[0]?.root).toBe(STORY_POOL_CDN.replace(/\/+$/, ""));
-    expect(first[0]?.manifest).toBe("meta/manifests/tw/101.json");
+    expect(first[0]?.manifest).toBe("meta/media-maps/tw/101.json");
     expect(calls).toEqual([`${STORY_POOL_CDN}meta/pool-ready-tw.json`]);
 
     resetDirectStoryPoolCaches();
@@ -195,6 +222,7 @@ describe("direct browser story pool (zero backend proxy)", () => {
     }) as typeof fetch);
     const siteEntries = await fetchStorySite(new AbortController().signal);
     expect(siteEntries.length).toBe(2);
+    expect(siteEntries.every((entry) => entry.manifest === `meta/media-maps/${entry.server}/101.json`)).toBe(true);
     expect(siteEntries.every((entry) => entry.root === STORY_POOL_CDN.replace(/\/+$/, ""))).toBe(true);
     expect(allUrls.filter((url) => url.includes("/api/"))).toHaveLength(0);
   });
@@ -229,95 +257,44 @@ describe("direct browser story pool (zero backend proxy)", () => {
     ]);
   });
 
-  test("Direct Stage 1 thin manifest playback makes 0 proxy requests and applies Range externalFiles", async () => {
+  test("applyDirectExternalVideoProtocol streams pool videos via externalFiles and leaves non-video files in place", () => {
     enableDirect();
-    const thin = makeThinManifest();
-    const calls: string[] = [];
-    const baseFetch = (async (input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      calls.push(url);
-      if (url === `${STORY_POOL_CDN}meta/manifests/tw/${ADV_ID}.json`) return Response.json(thin);
-      if (url.startsWith(STORY_POOL_CDN)) return new Response("blob-bytes", { status: 200 });
-      return new Response("forbidden", { status: 500 });
-    }) as typeof fetch;
-
-    const session = await resolveDirectStorySource({
-      advId: ADV_ID, region: "tw", preferStage: "stage1", baseFetch,
+    const manifest = {
+      files: {
+        "video/op.webm": { asset: `assets/${"b".repeat(64)}.webm` },
+        "video/pv.mp4": { asset: `assets/${"d".repeat(64)}.mp4` },
+        "script.json": { asset: `assets/${"a".repeat(64)}.json` },
+      },
+      languages: {
+        ja: { files: { "video/ja.webm": { asset: `assets/${"c".repeat(64)}.webm` } } },
+      },
+    };
+    const projected = applyDirectExternalVideoProtocol(manifest, STORY_POOL_CDN, true);
+    expect(projected.externalFiles).toEqual({
+      "video/op.webm": `${STORY_POOL_CDN}assets/${"b".repeat(64)}.webm`,
+      "video/pv.mp4": `${STORY_POOL_CDN}assets/${"d".repeat(64)}.mp4`,
+      "video/ja.webm": `${STORY_POOL_CDN}assets/${"c".repeat(64)}.webm`,
     });
-    expect(session.mode).toBe("stage1");
-    expect(session.src).toBe(`${STORY_POOL_CDN}stories/${ADV_ID}.json`);
-    expect(STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO).toBe(true);
+    expect((projected.files as Record<string, unknown>)["script.json"]).toBeDefined();
+    expect((projected.files as Record<string, unknown>)["video/op.webm"]).toBeUndefined();
 
-    // Virtual manifest is served in memory.
-    const manifestRes = await session.fetch(session.src);
-    const playedManifest = await manifestRes.json() as Record<string, unknown>;
-    expect(playedManifest.format).toBe("ournotes.story-manifest/2");
-    const external = playedManifest.externalFiles as Record<string, string>;
-    expect(external["video/op.webm"]).toBe(`${STORY_POOL_CDN}assets/${"b".repeat(64)}.webm`);
-    expect(external["video/pv.mp4"]).toBe(`${STORY_POOL_CDN}assets/${"d".repeat(64)}.mp4`);
-    expect((playedManifest.files as Record<string, unknown>)["video/op.webm"]).toBeUndefined();
-
-    // Asset/model requests resolve strictly beneath storyPoolCdn (0 /api/v1/story-site).
-    const blobAsset = `assets/${"a".repeat(64)}.json`;
-    await session.fetch(`${STORY_POOL_CDN}${blobAsset}`);
-    await session.fetch(`${STORY_POOL_CDN}models/model_a.json`);
-    expect(calls.every((url) => !url.includes("/api/v1/story-site"))).toBe(true);
-    const networkBlobCalls = calls.filter((url) => !url.includes("/meta/"));
-    expect(networkBlobCalls).toEqual([
-      `${STORY_POOL_CDN}${blobAsset}`,
-      `${STORY_POOL_CDN}models/model_a.json`,
-    ]);
-
-    // Reject foreign origins, traversal and non-asset pool paths in custom fetch.
-    await expect(session.fetch("https://evil.example.com/x.json")).rejects.toBeInstanceOf(DirectPoolSecurityError);
-    await expect(session.fetch(`${POOL_CDN}secret.json`)).rejects.toBeInstanceOf(DirectPoolSecurityError);
-    expect(calls.some((url) => url.includes("evil.example.com"))).toBe(false);
+    const disabled = applyDirectExternalVideoProtocol(manifest, STORY_POOL_CDN, false);
+    expect(disabled.externalFiles).toBeUndefined();
+    expect((disabled.files as Record<string, unknown>)["video/op.webm"]).toBeDefined();
   });
 
-  test("Direct Stage 2 assembly uses media-map + field-map + releaseRoot tables and yields real SHA-256 virtual assets", async () => {
+  test("Stage 2 ADV (playbackMode=0) uses fixed releaseRoot tables and yields real SHA-256 virtual assets", async () => {
     enableDirect();
-
-    const sceneBase = { settings: { playerSettings: { _initializeEpisodes: [] } }, stages: {} };
-    const uiBase = { nodes: [{ path: "Talk" }], chatStatusTexts: {} };
-    const fontsDoc = { fonts: { ja: "font" } };
-    const fontsBytes = new TextEncoder().encode(JSON.stringify(fontsDoc));
-    const fontSha = await sha256Hex(fontsBytes);
-    const fontAsset = `assets/${fontSha}.json`;
-
-    const mediaMap = makeMediaMap(fontAsset);
-    const fieldMap = {
-      ...DEFAULT_ADV_FIELD_MAP,
-      commands: { ...DEFAULT_ADV_FIELD_MAP.commands },
-    };
-
-    const calls: string[] = [];
-    const allFetch = (async (input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      calls.push(url);
-      if (url.includes("/api/v1/story-site")) throw new Error("proxy must never be called");
-      if (url === `${STORY_POOL_CDN}meta/media-maps/tw/${ADV_ID}.json`) return Response.json(mediaMap);
-      if (url === `${STORY_POOL_CDN}meta/adv-field-map.json`) return Response.json(fieldMap);
-      if (url === `${STORY_POOL_CDN}${fontAsset}`) return new Response(fontsBytes.slice(), { status: 200 });
-      if (url === `${STORY_POOL_CDN}assets/${"1".repeat(64)}.json`) return Response.json(sceneBase);
-      if (url === `${STORY_POOL_CDN}assets/${"2".repeat(64)}.json`) return Response.json(uiBase);
-
-      const tablePrefix = `${RELEASE_ROOT}/zh-Hant/Adv/Episode/adv_script_sample/adv_script_sample-`;
-      if (url.startsWith(tablePrefix) && url.endsWith(".json")) {
-        const table = url.slice(tablePrefix.length, -".json".length);
-        return Response.json(SCRIPT_TABLES[table] ?? []);
-      }
-      if (url.startsWith(STORY_POOL_CDN)) return new Response("{}", { status: 200 });
-      throw new Error(`unexpected URL in test: ${url}`);
-    }) as typeof fetch;
+    const { calls, fetch: allFetch, fontAsset } = await makeAssemblyFetch();
 
     const session = await resolveDirectStorySource({
-      advId: ADV_ID, region: "tw", baseFetch: allFetch, useWorker: false,
+      advId: ADV_ID, region: "tw", releaseRoot: `${RELEASE_ROOT}/`, baseFetch: allFetch, useWorker: false,
     });
     expect(session.mode).toBe("stage2");
-    expect(session.src.startsWith(STORY_POOL_CDN)).toBe(true);
-    expect(calls.some((url) => url.includes("/api/v1/story-site"))).toBe(false);
+    expect(session.src).toBe(`${STORY_POOL_CDN}stories/${ADV_ID}.json`);
+    expect(calls.some((url) => url.includes("/api/") || url.includes("meta/manifests/"))).toBe(false);
 
-    // All 5 tables were fetched straight from static releaseRoot, never from story-site proxy.
+    // All 5 tables were fetched straight from fixed static releaseRoot, never from a proxy.
     const tableCalls = calls.filter((url) => url.startsWith(`${RELEASE_ROOT}/`));
     expect(tableCalls).toHaveLength(5);
     for (const table of ["Episode", "Text", "Sound", "SoundCueSheet", "Video"]) {
@@ -330,10 +307,10 @@ describe("direct browser story pool (zero backend proxy)", () => {
     const callsBeforeSecond = calls.filter((url) => url.endsWith("meta/adv-field-map.json")).length;
     expect(callsBeforeSecond).toBe(1);
 
-    // Virtual manifest from memory; scene.json, ui/ui.json and episode.json have exact SHA-256 virtual bytes.
     const manifestRes = await session.fetch(session.src);
     const manifest = await manifestRes.json() as Record<string, unknown>;
     expect(manifest.format).toBe("ournotes.story-manifest/2");
+    expect((manifest.story as Record<string, unknown>).playbackMode).toBe(0);
     expect((manifest.externalFiles as Record<string, string>)["video/op.webm"])
       .toBe(`${STORY_POOL_CDN}assets/${"b".repeat(64)}.webm`);
 
@@ -354,98 +331,131 @@ describe("direct browser story pool (zero backend proxy)", () => {
     }
 
     const sceneDoc = await (await session.fetch(new URL(files["scene.json"]!.asset, STORY_POOL_CDN).href)).json() as Record<string, unknown>;
-    expect(sceneDoc.settings).toEqual(sceneBase.settings);
+    expect(sceneDoc.settings).toEqual({ playerSettings: { _initializeEpisodes: [] } });
     expect(sceneDoc.stages).toBeDefined();
 
     const uiDoc = await (await session.fetch(new URL(jaFiles["ui/ui.json"]!.asset, STORY_POOL_CDN).href)).json() as Record<string, unknown>;
-    expect(uiDoc.nodes).toEqual(uiBase.nodes);
+    expect(uiDoc.nodes).toEqual([{ path: "Talk" }]);
     expect(uiDoc.chatStatusTexts).toEqual({ incoming: "Incoming" });
 
-    // Virtual assets never hit the network (only sceneBase/uiBase templates did).
     expect(calls.filter((url) => url === `${STORY_POOL_CDN}assets/${"1".repeat(64)}.json`)).toHaveLength(1);
-
-    // Player can fetch a non-virtual pool asset directly from storyPoolCdn through the custom fetch.
     await session.fetch(new URL(fontAsset, STORY_POOL_CDN).href);
-
-    // Model manifest / non-pool paths are guarded by isPoolResource.
     await expect(session.fetch("https://storage.bdon.moe/moenotes/stories.json")).rejects.toThrow();
+    expect(calls.some((url) => url.includes("/api/"))).toBe(false);
   });
 
-  test("missing media map falls back to Stage 1 thin manifest with 0 proxy calls", async () => {
+  test("Stage 2 Overlay (playbackMode=1) assembles purely from media map + fixed releaseRoot", async () => {
     enableDirect();
-    const thin = makeThinManifest();
+    const fontAsset = `assets/${await sha256Hex(new TextEncoder().encode(JSON.stringify({ fonts: { ja: "font" } })))}.json`;
+    const overlayMap = makeMediaMap(fontAsset, 1);
+    const { calls, fetch: allFetch } = await makeAssemblyFetch({ mediaMap: overlayMap });
+
+    const session = await resolveDirectStorySource({
+      advId: ADV_ID, region: "tw", baseFetch: allFetch, useWorker: false,
+    });
+    expect(session.mode).toBe("stage2");
+    const manifest = session.manifest as Record<string, unknown>;
+    expect((manifest.story as Record<string, unknown>).playbackMode).toBe(1);
+    expect(manifest.host).toMatchObject({ kind: "afterlive", doc: "host/host.json", ui: "ui/simple/ui.json" });
+    expect((manifest.files as Record<string, unknown>)["host/host.json"]).toBeDefined();
+    const jaFiles = (manifest.languages as Record<string, { files: Record<string, unknown> }>)["ja"]!.files;
+    expect(jaFiles["ui/simple/ui.json"]).toBeDefined();
+    expect(calls.filter((url) => url.startsWith(`${RELEASE_ROOT}/`))).toHaveLength(5);
+    expect(calls.some((url) => url.includes("meta/manifests/") || url.includes("/api/"))).toBe(false);
+  });
+
+  test("adv-field-map 404 falls back to bundled DEFAULT_ADV_FIELD_MAP without any proxy", async () => {
+    enableDirect();
+    const { calls, fetch: allFetch } = await makeAssemblyFetch({ fieldMapStatus: 404 });
+    const session = await resolveDirectStorySource({
+      advId: ADV_ID, region: "tw", baseFetch: allFetch, useWorker: false,
+    });
+    expect(session.mode).toBe("stage2");
+    expect(calls.filter((url) => url.endsWith("meta/adv-field-map.json"))).toHaveLength(1);
+    expect(calls.some((url) => url.includes("meta/manifests/") || url.includes("/api/"))).toBe(false);
+  });
+
+  test("missing media map fails closed with HTTP 404 and never falls back to thin manifest or proxy", async () => {
+    enableDirect();
     const calls: string[] = [];
     const baseFetch = (async (input: RequestInfo | URL) => {
       const url = urlOf(input);
       calls.push(url);
       if (url.endsWith(`meta/media-maps/tw/${ADV_ID}.json`)) return new Response("missing", { status: 404 });
-      if (url.endsWith(`meta/manifests/tw/${ADV_ID}.json`)) return Response.json(thin);
+      if (url.endsWith(`meta/manifests/tw/${ADV_ID}.json`)) throw new Error("must not request thin manifest");
       return new Response("ok", { status: 200 });
     }) as typeof fetch;
 
-    const session = await resolveDirectStorySource({ advId: ADV_ID, region: "tw", baseFetch, useWorker: false });
-    expect(session.mode).toBe("stage1");
-    expect(calls.filter((url) => url.includes("/api/v1/story-site"))).toHaveLength(0);
-    expect(calls.some((url) => url.includes("media-maps"))).toBe(true);
-    expect(calls.some((url) => url.includes("manifests"))).toBe(true);
+    const error = await resolveDirectStorySource({ advId: ADV_ID, region: "tw", baseFetch, useWorker: false })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DirectPoolHttpError);
+    expect((error as DirectPoolHttpError).status).toBe(404);
+    expect(calls.some((url) => url.includes("manifests"))).toBe(false);
+    expect(calls.some((url) => url.includes("/api/"))).toBe(false);
   });
 
-  test("fail-closed URL validation rejects non-pool origin / traversal injection in manifests and media maps", async () => {
+  test("missing releaseRoot fails closed with StoryAssemblyUnavailableError and zero network calls", async () => {
+    Object.assign(assetConfig, { poolCdn: POOL_CDN, storyPoolCdn: STORY_POOL_CDN, releaseRoot: undefined });
+    const calls: string[] = [];
+    const baseFetch = (async (input: RequestInfo | URL) => {
+      calls.push(urlOf(input));
+      return Response.json({});
+    }) as typeof fetch;
+
+    await expect(resolveDirectStorySource({ advId: ADV_ID, region: "tw", baseFetch }))
+      .rejects.toBeInstanceOf(StoryAssemblyUnavailableError);
+    await expect(resolveDirectStorySource({ advId: ADV_ID, region: "tw", releaseRoot: "   ", baseFetch }))
+      .rejects.toBeInstanceOf(StoryAssemblyUnavailableError);
+    expect(calls).toEqual([]);
+  });
+
+  test("fail-closed validation rejects bad ids/regions and non-pool / invalid media maps without fallbacks", async () => {
     enableDirect();
-    const badThinVariants = [
-      makeThinManifest({ models: { m: "https://evil.example.com/m.json" } }),
-      makeThinManifest({ files: { "x.json": { asset: "../escape.json" } } }),
-      makeThinManifest({ files: { "x.json": { asset: "https://evil.example.com/a.json" } } }),
-      makeThinManifest({ files: { "../x.json": { asset: `assets/${"a".repeat(64)}.json` } } }),
-    ];
-    for (const bad of badThinVariants) {
-      expect(isValidDirectThinManifest(bad, ADV_ID)).toBe(false);
+    const calls: string[] = [];
+    const spyFetch = (async (input: RequestInfo | URL) => {
+      calls.push(urlOf(input));
+      return Response.json({});
+    }) as typeof fetch;
+
+    for (const advId of [0, -1, 1.5, Number.NaN]) {
+      await expect(resolveDirectStorySource({ advId, region: "tw", baseFetch: spyFetch })).rejects.toBeInstanceOf(DirectPoolSecurityError);
     }
-
-    const badManifest = makeThinManifest({
-      files: { "x.json": { asset: "https://evil.example.com/steal.json" } },
-    });
-    const thinCalls: string[] = [];
+    for (const region of ["", "../tw", "tw/evil", "TW REGION"]) {
+      await expect(resolveDirectStorySource({ advId: ADV_ID, region, baseFetch: spyFetch })).rejects.toBeInstanceOf(DirectPoolSecurityError);
+    }
     await expect(resolveDirectStorySource({
-      advId: ADV_ID,
-      region: "tw",
-      preferStage: "stage1",
-      baseFetch: (async (input: RequestInfo | URL) => {
-        thinCalls.push(urlOf(input));
-        return Response.json(badManifest);
-      }) as typeof fetch,
+      advId: ADV_ID, region: "tw", storyPoolCdn: "https://user:pass@pool-cdn.example.test/pool/story-pool/", baseFetch: spyFetch,
     })).rejects.toBeInstanceOf(DirectPoolSecurityError);
-    expect(thinCalls.some((url) => url.includes("evil.example.com"))).toBe(false);
+    expect(calls).toEqual([]);
 
-    // Malicious media map must fail closed, NOT silently fall back to thin manifest or fetch the evil URL.
     const validFontAsset = `assets/${"3".repeat(64)}.json`;
-    const evilMediaMap = {
-      ...makeMediaMap(validFontAsset),
-      baseTemplates: {
+    const invalidMaps: unknown[] = [
+      { ...makeMediaMap(validFontAsset), baseTemplates: {
         sceneBase: { asset: "https://evil.example.com/scene.json" },
         uiBase: { asset: `assets/${"2".repeat(64)}.json` },
         fontsByLang: { ja: { asset: validFontAsset } },
-      },
-    };
-    expect(isValidDirectMediaMap(evilMediaMap, ADV_ID)).toBe(false);
-
-    const directFetch = createDirectPoolStoryFetch(`${STORY_POOL_CDN}stories/1.json`, { a: 1 }, STORY_POOL_CDN);
-    await expect(directFetch("https://evil.example.com/pool/x.json")).rejects.toThrow();
-
-    const mediaCalls: string[] = [];
-    await expect(resolveDirectStorySource({
-      advId: ADV_ID,
-      region: "tw",
-      baseFetch: (async (input: RequestInfo | URL) => {
-        const url = urlOf(input);
-        mediaCalls.push(url);
-        if (url.endsWith(`media-maps/tw/${ADV_ID}.json`)) return Response.json(evilMediaMap);
-        if (url.endsWith(`manifests/tw/${ADV_ID}.json`)) return Response.json(makeThinManifest());
-        return Response.json({});
-      }) as typeof fetch,
-      useWorker: false,
-    })).rejects.toBeInstanceOf(DirectPoolSecurityError);
-    expect(mediaCalls.some((url) => url.includes("evil.example.com") || url.includes("manifests/"))).toBe(false);
+      } },
+      { ...makeMediaMap(validFontAsset), asset: "../escape" },
+      { ...makeMediaMap(validFontAsset), advId: ADV_ID + 1 },
+      { ...makeMediaMap(validFontAsset), playbackMode: 2 },
+      { format: "ournotes.story-manifest/2", advId: ADV_ID },
+    ];
+    for (const bad of invalidMaps) {
+      expect(isValidDirectMediaMap(bad, ADV_ID)).toBe(false);
+      const mediaCalls: string[] = [];
+      await expect(resolveDirectStorySource({
+        advId: ADV_ID,
+        region: "tw",
+        baseFetch: (async (input: RequestInfo | URL) => {
+          const url = urlOf(input);
+          mediaCalls.push(url);
+          if (url.endsWith(`media-maps/tw/${ADV_ID}.json`)) return Response.json(bad);
+          return Response.json({});
+        }) as typeof fetch,
+        useWorker: false,
+      })).rejects.toBeInstanceOf(DirectPoolSecurityError);
+      expect(mediaCalls).toEqual([`${STORY_POOL_CDN}meta/media-maps/tw/${ADV_ID}.json`]);
+    }
   });
 
   test("Dockerfile and deploy.yml forward pool/release env args without removed story pool mode", () => {

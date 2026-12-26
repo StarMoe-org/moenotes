@@ -10,11 +10,8 @@ function manifestUrl(root: string, region: "tw" | "jp", configured?: string): st
   return `${root}/${path}`;
 }
 
-/** The shared immutable pool root, normalized without a trailing slash (independent of PUBLIC_ASSET_RELEASE_ROOT). */
-export function assetPoolRoot(configured?: string): string | undefined {
-  const value = configured?.trim();
-  if (!value) return undefined;
-  const root = value.replace(/\/+$/, "");
+function strictHttpsDirectoryRoot(value: string, errorMessage: string): string {
+  const root = value.trim().replace(/\/+$/, "");
   const afterScheme = root.slice("https://".length);
   const parsed = URL.canParse(root) ? new URL(root) : undefined;
   if (
@@ -34,19 +31,32 @@ export function assetPoolRoot(configured?: string): string | undefined {
     || root.endsWith("/.")
     || root.endsWith("/..")
   ) {
-    throw new Error("PUBLIC_ASSET_POOL_CDN must be an HTTPS URL without credentials, query, fragment, or path traversal");
+    throw new Error(errorMessage);
   }
   return root;
 }
 
-/** A siteRoot is resolved by the publisher, never by following a mutable pointer in the browser. */
+/** The shared immutable pool root, normalized without a trailing slash (independent of PUBLIC_ASSET_RELEASE_ROOT). */
+export function assetPoolRoot(configured?: string): string | undefined {
+  const value = configured?.trim();
+  if (!value) return undefined;
+  return strictHttpsDirectoryRoot(
+    value,
+    "PUBLIC_ASSET_POOL_CDN must be an HTTPS URL without credentials, query, fragment, or path traversal",
+  );
+}
+
+/** Fixed HTTPS site root (e.g. .../moenotes-assets/current or a pinned .../versions/<sha256> directory). */
 export function assetRelease(configured?: string, tw?: string, jp?: string) {
   const value = configured?.trim();
   if (!value) return undefined;
-  const root = value.replace(/\/+$/, "");
-  const pattern = /^https:\/\/[^/?#\\@\s]+\/(?:[a-zA-Z0-9._~-]+\/)*versions\/[0-9a-f]{64}$/;
-  if (!pattern.test(root) || /\/\.{1,2}\//.test(root) || !URL.canParse(root)) {
-    throw new Error("PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory ending in /versions/<sha256>");
+  const root = strictHttpsDirectoryRoot(
+    value,
+    "PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory root without credentials, query, fragment, or path traversal",
+  );
+  const pathname = new URL(root).pathname;
+  if (pathname === "" || pathname === "/" || root.toLowerCase().endsWith(".json")) {
+    throw new Error("PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory root (not a bare origin or .json file URL)");
   }
   return {
     root,

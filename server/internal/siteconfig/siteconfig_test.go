@@ -45,7 +45,37 @@ func TestAssetRelease(t *testing.T) {
 	}
 	t.Setenv("PUBLIC_GAME_UI_LIBRARY_TW", "")
 	t.Setenv("PUBLIC_GAME_UI_LIBRARY_JP", "")
-	for _, invalid := range []string{"https://example.test", root + "?a", root + "#a", "https://test@example.test/versions/" + hash, "http://example.test/versions/" + hash, root + "/../versions/" + hash} {
+
+	for _, fixed := range []string{
+		"https://storage-next.bdon.moe/moenotes-assets/current",
+		"https://example.test/moenotes-assets/current/",
+		"https://example.test/moenotes-assets/versions/" + strings.Repeat("a", 64),
+	} {
+		t.Setenv("PUBLIC_ASSET_RELEASE_ROOT", fixed)
+		t.Setenv("PUBLIC_GAME_UI_LIBRARY_TW", "game-ui/tw/"+hash+"/manifest.json")
+		if err := ValidateAssetRelease(); err != nil {
+			t.Fatalf("rejected valid release root %q: %v", fixed, err)
+		}
+		normalized := strings.TrimRight(fixed, "/")
+		if Current().AssetAPI() != normalized {
+			t.Errorf("AssetAPI() = %q, want %q", Current().AssetAPI(), normalized)
+		}
+		if Current().AssetVersionURL() != normalized+"/versions/current_version.json" {
+			t.Errorf("AssetVersionURL() = %q", Current().AssetVersionURL())
+		}
+	}
+	t.Setenv("PUBLIC_GAME_UI_LIBRARY_TW", "")
+
+	for _, invalid := range []string{
+		"https://example.test", "https://example.test/",
+		root + "?a", root + "?", root + "#a", root + "#",
+		"https://test@example.test/moenotes-assets/current", "https://user:pass@example.test/moenotes-assets/current",
+		"http://example.test/versions/" + hash, "http://example.test/moenotes-assets/current",
+		root + "/../versions/" + hash, "https://example.test/moenotes-assets/./current", "https://example.test/moenotes-assets/current/..", "https://example.test/moenotes-assets/current/.",
+		"https://example.test/moenotes-assets/current/index.json", "https://example.test/moenotes-assets/current.json",
+		"/versions/" + hash, "/moenotes-assets/current", "moenotes-assets/current",
+		"https://example.test/po ol/current", `https://example.test\evil/current`,
+	} {
 		t.Setenv("PUBLIC_ASSET_RELEASE_ROOT", invalid)
 		if ValidateAssetRelease() == nil {
 			t.Errorf("accepted %s", invalid)

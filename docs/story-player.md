@@ -21,9 +21,8 @@ reads the shared static story pool:
 
 ```text
 {storyPoolCdn}/meta/pool-ready-<region>.json       pool index (moenotes.story-index-lite/1)
-{storyPoolCdn}/meta/media-maps/<region>/<advId>.json  Stage 2 media map (preferred when releaseRoot is set)
+{storyPoolCdn}/meta/media-maps/<region>/<advId>.json  Stage 2 media map (required when storyPoolCdn is set)
 {storyPoolCdn}/meta/adv-field-map.json            Stage 2 ADV field map
-{storyPoolCdn}/meta/manifests/<region>/<advId>.json Stage 1 thin manifest fallback
 {storyPoolCdn}/assets/<sha256>.<ext>[.gz]         content-addressed pool blobs
 {storyPoolCdn}/models/<id>.json                   Live2D model manifests
 ```
@@ -31,7 +30,8 @@ reads the shared static story pool:
 Stage 2 assembly fetches the five Story TextAsset tables (`Episode`, `Text`, `Sound`, `SoundCueSheet`, optional
 `Video`) directly from the immutable static `assetConfig.releaseRoot`, assembles the episode documents in the browser
 (worker with main-thread fallback), and streams real media and models straight from `storyPoolCdn` (IndexedDB-backed
-`storyPlayerFetch`). Stage 1 loads the pool thin manifest and its pool blobs/models directly.
+`storyPlayerFetch`). `PUBLIC_ASSET_RELEASE_ROOT` is required for pool playback; a missing media map fails closed
+without falling back to a thin manifest or backend proxy.
 
 When `storyPoolCdn` is unset (local dev or a legacy static deployment), the browser reads the regional **story sites**
 directly: `assetConfig.storySite` (`PUBLIC_STORY_SITE`, default `https://storage.bdon.moe/moenotes`) and

@@ -86,7 +86,7 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
       try {
         let source: { src: string; fetch: typeof fetch };
         if (directRequested && !fetchFn) {
-          // Direct browser pool path: Stage 2 media-map assembly preferred, Stage 1 thin manifest fallback.
+          // Direct browser pool path: Stage 2 media-map assembly straight from static pool + release CDNs.
           const resolvedAdvId = advId ?? storyAdvIdFromManifest(manifest);
           if (!resolvedAdvId) throw new Error(`Cannot determine advId from manifest: ${manifest}`);
           const directSession = await resolveDirectStorySource({

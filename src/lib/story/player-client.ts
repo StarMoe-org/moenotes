@@ -164,7 +164,7 @@ export async function fetchStorySite(
   return entries.flat();
 }
 
-/** Direct browser story source resolver (Stage 2 media-map assembly preferred, Stage 1 thin manifest fallback). */
+/** Direct browser story source resolver (pure Stage 2 media-map assembly, no thin-manifest fallback). */
 export async function resolveDirectPoolStorySource(
   options: import("./pool-direct").ResolveDirectStoryOptions,
 ): Promise<import("./pool-direct").DirectStorySession> {

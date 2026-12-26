@@ -167,19 +167,35 @@ func (s *Site) PlayerShellPath(pathname string) (string, bool) {
 	return prefix + s.doc.Player.Path + "/", true
 }
 
-var releaseRootPattern = regexp.MustCompile(`^https://[^/?#\\@\s]+/(?:[a-zA-Z0-9._~-]+/)*versions/[0-9a-f]{64}$`)
-
 func HasAssetRelease() bool { return strings.TrimSpace(os.Getenv("PUBLIC_ASSET_RELEASE_ROOT")) != "" }
 
-// ValidateAssetRelease rejects mutable pointers and invalid site roots before scheduling a build.
+// ValidateAssetRelease accepts a fixed HTTPS site directory root (e.g. .../moenotes-assets/current or a pinned version root).
 func ValidateAssetRelease() error {
 	if !HasAssetRelease() {
 		return nil
 	}
 	root := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_ASSET_RELEASE_ROOT")), "/")
+	invalid := func() error {
+		return errors.New("PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory root without credentials, query, fragment, path traversal, or a .json file path")
+	}
+	if !strings.HasPrefix(root, "https://") || len(root) <= len("https://") || root[len("https://")] == '/' || strings.IndexFunc(root, unicode.IsSpace) >= 0 {
+		return invalid()
+	}
 	parsed, err := url.Parse(root)
-	if err != nil || parsed.Hostname() == "" || !releaseRootPattern.MatchString(root) || strings.Contains(root, "/./") || strings.Contains(root, "/../") {
-		return errors.New("PUBLIC_ASSET_RELEASE_ROOT must be an HTTPS site directory ending in /versions/<sha256>")
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return invalid()
+	}
+	if strings.ContainsAny(root, "@?#\\") || strings.Contains(root, "/./") || strings.Contains(root, "/../") || strings.HasSuffix(root, "/.") || strings.HasSuffix(root, "/..") {
+		return invalid()
+	}
+	if parsed.Path == "" || parsed.Path == "/" || strings.HasSuffix(strings.ToLower(root), ".json") {
+		return invalid()
+	}
+	if port := parsed.Port(); port != "" {
+		n, convErr := strconv.Atoi(port)
+		if convErr != nil || n < 0 || n > 65535 {
+			return invalid()
+		}
 	}
 	for _, region := range []string{"tw", "jp"} {
 		name := "PUBLIC_GAME_UI_LIBRARY_" + strings.ToUpper(region)

@@ -83,7 +83,7 @@ describe("direct browser story client (static CDN only)", () => {
     });
     expect(entries.map((entry) => entry.advId)).toEqual([101]);
     expect(entries[0]?.root).toBe(storyPoolCdn.replace(/\/+$/, ""));
-    expect(entries[0]?.manifest).toBe("meta/manifests/tw/101.json");
+    expect(entries[0]?.manifest).toBe("meta/media-maps/tw/101.json");
     expect(requested).toEqual([
       `${storyPoolCdn}meta/pool-ready-tw.json`,
       `${storyPoolCdn}meta/pool-ready-jp.json`,
