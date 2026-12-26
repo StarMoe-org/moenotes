@@ -373,7 +373,7 @@ function StoryReader({ story, locale, characters, texts, onClose }: { story: Sto
     headerActions={story ? <StoryPlayerLink key={story.advId} locale={locale} advId={story.advId} variant="compact" /> : undefined}
   >
     {failed ? <StoryStatus text={t(locale, "story.ui.scriptUnavailable")} /> : !script || !story ? <StoryStatus text={t(locale, "story.ui.parsing")} /> : (
-      <StoryScriptReader key={story.id} locale={locale} script={script} characters={characters} texts={texts} layer="modal" />
+      <StoryScriptReader key={story.id} locale={locale} script={script} characters={characters} texts={texts} layer="modal" advId={story.advId} region={server === "jp" ? "jp" : "tw"} />
     )}
   </Modal>;
 }

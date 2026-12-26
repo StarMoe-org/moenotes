@@ -27,6 +27,22 @@ export interface ModelPrefabMotionConfig {
   motionIndex?: Record<string, PoolFileDescriptor>;
 }
 
+export type StoryPackKind = "template" | "model" | "story" | "shared";
+
+export interface StoryPackItem {
+  kind: StoryPackKind;
+  path: string;
+  size: number;
+  sha256: string;
+  modelId?: string;
+  provides?: string[];
+}
+
+export interface StoryMediaMapPacks {
+  version: 1;
+  items: StoryPackItem[];
+}
+
 export interface StoryMediaMap {
   format: "moenotes.story-media-map/1";
   advId: number;
@@ -73,6 +89,8 @@ export interface StoryMediaMap {
   neededMotions?: string[];
   /** S3: per-model core prefab / motionIndex descriptors when the model manifest does not embed them. */
   modelPrefabs?: Record<string, ModelPrefabMotionConfig>;
+  /** Optional immutable MNPK/1 static packs containing wire blobs of this media map. */
+  packs?: StoryMediaMapPacks;
 }
 
 export type ScriptTableRows = Record<string, unknown>[] | { _allData?: Record<string, unknown>[]; allData?: Record<string, unknown>[] };

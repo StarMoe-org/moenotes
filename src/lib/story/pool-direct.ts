@@ -15,6 +15,7 @@ import {
   StoryAssemblyUnavailableError,
 } from "@/lib/story/assembly/client";
 import { DEFAULT_ADV_FIELD_MAP, parseAdvFieldMap } from "@/lib/story/assembly/field-map";
+import { createStoryPackFetch, isValidStoryMediaMapPacks } from "@/lib/story/assembly/pack";
 import type {
   AdvFieldMap,
   StoryMediaMap,
@@ -131,7 +132,7 @@ export function assertStoryPoolUrl(url: string, storyPoolCdn: string): URL {
   return parsed;
 }
 
-function poolUrl(relativePath: string, storyPoolCdn: string): string {
+export function poolUrl(relativePath: string, storyPoolCdn: string): string {
   const root = normalizedStoryPoolCdn(storyPoolCdn);
   if (!root) throw new DirectPoolSecurityError("storyPoolCdn is not configured");
   const url = new URL(relativePath, root).href;
@@ -194,6 +195,7 @@ export function isValidDirectMediaMap(raw: unknown, expectedAdvId: number): raw 
     return false;
   }
   if (!isRecord(templates.fontsByLang) || !Object.values(templates.fontsByLang).every(isValidDescriptor)) return false;
+  if (raw.packs !== undefined && !isValidStoryMediaMapPacks(raw.packs)) return false;
   if (raw.playbackMode === 1) {
     const overlay = raw.overlay;
     if (!isRecord(overlay) || typeof overlay.hostKind !== "string" || !overlay.hostKind) return false;
@@ -301,7 +303,7 @@ function getPoolReadyRows(
   return promise;
 }
 
-function getMediaMap(
+export function getMediaMap(
   region: string,
   advId: number,
   storyPoolCdn: string,
@@ -492,28 +494,58 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
     ? options.advFieldMap
     : await getAdvFieldMap(storyPoolCdn, metadataRequest, signal);
 
-  const session = await resolveDirectAssemblyStorySource({
-    advId,
-    server: region,
-    mediaMap,
-    assetBase: storyPoolCdn,
-    releaseRoot,
-    advFieldMap,
-    ...(signal ? { signal } : {}),
-    // Templates and pool metadata go straight to pool CDN; script tables go straight to static releaseRoot.
-    ...(options.baseFetch ? { baseFetch: options.baseFetch } : { baseFetch: playerRequest }),
-    tableFetch: options.tableFetch ?? options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch,
-    playerFetch: playerRequest,
-    ...(options.scriptTableUrls ? { scriptTableUrls: options.scriptTableUrls } : {}),
-    externalVideo,
-    ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
-    ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
-  });
-  return {
-    src: session.src,
-    fetch: session.fetch,
-    manifest: session.manifest as unknown as JsonRecord,
-    mode: "stage2",
-    dispose: session.dispose,
-  };
+  const hasPacks = Boolean(mediaMap.packs?.items.length);
+  const packFetch = hasPacks
+    ? createStoryPackFetch({
+        storyPoolCdn,
+        mediaMap,
+        fallback: playerRequest,
+        ...(options.metadataFetch || options.baseFetch
+          ? { networkFetch: options.metadataFetch ?? options.baseFetch! }
+          : {}),
+      })
+    : null;
+  if (packFetch) void packFetch.warmup(signal);
+
+  try {
+    const session = await resolveDirectAssemblyStorySource({
+      advId,
+      server: region,
+      mediaMap,
+      assetBase: storyPoolCdn,
+      releaseRoot,
+      advFieldMap,
+      ...(signal ? { signal } : {}),
+      // Templates and pool metadata go straight to pool CDN; script tables go straight to static releaseRoot.
+      ...(packFetch
+        ? { baseFetch: packFetch, playerFetch: packFetch }
+        : {
+            ...(options.baseFetch ? { baseFetch: options.baseFetch } : { baseFetch: playerRequest }),
+            playerFetch: playerRequest,
+          }),
+      tableFetch: options.tableFetch ?? options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch,
+      ...(options.scriptTableUrls ? { scriptTableUrls: options.scriptTableUrls } : {}),
+      externalVideo,
+      ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+      ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
+    });
+    return {
+      src: session.src,
+      fetch: session.fetch,
+      manifest: session.manifest as unknown as JsonRecord,
+      mode: "stage2",
+      dispose: packFetch
+        ? () => {
+            try {
+              session.dispose();
+            } finally {
+              packFetch.dispose();
+            }
+          }
+        : session.dispose,
+    };
+  } catch (error) {
+    packFetch?.dispose();
+    throw error;
+  }
 }

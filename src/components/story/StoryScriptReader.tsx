@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import type { ParsedStoryScript, StoryLine, StoryVideo } from "@/lib/story/parser";
+import { createStoryAudioPackResolver, type StoryAudioPackResolver } from "@/lib/story/audio-pack";
+import { isDirectStoryPoolEnabled } from "@/lib/story/pool-direct";
 import type { RawStoryCharacter } from "@/lib/story/data";
 import type { RawText } from "@/lib/cards/data";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
@@ -117,15 +119,18 @@ function cueLineAt(lines: StoryLine[], clipLines: number[], time: number): numbe
   });
 }
 
-export default function StoryScriptReader({ locale, script: neutralScript, characters, texts, layer, renderHeader }: {
+export default function StoryScriptReader({ locale, script: neutralScript, characters, texts, layer, renderHeader, advId, region }: {
   locale: AppLocale;
   script: ParsedStoryScript;
   characters: RawStoryCharacter[];
   texts: RawText[];
   layer: "page" | "modal";
   renderHeader?: (controls: ReactNode) => ReactNode;
+  advId?: number;
+  region?: string;
 }) {
   const { server } = useContentServerScope();
+  const poolRegion = (region ?? server) === "jp" ? "jp" : "tw";
   const script = useMemo(() => moveReleaseUrls(neutralScript, server), [neutralScript, server]);
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -142,6 +147,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const isPlayingRef = useRef(false);
   const scriptRef = useRef<ParsedStoryScript>(script);
   const drivingClipRef = useRef<number | null>(null);
+  const audioPackResolverRef = useRef<StoryAudioPackResolver | null>(null);
 
   const blocks = useMemo(() => buildBlocks(script), [script]);
   const lineBackgrounds = useMemo(() => backgroundsOfLines(script), [script]);
@@ -192,6 +198,18 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       for (const video of videos.values()) video.pause();
     };
   }, []);
+
+  useEffect(() => {
+    audioPackResolverRef.current?.dispose();
+    audioPackResolverRef.current = null;
+    if (!advId || !isDirectStoryPoolEnabled()) return;
+    const resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
+    audioPackResolverRef.current = resolver;
+    return () => {
+      if (audioPackResolverRef.current === resolver) audioPackResolverRef.current = null;
+      resolver.dispose();
+    };
+  }, [advId, poolRegion, script.scriptName]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -299,19 +317,32 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
 
     if (line.voiceUrls[0]) {
       const audio = audioRef.current;
-      if (audio) {
-        audio.src = line.voiceUrls[0];
+      const fallbackUrl = line.voiceUrls[0];
+      const startAudio = (url: string) => {
+        if (!audio || audioRef.current !== audio || activeLineIndexRef.current !== index) return;
+        audio.src = url;
         audio.load();
         audio.play()
           .then(() => {
+            if (activeLineIndexRef.current !== index) return;
             isPlayingRef.current = true;
             setIsPlaying(true);
           })
           .catch((err) => {
             console.error("Playback failed", err);
+            if (activeLineIndexRef.current !== index) return;
             isPlayingRef.current = false;
             setIsPlaying(false);
           });
+      };
+      const voiceCue = line.voiceCues?.[0];
+      const resolver = audioPackResolverRef.current;
+      if (voiceCue && resolver && isDirectStoryPoolEnabled()) {
+        void resolver.resolveVoiceUrl(voiceCue, fallbackUrl)
+          .then((url) => startAudio(url))
+          .catch(() => startAudio(fallbackUrl));
+      } else {
+        startAudio(fallbackUrl);
       }
     } else {
       isPlayingRef.current = true;

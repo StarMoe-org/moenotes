@@ -39,6 +39,8 @@ export interface StoryLine {
   textId: string;
   text: string;
   voiceUrls: string[];
+  /** Cue sheet / cue name pairs aligned with the spoken voice rows, for pool audio pack lookup. */
+  voiceCues?: Array<{ sheet: string; cue: string }>;
   /** Styled runs when the text has size, emphasis or furigana markup; `text` is always plain. */
   rich?: StoryTextRun[];
   /** Set on lines spoken over a clip (its StoryVideo id); they are the clip's subtitles and have no voice files. */
@@ -385,11 +387,13 @@ export function parseStoryTables(
       };
     }
 
+    const voiceCues: Array<{ sheet: string; cue: string }> = [];
     const voiceUrls = (row.voiceIDs ?? []).flatMap((voiceId) => {
       const soundRow = sounds.get(String(voiceId));
       if (!soundRow?.cueName || soundRow.soundCueSheetID === undefined) return [];
       const cueSheet = cueSheets.get(String(soundRow.soundCueSheetID));
       if (!cueSheet?.cueSheetName) return [];
+      voiceCues.push({ sheet: cueSheet.cueSheetName, cue: soundRow.cueName });
       const url = getStoryVoiceUrl({
         scriptName,
         cueName: soundRow.cueName,
@@ -424,6 +428,7 @@ export function parseStoryTables(
       textId: row.advTextID,
       text,
       voiceUrls,
+      ...(voiceCues.length > 0 ? { voiceCues } : {}),
       ...(runs ? { rich: runs } : {}),
       ...(row.command === Command.dialogue && row.targetStatus ? { speakerStatus: row.targetStatus } : {}),
       ...(videoId !== undefined ? { videoId } : {}),
