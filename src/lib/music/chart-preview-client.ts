@@ -1,11 +1,11 @@
 import type { AssetStore } from "ournotes-player";
-import { createPlayerFileFetch } from "@/lib/cache/player-files";
+import { createPlayerFileFetch, sharedPlayerFileCacheScope } from "@/lib/cache/player-files";
 import { createChartPackFetchForChart } from "./chart-pack-client";
 import { LIVESCENE_PACK_FORMAT, expandLivesceneDocument, isCompactLivescene } from "./livescene-pack";
 
 /** Network side of the 3D chart previewer: a chart's files, through the browser's player file cache. */
 
-const chartFileFetch = createPlayerFileFetch("chart");
+const chartFileFetch = createPlayerFileFetch("chart", { cacheScope: sharedPlayerFileCacheScope });
 const TEXT_PATH = /\.(json|glsl)$/;
 const SCENE_PATH = "livescene/scene.json";
 

@@ -36,6 +36,8 @@ export interface StoryProgressPlan {
   packs: Map<string, number>;
   loose: Map<string, number>;
   assetPackByUrl: Map<string, string>;
+  /** Canonical pack URL -> planned asset URLs whose completion satisfies this pack's initial role. */
+  packAssets?: Map<string, string[]>;
 }
 
 const PACK_KIND_PRIORITY: Record<string, number> = { shared: 1, template: 2, story: 3, model: 4 };
@@ -169,7 +171,27 @@ export function planInitialStoryBytes(options: {
     }
   }
 
-  return { packs, loose, assetPackByUrl };
+  const packAssets = new Map<string, string[]>();
+  for (const [assetUrl, packUrl] of assetPackByUrl) {
+    if (!packs.has(packUrl)) continue;
+    const list = packAssets.get(packUrl);
+    if (list) list.push(assetUrl);
+    else packAssets.set(packUrl, [assetUrl]);
+  }
+
+  return { packs, loose, assetPackByUrl, packAssets };
+}
+
+function derivePackAssets(assetPackByUrl: Map<string, string>, packs: Map<string, number>): Map<string, readonly string[]> {
+  const out = new Map<string, string[]>();
+  for (const [assetUrl, packUrl] of assetPackByUrl) {
+    const packKey = canonicalByteUnitKey(packUrl);
+    if (!packs.has(packUrl) && !packs.has(packKey)) continue;
+    const list = out.get(packUrl);
+    if (list) list.push(assetUrl);
+    else out.set(packUrl, [assetUrl]);
+  }
+  return out;
 }
 
 interface Unit {
@@ -178,10 +200,17 @@ interface Unit {
   knownSize: boolean;
 }
 
+interface PlannedPackAssets {
+  totalCount: number;
+  remaining: Set<string>;
+}
+
 export class StoryLoadProgress {
   private readonly onUpdate: ((update: StoryLoadProgressUpdate) => void) | undefined;
   private readonly packs = new Map<string, Unit>();
   private readonly loose = new Map<string, Unit>();
+  private readonly packPlannedAssets = new Map<string, PlannedPackAssets>();
+  private readonly networkStreamedUrls = new Set<string>();
   private assetPackByUrl = new Map<string, string>();
   private virtualChecker: ((url: string) => boolean) | undefined;
   private pending = 0;
@@ -210,7 +239,18 @@ export class StoryLoadProgress {
 
   applyPlan(plan: StoryProgressPlan): void {
     this.planApplied = true;
-    this.assetPackByUrl = new Map(plan.assetPackByUrl);
+    this.assetPackByUrl = new Map();
+    for (const [assetUrl, packUrl] of plan.assetPackByUrl) {
+      this.assetPackByUrl.set(canonicalByteUnitKey(assetUrl), canonicalByteUnitKey(packUrl));
+    }
+    this.packPlannedAssets.clear();
+    const planAssets: Map<string, readonly string[]> = plan.packAssets ?? derivePackAssets(plan.assetPackByUrl, plan.packs);
+    for (const [packUrl, assets] of planAssets) {
+      const unique = new Set(assets.map(canonicalByteUnitKey));
+      if (unique.size > 0) {
+        this.packPlannedAssets.set(canonicalByteUnitKey(packUrl), { totalCount: unique.size, remaining: unique });
+      }
+    }
     for (const [packUrl, size] of plan.packs) this.registerPackUnit(packUrl, size);
     for (const [url, size] of plan.loose) {
       const key = canonicalByteUnitKey(url);
@@ -249,7 +289,10 @@ export class StoryLoadProgress {
     return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = canonicalByteUnitKey(inputHref(input));
       const res = await network(input, init);
+      // Pack-mapped URLs that fall back to loose network are accounted once at the outer boundary, not here.
+      if (self.assetPackByUrl.has(url)) return res;
       if (!res.ok || res.status !== 200 || !res.body) return res;
+      self.networkStreamedUrls.add(url);
       self.ensureLooseUnit(url, contentLengthOf(res));
       const reader = res.body.getReader();
       const stream = new ReadableStream<Uint8Array>({
@@ -313,17 +356,23 @@ export class StoryLoadProgress {
       const fromPack = Boolean(packHeader);
       const virtual = self.isVirtual(url);
       const cacheHit = res.headers.get("x-moenotes-cache") === "hit";
-      const completeKind = fromPack || virtual ? "none" : cacheHit || res.ok ? "complete" : "none";
+      const crossCacheHeader = res.headers.get("x-moenotes-cross-cache");
+      const mappedPackUrl = self.assetPackByUrl.get(url);
+      const completeKind = fromPack || virtual || mappedPackUrl ? "none" : "complete";
 
       if (fromPack && packHeader) {
-        // A slice served from a verified pack proves that pack's bytes are fully materialized in memory.
-        const packUnit = self.packs.get(canonicalByteUnitKey(packHeader));
-        if (packUnit) packUnit.loaded = packUnit.size;
-        const fallbackPackUrl = self.assetPackByUrl.get(url);
-        if (fallbackPackUrl) self.completePackUnit(fallbackPackUrl);
-      } else if (!virtual && self.assetPackByUrl.has(url) && completeKind === "complete") {
-        // Pack fallback (or IDB loose cache hit for a pack asset): fallback satisfied this pack's role.
-        self.completePackUnit(self.assetPackByUrl.get(url)!);
+        if (crossCacheHeader === "pack") {
+          // Slice served from a DIFFERENT already-cached pack: credit only this asset's share of the planned pack.
+          self.notePlannedAssetServed(url);
+        } else {
+          // Slice from the mapped pack proves that verified pack blob is fully materialized in memory.
+          const packUnit = self.packs.get(canonicalByteUnitKey(packHeader));
+          if (packUnit) packUnit.loaded = packUnit.size;
+          if (mappedPackUrl) self.completePackUnit(mappedPackUrl);
+        }
+      } else if (!virtual && mappedPackUrl) {
+        // Loose cache hit or pack-fallback for one asset of a planned pack: never double-count its bytes as loose.
+        if (cacheHit || res.headers.get("x-moenotes-cache") !== null) self.notePlannedAssetServed(url);
       } else if (!virtual) {
         const sizeHint = contentLengthOf(res);
         if (completeKind === "complete") {
@@ -335,21 +384,23 @@ export class StoryLoadProgress {
       self.emitNow();
 
       if (!res.body) {
-        if (completeKind === "complete") self.completeLooseUnit(url);
+        if (mappedPackUrl) self.notePlannedAssetServed(url);
+        else if (completeKind === "complete") self.completeLooseUnit(url);
         settlePending();
         return res;
       }
 
       // When `storyPlayerFetch` already streamed inner network bytes, only observe outer body consumption here.
-      // Responses without `x-moenotes-cache` (custom/injected fetch) are byte-streamed at this outer boundary.
-      const streamBytesHere = completeKind === "complete" && !cacheHit && !fromPack && res.headers.get("x-moenotes-cache") === null;
+      const streamBytesHere = completeKind === "complete" && !cacheHit && !fromPack
+        && !self.networkStreamedUrls.has(url) && res.headers.get("x-moenotes-cache") === null;
       const reader = res.body.getReader();
       const stream = new ReadableStream<Uint8Array>({
         async pull(controller) {
           try {
             const { done, value } = await reader.read();
             if (done) {
-              if (completeKind === "complete") self.completeLooseUnit(url);
+              if (mappedPackUrl) self.notePlannedAssetServed(url);
+              else if (completeKind === "complete") self.completeLooseUnit(url);
               settlePending();
               controller.close();
             } else if (value) {
@@ -389,6 +440,29 @@ export class StoryLoadProgress {
   private completePackUnit(packUrl: string): void {
     const unit = this.packs.get(canonicalByteUnitKey(packUrl));
     if (unit) unit.loaded = unit.size;
+  }
+
+  /**
+   * Marks one planned asset of a pack as served (by that pack, another cached pack, or loose cache/fallback).
+   * Partial credit is monotonic and only reaches 100% once every planned asset of that pack is materialized.
+   */
+  private notePlannedAssetServed(assetUrl: string): void {
+    const packKey = this.assetPackByUrl.get(assetUrl);
+    if (!packKey) return;
+    const entry = this.packPlannedAssets.get(packKey);
+    if (entry) {
+      if (!entry.remaining.delete(assetUrl)) return;
+      const unit = this.packs.get(packKey);
+      if (unit) {
+        if (entry.remaining.size === 0) unit.loaded = unit.size;
+        else {
+          const ratio = 1 - entry.remaining.size / entry.totalCount;
+          unit.loaded = Math.max(unit.loaded, Math.min(unit.size, Math.floor(unit.size * ratio)));
+        }
+      }
+    } else {
+      this.completePackUnit(packKey);
+    }
   }
 
   private ensureLooseUnit(url: string, sizeHint: number | null): Unit {

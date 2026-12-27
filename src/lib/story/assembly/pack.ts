@@ -1,3 +1,4 @@
+import { getPlayerAssetSpec, readCachedPlayerFile } from "@/lib/cache/player-files";
 import {
   MNPK_FORMAT,
   MNPK_MAGIC,
@@ -76,6 +77,8 @@ export interface CreateStoryPackFetchOptions {
   fallback: FetchLike;
   networkFetch?: FetchLike;
   onPackProgress?: (packUrl: string, loadedBytes: number, expectedSize: number) => void;
+  /** Fetch cold model manifests loosely instead of pulling a whole cold model pack just for its manifest. */
+  fetchManifestLoose?: boolean;
 }
 
 /** Reset module-level pack runtime caches (for tests or explicit pool refreshes). Does not delete IDB blobs. */
@@ -110,5 +113,8 @@ export function createStoryPackFetch(options: CreateStoryPackFetchOptions): Stor
     },
     isEntryKey: (rel) => POOL_ASSET_PATH.test(rel) || POOL_MODEL_PATH.test(rel),
     skipExtensions: VIDEO_EXTENSIONS,
+    readLooseCache: readCachedPlayerFile,
+    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
+    ...(options.fetchManifestLoose ? { fetchManifestLoose: true } : {}),
   });
 }

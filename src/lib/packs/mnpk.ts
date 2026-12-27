@@ -1,3 +1,5 @@
+import { ByteLruCache } from "@/lib/cache/byte-lru";
+import { verifyCasBodyForRequest } from "@/lib/cache/cas-bytes";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
 import { pastEdgeCache } from "@/lib/cache/edge-retry";
 
@@ -9,6 +11,7 @@ import { pastEdgeCache } from "@/lib/cache/edge-retry";
 
 export const MNPK_MAGIC = "MNPK0001";
 export const MNPK_FORMAT = "moenotes.static-pack/1";
+export const PACK_SERVED_HEADER_NAME = "x-moenotes-pack";
 export const PACK_DB_NAME = "moenotes-story-packs";
 export const PACK_DB_VERSION = 1;
 
@@ -19,6 +22,7 @@ const MAX_ENTRIES = 20_000;
 export const MAX_PACK_SIZE = 64 * 1024 * 1024;
 export const MIN_PACK_SIZE = 80;
 const PACK_MEM_CACHE_MAX_BYTES = 128 * 1024 * 1024;
+const CROSS_SLICE_CACHE_MAX_BYTES = 48 * 1024 * 1024;
 const PACK_IDB_MAX_BYTES = 1024 * 1024 * 1024;
 const PACK_IDB_QUOTA_SHARE = 0.4;
 const PACK_IDB_PRUNE_TARGET = 0.9;
@@ -88,6 +92,20 @@ export interface CreateMnpkPackFetchOptions {
   onPackProgress?: (packUrl: string, loadedBytes: number, expectedSize: number) => void;
   skipExtensions?: RegExp;
   isPackPath?: (rel: string) => boolean;
+  /**
+   * Cache-only loose CAS lookup (never fetches network). Consulted for `assets/` entries before loading a cold pack
+   * (a pack absent from memory) so blobs already cached by another site/viewer are reused without pack downloads.
+   */
+  readLooseCache?: (rel: string, url: string) => Promise<{ blob: Blob; contentType: string } | null>;
+  /** Manifest `size`/`stored` hints for strict cross-pack slice verification against the requesting manifest. */
+  getAssetSpec?: (rel: string, url: string) => { size?: number; stored?: number } | undefined;
+  /** Reuse entries already present in other in-memory verified packs before loading a cold pack (default true). */
+  preferCrossCache?: boolean;
+  /**
+   * Serve `models/<id>.json` via `fallback` when its mapped model pack is cold (not in memory), avoiding a whole model
+   * pack download for just the manifest. Falls back to the pack if the loose manifest request fails.
+   */
+  fetchManifestLoose?: boolean;
 }
 
 export interface MnpkPackFetch {
@@ -401,6 +419,8 @@ async function deletePackFromIdb(packUrl: string): Promise<void> {
 
 const packMemCache = new Map<string, LoadedMnpkPack>();
 let packMemBytes = 0;
+/** Verified cross-pack slices (wire bytes when compatible, else verified uncompressed bytes) keyed by source+target spec. */
+const crossSliceCache = new ByteLruCache<{ blob: Blob; contentType: string }>(CROSS_SLICE_CACHE_MAX_BYTES, 4_096);
 type PackProgressListener = (loadedBytes: number, expectedSize: number) => void;
 interface InFlightPack {
   promise: Promise<LoadedMnpkPack>;
@@ -654,6 +674,7 @@ export function loadMnpkPackVerified(options: LoadMnpkPackOptions): Promise<Load
 export function resetMnpkPackCaches(): void {
   packMemCache.clear();
   packMemBytes = 0;
+  crossSliceCache.clear();
   inFlightPacks.clear();
   failedPacks.clear();
   const dbPromise = packDbPromise;
@@ -674,6 +695,69 @@ export async function clearMnpkPackCache(): Promise<void> {
   } catch {
     // Cache deletion is best-effort.
   }
+}
+
+interface CrossPackSlice {
+  blob: Blob;
+  contentType: string;
+  sourcePackUrl: string;
+}
+
+/**
+ * Finds `rel` inside an already-loaded, SHA-256-verified in-memory pack other than the cold mapped pack. Bytes are
+ * verified against the requesting manifest's `size`/`stored` and the filename SHA-256 before being returned.
+ */
+async function findCrossPackSlice(
+  rel: string,
+  excludePackUrl: string,
+  expectedSize?: number,
+  expectedStored?: number,
+): Promise<CrossPackSlice | null> {
+  const candidates = [...packMemCache.entries()].reverse();
+  for (const [sourcePackUrl, pack] of candidates) {
+    if (sourcePackUrl === excludePackUrl) continue;
+    const span = pack.entries.get(rel);
+    if (!span) continue;
+    const [offset, length] = span;
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0
+      || offset + length > pack.byteLength - pack.dataBase) continue;
+
+    const memoKey = `${sourcePackUrl}\n${rel}\n${expectedSize ?? "?"}\n${expectedStored ?? "?"}`;
+    const cached = crossSliceCache.get(memoKey);
+    if (cached) {
+      touchMemCache(sourcePackUrl, pack);
+      return { ...cached, sourcePackUrl };
+    }
+
+    const start = pack.dataBase + offset;
+    const slice = pack.blob.slice(start, start + length, mimeForAsset(rel));
+    const verified = await verifyCasBodyForRequest({
+      body: slice,
+      rel,
+      ...(expectedSize !== undefined ? { expectedSize } : {}),
+      ...(expectedStored !== undefined ? { expectedStored } : {}),
+    });
+    if (!verified) continue;
+    const verifiedBlob = verified.body instanceof Blob
+      ? verified.body
+      : new Blob([verified.body.slice().buffer as ArrayBuffer], { type: verified.contentType });
+    const contentType = verified.decoded ? verified.contentType : mimeForAsset(rel);
+    crossSliceCache.set(memoKey, { blob: verifiedBlob, contentType }, verifiedBlob.size);
+    touchMemCache(sourcePackUrl, pack);
+    return { blob: verifiedBlob, contentType, sourcePackUrl };
+  }
+  return null;
+}
+
+function binarySliceResponse(body: Blob, contentType: string, headers: Record<string, string>): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": contentType,
+      "content-length": String(body.size),
+      ...headers,
+    },
+  });
 }
 
 /* ------------------------- Session pack fetch wrapper ------------------------- */
@@ -762,6 +846,49 @@ export function createMnpkPackFetch(options: CreateMnpkPackFetchOptions): MnpkPa
 
     try {
       if (signal?.aborted) throw abortError(signal);
+      const mappedPackCold = !packMemCache.has(packUrl);
+
+      // Cross-source cache reuse only for content-addressed `assets/` entries (never cross-map mutable manifests).
+      if (mappedPackCold && options.preferCrossCache !== false && POOL_ASSET_PATH.test(rel)) {
+        try {
+          const spec = options.getAssetSpec?.(rel, parsed.href);
+          const cross = await findCrossPackSlice(rel, packUrl, spec?.size, spec?.stored);
+          if (cross) {
+            if (signal?.aborted) throw abortError(signal);
+            return binarySliceResponse(cross.blob, cross.contentType, {
+              [PACK_SERVED_HEADER_NAME]: cross.sourcePackUrl,
+              "x-moenotes-cross-cache": "pack",
+            });
+          }
+          if (options.readLooseCache) {
+            const looseHit = await options.readLooseCache(rel, parsed.href);
+            if (looseHit) {
+              if (signal?.aborted) throw abortError(signal);
+              return binarySliceResponse(looseHit.blob, looseHit.contentType, {
+                "x-moenotes-cache": "hit",
+                "x-moenotes-cross-cache": "loose",
+              });
+            }
+          }
+        } catch (error) {
+          if (isAbortError(error) || signal?.aborted) throw error;
+          // Cache lookup hiccups never trip the pack circuit breaker; continue to the authoritative pack.
+        }
+      }
+
+      // A cold model pack requested only for its model manifest can avoid pulling tens of MB just for the JSON.
+      if (mappedPackCold && options.fetchManifestLoose && POOL_MODEL_PATH.test(rel)) {
+        try {
+          const looseRes = await fallback(input, init);
+          const type = (looseRes.headers.get("content-type") ?? "").toLowerCase();
+          if (looseRes.ok && looseRes.status === 200 && !type.includes("text/html")) return looseRes;
+          void looseRes.body?.cancel().catch(() => undefined);
+        } catch (error) {
+          if (isAbortError(error) || signal?.aborted) throw error;
+          // Fall through to the authoritative model pack.
+        }
+      }
+
       const pack = await loadMnpkPackVerified({
         packUrl,
         expectedSize: item.size,

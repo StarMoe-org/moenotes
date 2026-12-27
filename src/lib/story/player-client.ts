@@ -1,5 +1,5 @@
 import { assetConfig } from "@/config/assets";
-import { createPlayerFileFetch } from "@/lib/cache/player-files";
+import { createPlayerFileFetch, sharedPlayerFileCacheScope } from "@/lib/cache/player-files";
 import { loadCubismCore } from "@/lib/live2d/client";
 import {
   getIndexedStoryManifestPath,
@@ -18,7 +18,7 @@ import {
  * The story player's fetch function: a story's files (its models' too) come from the browser's player file cache once
  * downloaded, so replaying an episode or switching its language downloads nothing again.
  */
-export const storyPlayerFetch = createPlayerFileFetch("story");
+export const storyPlayerFetch = createPlayerFileFetch("story", { cacheScope: sharedPlayerFileCacheScope });
 
 /** Compile-time switch: this build's patched player streams manifest.externalFiles videos directly. */
 export const STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO = true;

@@ -10,7 +10,8 @@ export const STORE_PLAYER_FILE_INFO = "player-file-info";
 export type CacheObjectStoreName = typeof STORE_MASTERDATA | typeof STORE_ASSETS | typeof STORE_PLAYER_FILES | typeof STORE_PLAYER_FILE_INFO;
 export const CACHE_OBJECT_STORES: readonly CacheObjectStoreName[] = [STORE_MASTERDATA, STORE_ASSETS, STORE_PLAYER_FILES, STORE_PLAYER_FILE_INFO];
 
-let dbPromise: Promise<IDBDatabase> | null = null;
+// Cache connections per IDBFactory rather than one global promise: tests (and workers) may swap window.indexedDB.
+const dbPromises = new WeakMap<object, Promise<IDBDatabase>>();
 
 export function isIndexedDbCacheAvailable(): boolean {
   return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
@@ -18,10 +19,12 @@ export function isIndexedDbCacheAvailable(): boolean {
 
 export function openCacheDb(): Promise<IDBDatabase> {
   if (!isIndexedDbCacheAvailable()) return Promise.reject(new Error("IndexedDB is not available."));
-  if (dbPromise) return dbPromise;
+  const factory = window.indexedDB as IDBFactory;
+  const cached = dbPromises.get(factory);
+  if (cached) return cached;
 
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = window.indexedDB.open(CACHE_DB_NAME, CACHE_DB_VERSION);
+  const dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open(CACHE_DB_NAME, CACHE_DB_VERSION);
 
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -32,7 +35,7 @@ export function openCacheDb(): Promise<IDBDatabase> {
       const db = request.result;
       db.onversionchange = () => {
         db.close();
-        dbPromise = null;
+        if (dbPromises.get(factory) === dbPromise) dbPromises.delete(factory);
       };
       resolve(db);
     };
@@ -46,10 +49,11 @@ export function openCacheDb(): Promise<IDBDatabase> {
     };
   }).catch((error) => {
     // open() can throw before an IDBOpenDBRequest exists.
-    dbPromise = null;
+    if (dbPromises.get(factory) === dbPromise) dbPromises.delete(factory);
     throw error;
   });
 
+  dbPromises.set(factory, dbPromise);
   return dbPromise;
 }
 

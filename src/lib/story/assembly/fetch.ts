@@ -1,4 +1,5 @@
 import { isPoolResource } from "@/config/assets";
+import { learnPlayerManifestAssets } from "@/lib/cache/player-files";
 import { storyPlayerFetch } from "@/lib/story/player-client";
 import { assemblePrefabWithMotionPacks } from "./motion-pack";
 import type { ModelPrefabMotionConfig, PoolFileDescriptor } from "./types";
@@ -261,6 +262,8 @@ export function createStoryAssemblyFetch({
       if (!res.ok) return res;
       const mm: unknown = await res.json();
       if (!isRecord(mm)) return jsonResponse(mm, res.status);
+      // Learn `size`/`stored` and Live2D kinds before any model files are requested (even when pack-served).
+      learnPlayerManifestAssets(url, mm);
       const modelId = modelManifestUrls.get(url)
         ?? (typeof mm.id === "string" ? mm.id : "");
       const rewritten = await maybeRewriteModelManifest(url, modelId, mm, init?.signal ?? null);

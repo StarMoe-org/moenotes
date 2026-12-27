@@ -56,10 +56,9 @@ export function getLive2DModelManifestUrl(id: string, site: string = assetConfig
 }
 
 /**
- * The viewer's models: those of the model site, each read from the story site instead when that site publishes it too,
- * then any model only the story site has. The story player loads its models from the story site, so the viewer then
- * loads the same files and both share the browser's cache of them (the two sites build a model into different files);
- * the story site's are also several times smaller (encoded moc3 and JSON, smaller PNGs).
+ * The viewer's models: under a static release root, from the chart-site model index; otherwise merged with the legacy
+ * story site indexes. Cross-site cache sharing does not depend on identical manifest URLs: `player-files` shares CAS
+ * blobs by content address across site roots and the pack runtime reuses verified entries across loaded packs.
  */
 export function mergeLive2DModelIndexes(modelSite: readonly Live2DModelEntry[], storySite: readonly Live2DModelEntry[]): Live2DModel[] {
   if (assetConfig.releaseRoot) return modelSite.map((entry) => parseLive2DModel(entry));

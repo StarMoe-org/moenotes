@@ -16,7 +16,7 @@ import {
   StoryAssemblyUnavailableError,
 } from "@/lib/story/assembly/client";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
-import { createPlayerFileFetch } from "@/lib/cache/player-files";
+import { createPlayerFileFetch, sharedPlayerFileCacheScope } from "@/lib/cache/player-files";
 import {
   canonicalByteUnitKey,
   planInitialStoryBytes,
@@ -569,7 +569,10 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
   const metadataRequest = options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch;
   const tracker = options.progressTracker;
   const defaultPlayerRequest = tracker
-    ? createPlayerFileFetch("story", { network: tracker.wrapNetworkFetch(getNativeFetch()) })
+    ? createPlayerFileFetch("story", {
+        network: tracker.wrapNetworkFetch(getNativeFetch()),
+        cacheScope: sharedPlayerFileCacheScope,
+      })
     : storyPlayerFetch;
   const playerRequest = options.playerFetch ?? options.baseFetch ?? defaultPlayerRequest;
   const externalVideo = options.externalVideo ?? STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO;
@@ -609,6 +612,7 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
         storyPoolCdn,
         mediaMap,
         fallback: playerRequest,
+        fetchManifestLoose: true,
         ...(options.metadataFetch || options.baseFetch
           ? { networkFetch: options.metadataFetch ?? options.baseFetch! }
           : {}),

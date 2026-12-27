@@ -1,4 +1,5 @@
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
+import { getPlayerAssetSpec, readCachedPlayerFile } from "@/lib/cache/player-files";
 import {
   MAX_PACK_SIZE,
   MIN_PACK_SIZE,
@@ -280,6 +281,8 @@ export async function createChartPackFetchForChart(
     assertAllowedUrl: (url, root) => { assertChartSiteUrl(url, root); },
     isEntryKey: (rel) => POOL_ASSET_PATH.test(rel),
     skipExtensions: VIDEO_EXTENSIONS,
+    readLooseCache: readCachedPlayerFile,
+    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
   }));
 }
 
@@ -312,5 +315,7 @@ export async function createChartPackFetchForModel(
     assertAllowedUrl: (url, root) => { assertChartSiteUrl(url, root); },
     isEntryKey: (rel) => POOL_ASSET_PATH.test(rel),
     skipExtensions: VIDEO_EXTENSIONS,
+    readLooseCache: readCachedPlayerFile,
+    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
   }));
 }
