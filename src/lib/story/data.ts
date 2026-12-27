@@ -9,6 +9,7 @@ import {
 import { localizeMasterText } from "@/lib/masterdata/localize-text";
 import type { RewardResolver, RewardViewModel } from "@/lib/rewards/resources";
 import { parseMasterDate } from "@/lib/schedule";
+import { plainRichText } from "@/lib/story/rich-text";
 
 /** The earlier of two Master dates; an empty or unreadable one does not count. */
 function earliestStart(a: string, b: string): string {
@@ -282,7 +283,7 @@ export function normalizeStories(data: StoryMasterData, locale: AppLocale): Stor
   const friendshipMap = new Map(data.friendships.map((entry) => [entry.id, entry]));
   const characterMap = new Map(data.characters.map((entry) => [entry.id, entry]));
   const bandMap = new Map(data.bands.map((entry) => [entry.id, entry]));
-  const resolveText = (id: string) => localizeMasterText(textMap.get(id), locale) || id;
+  const resolveText = (id: string) => plainRichText(localizeMasterText(textMap.get(id), locale)) || id;
   const characterNames = (ids: number[]) => ids.map((id) => resolveText(characterMap.get(id)?.nameTextID ?? ""));
   const bandName = (id: number) => resolveText(bandMap.get(id)?.nameTextID ?? "");
   const eventChapterMap = new Map((data.eventChapters ?? []).map((entry) => [entry.chapterId, entry.eventId]));

@@ -83,12 +83,16 @@ export function BandFilter({
           onClick={() => handleToggle(band.id)}
         >
           <span className="flex items-center" title={band.name} aria-label={band.name}>
-            <img
-              className="h-5 w-auto object-contain"
-              src={band.iconUrl}
-              alt={band.name}
-              loading="lazy"
-            />
+            {band.iconUrl ? (
+              <img
+                className="h-5 w-auto object-contain"
+                src={band.iconUrl}
+                alt={band.name}
+                loading="lazy"
+              />
+            ) : (
+              <span className="text-caption">{band.name}</span>
+            )}
           </span>
         </FilterButton>
       ))}

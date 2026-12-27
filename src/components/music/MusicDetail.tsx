@@ -131,7 +131,7 @@ function MusicDetailView({ locale, song, liveDetail, extras, dropRewards }: { lo
             <DetailRow label={t(locale, "music.arranger")} value={song.arranger} />
             <DetailRow label={t(locale, "cards.detailBand")} value={
               <span className="inline-flex items-center gap-1.5">
-                <img className="h-5 w-auto object-contain" src={assetUrl(getBandSmallIconUrl(song.bandId))} alt="" aria-hidden="true" />
+                {song.bandId > 0 && <img className="h-5 w-auto object-contain" src={assetUrl(getBandSmallIconUrl(song.bandId))} alt="" aria-hidden="true" />}
                 {song.bandName}
               </span>
             } />

@@ -172,7 +172,7 @@ export default function CharactersExplorer({ locale, servers, initialCharacters 
             return (
               <section key={band.id} aria-labelledby={`band-title-${band.id}`}>
                 <div className="mb-2 flex items-start gap-2">
-                  <img className="h-8 w-auto shrink-0 object-contain" src={assetUrl(getBandSmallIconUrl(band.id))} alt="" />
+                  {band.id > 0 && <img className="h-8 w-auto shrink-0 object-contain" src={assetUrl(getBandSmallIconUrl(band.id))} alt="" />}
                   <div className="min-w-0">
                     <h2 id={`band-title-${band.id}`} className="flex items-center gap-2 text-subtitle">
                       {band.name}
@@ -204,13 +204,22 @@ function CharacterCard({ char, locale, onClick }: { char: CharacterViewModel; lo
       className="list-card block min-w-0 overflow-hidden"
       aria-label={char.name}
     >
-      <img
-        className="aspect-[1/2.8] w-full select-none object-cover object-top"
-        style={{ backgroundColor: char.mainColor }}
-        src={assetUrl(getCharacterThumbnailUrl(char.id))}
-        alt=""
-        loading="lazy"
-      />
+      {char.isNonPlayable ? (
+        <div
+          className="grid aspect-[1/2.8] w-full select-none place-items-center bg-track text-heading text-muted"
+          aria-hidden="true"
+        >
+          {Array.from(char.name.trim())[0]?.toUpperCase() ?? "?"}
+        </div>
+      ) : (
+        <img
+          className="aspect-[1/2.8] w-full select-none object-cover object-top"
+          style={{ backgroundColor: char.mainColor }}
+          src={assetUrl(getCharacterThumbnailUrl(char.id))}
+          alt=""
+          loading="lazy"
+        />
+      )}
       <div className="px-2 py-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-1">
           <span className="truncate text-label" title={char.name}>{char.name}</span>

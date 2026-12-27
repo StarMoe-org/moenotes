@@ -161,13 +161,15 @@ function SupportCardDetailView({ locale, data, materials }: { locale: AppLocale;
               label={t(locale, "cards.detailBand")}
               value={
                 <span className="inline-flex items-center gap-2">
-                  <img
-                    className="h-5 w-5 object-contain"
-                    src={assetUrl(getBandSmallIconUrl(card.bandId))}
-                    alt=""
-                    aria-hidden="true"
-                    onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
-                  />
+                  {card.bandId > 0 && (
+                    <img
+                      className="h-5 w-5 object-contain"
+                      src={assetUrl(getBandSmallIconUrl(card.bandId))}
+                      alt=""
+                      aria-hidden="true"
+                      onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+                    />
+                  )}
                   {card.bandName}
                 </span>
               }

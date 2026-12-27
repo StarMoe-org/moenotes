@@ -187,7 +187,7 @@ export default function ArenaOverviewPanel({
                     active={activeRewardLeague?.id === league.id}
                     onClick={() => setSelectedLeagueId(league.id)}
                   >
-                    <img src={assetUrl(getBandSmallIconUrl(league.bandId))} alt="" className="mr-1.5 h-4 w-4 object-contain" />
+                    {league.bandId > 0 && <img src={assetUrl(getBandSmallIconUrl(league.bandId))} alt="" className="mr-1.5 h-4 w-4 object-contain" />}
                     <span>{league.name}</span>
                   </FilterButton>
                 ))}
@@ -284,11 +284,13 @@ function LeagueCard({
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <img
-            src={assetUrl(getBandSmallIconUrl(league.bandId))}
-            alt=""
-            className="h-7 w-7 shrink-0 object-contain"
-          />
+          {league.bandId > 0 && (
+            <img
+              src={assetUrl(getBandSmallIconUrl(league.bandId))}
+              alt=""
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+          )}
           <h3 className="truncate text-subtitle text-ink">{league.name}</h3>
         </div>
         <a href={deckHref} className="button button-secondary button-small shrink-0">

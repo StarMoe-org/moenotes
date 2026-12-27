@@ -116,7 +116,10 @@ export function formatMasterDate(value: string, locale: AppLocale, withTime = tr
     day: "2-digit",
     ...(withTime ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
     timeZone: timeZone || masterTimeZone(value),
-  }).format(time);
+  })
+    .format(time)
+    // Normalize thin spaces (U+2009) that newer ICU emits for zh-TW date-time separators so SSR and browser ICU agree.
+    .replace(/\u2009/g, " ");
 }
 
 /** A MasterData date as "September 1, 2026" (see formatMasterDate for the zone); the raw value when it is not one. */
