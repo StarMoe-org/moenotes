@@ -85,7 +85,7 @@ export const koKR: ChartDataGuide = {
       "id": "sources",
       "title": "소스 코드",
       "body": [
-        "덱 편성에는 StarMoe-org/ournotes-deck의 오픈소스 WASM 엔진을 사용합니다. 적용한 탐색 패치는 MoeNotes 저장소의 patches/ournotes-deck-search.patch에서 확인할 수 있습니다."
+        "덱 편성에는 StarMoe-org/ournotes-deck의 오픈소스 WASM 엔진을 그대로 사용하며, runtime.json에 고정된 업스트림 커밋으로 빌드됩니다."
       ]
     }
   ]

@@ -85,7 +85,7 @@ export const enUS: ChartDataGuide = {
       "id": "sources",
       "title": "Source code",
       "body": [
-        "The Deck Builder uses the open-source WASM engine from StarMoe-org/ournotes-deck. You can find the search patch in the MoeNotes repository at patches/ournotes-deck-search.patch."
+        "The Deck Builder uses the open-source WASM engine from StarMoe-org/ournotes-deck directly, built from the upstream commit pinned in runtime.json."
       ]
     }
   ]

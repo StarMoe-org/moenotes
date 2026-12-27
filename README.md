@@ -19,7 +19,7 @@ MoeNotes 是由 [StarMoe](https://github.com/StarMoe-org) 团队为 BanG Dream! 
 - **多语言与多区服回退**：内置 13 种界面语言切换，支持繁中（TW）、日服（JP）、国际服（EN）、韩服（KR）MasterData 自动回退与对比。
 - **Material Design 3**：基于 MUI + MD3 动态取色令牌构建，支持按乐队主题色动态生成浅色/深色配色方案（规范见 `VISUAL_DESIGN.md`）。
 
-组卡工具使用 [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) 和[搜索剪枝补丁](patches/ournotes-deck-search.patch)，在浏览器的 Web Worker 中计算。运行 `bun run check:deck-engine` 可校验站点内置的 WASM 版本，详见[组卡构建说明](docs/deck-worker.md)。
+组卡工具使用 [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck)，在浏览器的 Web Worker 中计算。运行 `bun run check:deck-engine` 可校验站点内置的 WASM 版本，详见[组卡构建说明](docs/deck-worker.md)。
 
 ## 技术栈
 
