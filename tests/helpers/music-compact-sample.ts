@@ -5,18 +5,14 @@ import { join } from "node:path";
 
 import type { MusicBuildManifest, MusicFactsDocument, MusicMasterSnapshot, MusicMetricsDocument } from "../../src/lib/chart-data/facts-types";
 import type { MusicData } from "../../src/lib/chart-data/types";
-
-export const SAMPLE_MUSIC_DATA = "D:/Python_Project/moenotes-assets/artifacts/score-check/replay-ref/music-data.json";
-const SAMPLE_ROOT = join(SAMPLE_MUSIC_DATA, "..");
-const PYTHON = "C:/Users/admin/AppData/Local/Programs/Python/Python313/python.exe";
-const WORKTREE_ROOT = "C:/Users/admin/.gemini/antigravity/worktrees/moenotes-assets/moenotes-assets-fork-20261225-1722-cc6d3ae5";
+import { findPythonParity } from "./python-parity";
 
 const PY_SCRIPT = String.raw`
 import hashlib, json, sys
 from pathlib import Path
 from updater.music_compact import build_music_metrics, build_music_facts, build_music_master, compute_range_judged
 out = Path(sys.argv[1])
-root = Path("D:/Python_Project/moenotes-assets/artifacts/score-check/replay-ref")
+root = Path(sys.argv[3])
 raw = (root / "music-data.json").read_bytes()
 doc = json.loads(raw)
 deck_files = sorted((root / "replay").glob("*/deck-data.json"))
@@ -74,19 +70,26 @@ let cachedSample: CompactSample | null | undefined;
 export function loadCompactSample(): CompactSample | null {
   if (cachedSample !== undefined) return cachedSample;
   try {
-    if (!existsSync(SAMPLE_MUSIC_DATA) || !existsSync(PYTHON) || !existsSync(join(WORKTREE_ROOT, "updater/music_compact.py"))) {
+    const parity = findPythonParity("updater.music_compact");
+    if (!parity) {
       cachedSample = null;
       return null;
     }
-    const raw = readFileSync(SAMPLE_MUSIC_DATA);
+    const sampleRoot = join(parity.assetsRoot, "artifacts/score-check/replay-ref");
+    const sampleMusicData = join(sampleRoot, "music-data.json");
+    if (!existsSync(sampleMusicData)) {
+      cachedSample = null;
+      return null;
+    }
+    const raw = readFileSync(sampleMusicData);
     const hash = createHash("sha256").update(raw).digest("hex").slice(0, 16);
     const dir = join(tmpdir(), `moenotes-m5-compact-${hash}`);
     const marker = join(dir, "ready.marker");
     if (!existsSync(marker)) {
       mkdirSync(dir, { recursive: true });
-      const proc = Bun.spawnSync([PYTHON, "-B", "-c", PY_SCRIPT, dir, String(process.pid)], {
-        cwd: WORKTREE_ROOT,
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+      const proc = Bun.spawnSync([parity.pythonExe, "-B", "-c", PY_SCRIPT, dir, String(process.pid), sampleRoot], {
+        cwd: parity.assetsRoot,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: parity.assetsRoot },
         stdout: "pipe",
         stderr: "pipe",
       });

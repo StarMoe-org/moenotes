@@ -8,17 +8,56 @@ import {
   isCompactLivescene,
 } from "../src/lib/music/livescene-pack";
 import { loadChartAssets } from "../src/lib/music/chart-preview-client";
+import { findPythonParity } from "./helpers/python-parity";
 
-const PYTHON_EXE = "C:/Users/admin/AppData/Local/Programs/Python/Python313/python.exe";
-const ASSETS_WORKTREE = process.env.MOENOTES_ASSETS_WORKTREE
-  || "C:/Users/admin/.gemini/antigravity/worktrees/moenotes-assets/moenotes-assets-fork-20261225-1722-cc6d3ae5";
+const pythonParity = findPythonParity("updater.livescene_pack");
+const hasPythonParity = pythonParity !== null;
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function packLivesceneFixture(scene: unknown): Record<string, unknown> {
+  const fontAssets: Record<string, unknown> = {};
+  const meshes: Record<string, unknown> = {};
+  const isRef = (v: Record<string, unknown>) =>
+    ("$fontRef" in v && Object.keys(v).length === 1) || ("$meshRef" in v && Object.keys(v).length === 1);
+
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (typeof node !== "object" || node === null) return node;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "m_fontAsset" && typeof value === "object" && value !== null && !Array.isArray(value) && !isRef(value as Record<string, unknown>)) {
+        const digest = createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+        fontAssets[digest] = structuredClone(value);
+        out[key] = { $fontRef: digest };
+      } else if (key === "m_Mesh" && typeof value === "object" && value !== null && !Array.isArray(value) && !isRef(value as Record<string, unknown>)) {
+        const digest = createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+        meshes[digest] = structuredClone(value);
+        out[key] = { $meshRef: digest };
+      } else {
+        out[key] = walk(value);
+      }
+    }
+    return out;
+  };
+
+  return { ...(walk(scene) as Record<string, unknown>), $compact: LIVESCENE_PACK_FORMAT, fontAssets, meshes };
+}
 
 function pythonPack(scene: unknown): Record<string, unknown> {
-  const result = spawnSync(PYTHON_EXE, ["-B", "-c",
+  if (!pythonParity) throw new Error("Python livescene parity is unavailable");
+  const result = spawnSync(pythonParity.pythonExe, ["-B", "-c",
     "import json,sys; from updater.livescene_pack import pack_livescene_document; sys.stdout.write(json.dumps(pack_livescene_document(json.load(sys.stdin)), ensure_ascii=False))"],
   {
-    cwd: ASSETS_WORKTREE,
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: ASSETS_WORKTREE },
+    cwd: pythonParity.assetsRoot,
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: pythonParity.assetsRoot },
     input: JSON.stringify(scene),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -64,7 +103,21 @@ afterAll(() => {
 });
 
 describe("livescene $meshRef/$fontRef expansion", () => {
-  test("expandLivesceneDocument matches Python pack output with exact JSON.stringify equality", () => {
+  test("self-contained compact pack expands with exact JSON.stringify equality", () => {
+    const original = makeScene();
+    const packed = packLivesceneFixture(original);
+    expect(LIVESCENE_PACK_FORMAT).toBe("moenotes.livescene-pack/1");
+    expect(isCompactLivescene(packed)).toBe(true);
+    expect(isCompactLivescene(original)).toBe(false);
+    expect(isCompactLivescene({ $compact: "other/1" })).toBe(false);
+    expect(Object.keys(packed.fontAssets as object)).toHaveLength(3);
+    expect(Object.keys(packed.meshes as object)).toHaveLength(2);
+
+    const expanded = expandLivesceneDocument(JSON.parse(JSON.stringify(packed)));
+    expect(JSON.stringify(expanded)).toBe(JSON.stringify(original));
+  });
+
+  test.skipIf(!hasPythonParity)("expandLivesceneDocument matches Python pack output with exact JSON.stringify equality", () => {
     const original = makeScene();
     const packedByPython = pythonPack(original);
     expect(LIVESCENE_PACK_FORMAT).toBe("moenotes.livescene-pack/1");
@@ -77,11 +130,12 @@ describe("livescene $meshRef/$fontRef expansion", () => {
 
     const expanded = expandLivesceneDocument(JSON.parse(JSON.stringify(packedByPython)));
     expect(JSON.stringify(expanded)).toBe(JSON.stringify(original));
+    expect(JSON.stringify(expandLivesceneDocument(packLivesceneFixture(original)))).toBe(JSON.stringify(expanded));
   });
 
   test("deep-clones every resolved occurrence (no shared mutable runtime references)", () => {
     const original = makeScene();
-    const packed = pythonPack(original);
+    const packed = packLivesceneFixture(original);
     const first = expandLivesceneDocument(packed) as unknown as ReturnType<typeof makeScene>;
     const n0 = first.scene.nodes[0]!.components as Array<Record<string, any>>;
     const n3 = first.scene.nodes[3]!.components as Array<Record<string, any>>;
@@ -97,7 +151,7 @@ describe("livescene $meshRef/$fontRef expansion", () => {
   });
 
   test("fails closed on dangling, malformed, or prototype-collision refs", () => {
-    const packed = pythonPack(makeScene());
+    const packed = packLivesceneFixture(makeScene());
     const mutate = (fn: (draft: any) => void) => {
       const copy = structuredClone(packed);
       fn(copy);
@@ -120,7 +174,7 @@ describe("livescene $meshRef/$fontRef expansion", () => {
 
   test("loadChartAssets passes legacy stores straight through and expands compact scenes after wire checks", async () => {
     const original = makeScene();
-    const compactScene = pythonPack(original);
+    const compactScene = packLivesceneFixture(original);
     const enc = new TextEncoder();
 
     const assetResponse = (doc: unknown) => {

@@ -19,10 +19,10 @@ import type {
   StoryLanguageCode,
   StoryMediaMap,
 } from "../src/lib/story/assembly/types";
+import { findPythonParity } from "./helpers/python-parity";
 
-const PYTHON_EXE = "C:/Users/admin/AppData/Local/Programs/Python/Python313/python.exe";
-const ASSETS_WORKTREE = process.env.MOENOTES_ASSETS_WORKTREE
-  || "C:/Users/admin/.gemini/antigravity/worktrees/moenotes-assets/moenotes-assets-fork-20261225-1722-cc6d3ae5";
+const pythonParity = findPythonParity("updater.story_assembly");
+const hasPythonParity = pythonParity !== null && existsSync(join(pythonParity.assetsRoot, "CSharp/AdvStory.cs"));
 
 function desc(ch: string, ext = "json", size = 10): PoolFileDescriptor {
   return { asset: `assets/${ch.repeat(64)}.${ext}`, size };
@@ -330,10 +330,8 @@ function mulberry32(seed: number): () => number {
 }
 
 describe("100-episode TS vs Python (C# EnrichCommands mirror) parity gate", () => {
-  test("100/100 episodes have identical command keys and values", () => {
-    expect(existsSync(PYTHON_EXE)).toBe(true);
-    const worktreeAdvStory = join(ASSETS_WORKTREE, "CSharp", "AdvStory.cs");
-    expect(existsSync(worktreeAdvStory)).toBe(true);
+  test.skipIf(!hasPythonParity)("100/100 episodes have identical command keys and values", () => {
+    if (!pythonParity) throw new Error("Python story_assembly parity is unavailable");
 
     const rand = mulberry32(20261225);
     const pick = <T,>(items: readonly T[]): T => items[Math.floor(rand() * items.length)]!;
@@ -419,11 +417,11 @@ describe("100-episode TS vs Python (C# EnrichCommands mirror) parity gate", () =
       "json.dump(result, sys.stdout, ensure_ascii=False, separators=(',', ':'))",
     ].join("\n");
 
-    const proc = spawnSync(PYTHON_EXE, ["-B", "-c", pyScript], {
-      cwd: ASSETS_WORKTREE,
+    const proc = spawnSync(pythonParity.pythonExe, ["-B", "-c", pyScript], {
+      cwd: pythonParity.assetsRoot,
       input: JSON.stringify({ fieldMap, episodes }),
       encoding: "utf-8",
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: pythonParity.assetsRoot },
       maxBuffer: 64 * 1024 * 1024,
     });
     if (proc.status !== 0) {

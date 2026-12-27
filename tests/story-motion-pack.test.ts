@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -20,10 +20,10 @@ import { Prefab } from "../node_modules/ournotes-player/src/engine/prefab.js";
 import { Live2DClip, Live2DFadeMotion } from "../node_modules/ournotes-player/src/live2d/motion.js";
 import { ModelSession } from "../node_modules/ournotes-player/src/live2d/session.js";
 import { ModelPlayer } from "../node_modules/ournotes-player/src/live2d/player.js";
+import { findPythonParity } from "./helpers/python-parity";
 
-const PYTHON_EXE = "C:/Users/admin/AppData/Local/Programs/Python/Python313/python.exe";
-const ASSETS_WORKTREE = process.env.MOENOTES_ASSETS_WORKTREE
-  || "C:/Users/admin/.gemini/antigravity/worktrees/moenotes-assets/moenotes-assets-fork-20261225-1722-cc6d3ae5";
+const pythonParity = findPythonParity("updater.story_motion_packs");
+const hasPythonParity = pythonParity !== null;
 const POOL_CDN = "https://pool-cdn.example.test/";
 const STORY_POOL_CDN = `${POOL_CDN}story-pool/`;
 
@@ -38,15 +38,133 @@ afterAll(() => {
 });
 
 function runPython(script: string, input: unknown): unknown {
-  const result = spawnSync(PYTHON_EXE, ["-B", "-c", script], {
-    cwd: ASSETS_WORKTREE,
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: ASSETS_WORKTREE },
+  if (!pythonParity) throw new Error("Python story_motion_packs parity is unavailable");
+  const result = spawnSync(pythonParity.pythonExe, ["-B", "-c", script], {
+    cwd: pythonParity.assetsRoot,
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: pythonParity.assetsRoot },
     input: JSON.stringify(input),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
   if (result.status !== 0) throw new Error(`python failed (${result.status}): ${result.stderr}`);
   return JSON.parse(result.stdout);
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function splitModelPrefabFixture(
+  prefab: Record<string, any>,
+  options: { defaultMotions?: string[]; poolAssetsDir?: string } = {},
+): {
+  core_prefab: Record<string, unknown>;
+  packs: Array<Record<string, unknown>>;
+  motion_index: Record<string, { asset: string; size: number; stored: number }>;
+} {
+  const chComp = prefab.nodes
+    .flatMap((n: Record<string, any>) => (Array.isArray(n.components) ? n.components : []))
+    .find((c: Record<string, any>) => c.class === "Live2DCharacter" || c.type === "Live2DCharacter");
+  const fcComp = prefab.nodes
+    .flatMap((n: Record<string, any>) => (Array.isArray(n.components) ? n.components : []))
+    .find((c: Record<string, any>) => c.class === "CubismFadeController" || c.type === "CubismFadeController");
+
+  const originalClips: Array<Record<string, any>> = structuredClone(chComp?._motionList ?? []);
+  const fadeList = fcComp?.CubismFadeMotionList;
+  const fadeIds: unknown[] = [...(fadeList?.MotionInstanceIds ?? [])];
+  const fadeObjs: unknown[] = structuredClone(fadeList?.CubismFadeMotionObjects ?? []);
+
+  const defaults = new Set<string>((options.defaultMotions ?? []).filter((d) => typeof d === "string" && d));
+  if (typeof chComp?.DefaultMotionName === "string" && chComp.DefaultMotionName) defaults.add(chComp.DefaultMotionName);
+  if (!defaults.size && originalClips.length) defaults.add(originalClips[0]!.clip);
+
+  const instanceIdOf = (clip: Record<string, any>) => {
+    const ev = Array.isArray(clip.events)
+      ? clip.events.slice().reverse().find((e: Record<string, unknown>) => e && e.functionName === "InstanceId" && "intParameter" in e)
+      : undefined;
+    if (ev) return ev.intParameter;
+    return "instanceId" in clip ? clip.instanceId : null;
+  };
+
+  const keptClips: Array<Record<string, unknown>> = [];
+  const packs: Array<Record<string, unknown>> = [];
+  const keptIds = new Set<unknown>();
+
+  originalClips.forEach((clip, idx) => {
+    const name = clip.clip;
+    if (!name) return;
+    const cid = instanceIdOf(clip);
+    if (defaults.has(name)) {
+      keptClips.push(structuredClone(clip));
+      if (cid !== null) keptIds.add(cid);
+      return;
+    }
+    let fade = (idx < fadeIds.length && fadeIds[idx] === cid && fadeObjs[idx] && typeof fadeObjs[idx] === "object")
+      ? fadeObjs[idx]
+      : fadeIds.findIndex((id) => id === cid) >= 0
+        ? fadeObjs[fadeIds.findIndex((id) => id === cid)]
+        : undefined;
+    if (!fade || typeof fade !== "object") {
+      fade = fadeObjs.find((f) => f && typeof f === "object" && (f as Record<string, unknown>).m_Name === `${name}.fade`);
+    }
+    packs.push({
+      format: MOTION_PACK_FORMAT,
+      name,
+      clip: structuredClone(clip),
+      fade: fade && typeof fade === "object" ? structuredClone(fade) : null,
+      instanceId: cid,
+      order: idx,
+    });
+  });
+
+  const removedIds = new Set(packs.map((p) => p.instanceId).filter((id) => id !== null && !keptIds.has(id)));
+  const removedFadeNames = new Set(packs.map((p) => `${p.name}.fade`));
+  const nextIds: unknown[] = [];
+  const nextObjs: unknown[] = [];
+  const pairCount = Math.max(fadeIds.length, fadeObjs.length);
+  for (let k = 0; k < pairCount; k++) {
+    const fid = k < fadeIds.length ? fadeIds[k] : null;
+    const fobj = k < fadeObjs.length ? fadeObjs[k] : null;
+    const fname = fobj && typeof fobj === "object" ? (fobj as Record<string, unknown>).m_Name : undefined;
+    const isRemoved = (fid !== null && removedIds.has(fid))
+      || (typeof fname === "string" && removedFadeNames.has(fname) && !keptIds.has(fid));
+    if (!isRemoved) {
+      nextIds.push(fid);
+      nextObjs.push(structuredClone(fobj));
+    }
+  }
+
+  const corePrefab = structuredClone(prefab);
+  const coreChComp = corePrefab.nodes
+    .flatMap((n: Record<string, any>) => (Array.isArray(n.components) ? n.components : []))
+    .find((c: Record<string, any>) => c.class === "Live2DCharacter");
+  coreChComp._motionList = keptClips;
+  const coreFcComp = corePrefab.nodes
+    .flatMap((n: Record<string, any>) => (Array.isArray(n.components) ? n.components : []))
+    .find((c: Record<string, any>) => c.class === "CubismFadeController");
+  coreFcComp.CubismFadeMotionList.MotionInstanceIds = nextIds;
+  coreFcComp.CubismFadeMotionList.CubismFadeMotionObjects = nextObjs;
+  corePrefab.motionNames = [...new Set(originalClips.map((c) => c.clip).filter(Boolean))];
+
+  const motionIndex: Record<string, { asset: string; size: number; stored: number }> = {};
+  if (options.poolAssetsDir) {
+    mkdirSync(options.poolAssetsDir, { recursive: true });
+    for (const pack of packs) {
+      const raw = new TextEncoder().encode(canonicalJson(pack));
+      const digest = createHash("sha256").update(raw).digest("hex");
+      const gz = gzipSync(raw, { level: 6, mtime: 0 });
+      writeFileSync(join(options.poolAssetsDir, `${digest}.json.gz`), gz);
+      motionIndex[pack.name as string] = { asset: `assets/${digest}.json.gz`, size: raw.byteLength, stored: gz.byteLength };
+    }
+    corePrefab.motionIndex = structuredClone(motionIndex);
+  }
+
+  return { core_prefab: corePrefab, packs, motion_index: motionIndex };
 }
 
 function makeClip(name: string, instanceId: number, seed: number) {
@@ -181,10 +299,9 @@ function mulberry32(seed: number) {
 
 const mockParams = { index: { has: () => true }, idx: () => 0 };
 
-describe("S3 motion packs (Python <-> TS parity)", () => {
-  test("MOTION_PACK_FORMAT matches Python and merge is pure / deduplicating", () => {
-    const pyFormat = runPython("import json,sys; from updater.story_motion_packs import MOTION_PACK_FORMAT; sys.stdout.write(json.dumps(MOTION_PACK_FORMAT))", {});
-    expect(MOTION_PACK_FORMAT).toBe(pyFormat);
+describe("S3 motion packs", () => {
+  test("MOTION_PACK_FORMAT is stamped and merge is pure / deduplicating", () => {
+    expect(MOTION_PACK_FORMAT).toBe("moenotes.live2d-motion-pack/1");
 
     const model = makeModelPrefab("alpha", 8, -10000);
     type ChComp = { _motionList: Array<{ clip: string }> };
@@ -220,8 +337,33 @@ describe("S3 motion packs (Python <-> TS parity)", () => {
     expect(mergeMotionPacksIntoPrefab(tiny, [])).toEqual(tiny);
   });
 
-  test("extractNeededMotions matches Python across randomized command sets", () => {
+  test("extractNeededMotions extracts non-ignored Motion/MotionLoop names with defaults, sorted and deduplicated", () => {
+    expect(extractNeededMotions([
+      { cmd: "Motion", MotionName: "mtn_b" },
+      { cmd: "MotionLoop", MotionName: "misc_a" },
+      { cmd: "Motion", MotionName: "mtn_ignored_true", IgnoreData: true },
+      { cmd: "Motion", MotionName: "mtn_ignored_one", IgnoreData: 1 },
+      { cmd: "Motion", MotionName: "mtn_kept_false", IgnoreData: false },
+      { cmd: "Motion", MotionName: "mtn_kept_zero", IgnoreData: 0 },
+      { cmd: "Motion", MotionName: "mtn_kept_empty_arr", IgnoreData: [] },
+      { cmd: "Motion", MotionName: "mtn_kept_empty_obj", IgnoreData: {} },
+      { cmd: "Talk", MotionName: "mtn_talk" },
+      { cmd: "Motion", MotionName: "" },
+      { command: "Motion", _motionName: "mtn_alt_keys" },
+      null,
+    ], ["mtn_default", "mtn_b", ""])).toEqual([
+      "misc_a", "mtn_alt_keys", "mtn_b", "mtn_default", "mtn_kept_empty_arr", "mtn_kept_empty_obj", "mtn_kept_false", "mtn_kept_zero",
+    ]);
+    expect(extractNeededMotions({ commands: [{ cmd: "Motion", MotionName: "x" }] })).toEqual(["x"]);
+    expect(extractNeededMotions(null)).toEqual([]);
+  });
+
+  test.skipIf(!hasPythonParity)("MOTION_PACK_FORMAT and extractNeededMotions match Python across randomized command sets", () => {
+    const pyFormat = runPython("import json,sys; from updater.story_motion_packs import MOTION_PACK_FORMAT; sys.stdout.write(json.dumps(MOTION_PACK_FORMAT))", {});
+    expect(MOTION_PACK_FORMAT).toBe(pyFormat);
+
     const rng = mulberry32(9911);
+    const cases: Array<{ rows: Array<Record<string, unknown>>; defaults: string[] }> = [];
     for (let round = 0; round < 12; round++) {
       const rows: Array<Record<string, unknown>> = [];
       for (let j = 0; j < 30; j++) {
@@ -235,13 +377,16 @@ describe("S3 motion packs (Python <-> TS parity)", () => {
         rows.push(row);
       }
       const defaults = ["mtn_idle", `m_${Math.floor(rng() * 5)}`];
-      const ts = extractNeededMotions(rows, defaults);
-      const py = runPython(
-        "import json,sys; from updater.story_motion_packs import extract_needed_motions; d=json.load(sys.stdin); sys.stdout.write(json.dumps(extract_needed_motions(d['rows'], default_motions=d['defaults'])))",
-        { rows, defaults },
-      );
-      expect(ts).toEqual(py as string[]);
+      cases.push({ rows, defaults });
     }
+    const pyResults = runPython(
+      "import json,sys; from updater.story_motion_packs import extract_needed_motions; d=json.load(sys.stdin); sys.stdout.write(json.dumps([extract_needed_motions(c['rows'], default_motions=c['defaults']) for c in d]))",
+      cases,
+    ) as string[][];
+    expect(pyResults).toHaveLength(cases.length);
+    cases.forEach((c, i) => {
+      expect(extractNeededMotions(c.rows, c.defaults)).toEqual(pyResults[i]!);
+    });
   });
 
   test("assemblePrefabWithMotionPacks handles gz/plain packs, enforces pool URLs and real SHA-256", async () => {
@@ -250,10 +395,7 @@ describe("S3 motion packs (Python <-> TS parity)", () => {
     tempDirs.push(tmp);
     const assetsDir = join(tmp, "assets");
 
-    const pySplit = runPython(
-      "import json,sys; from updater.story_motion_packs import split_model_prefab_to_motion_packs; d=json.load(sys.stdin); r=split_model_prefab_to_motion_packs(d['prefab'], pool_assets_dir=d['dir']); sys.stdout.write(json.dumps(r))",
-      { prefab: model.prefab, dir: assetsDir },
-    ) as { core_prefab: Record<string, unknown>; motion_index: Record<string, { asset: string; size: number; stored: number }> };
+    const pySplit = splitModelPrefabFixture(model.prefab, { poolAssetsDir: assetsDir });
 
     const fetched: string[] = [];
     const fetchFn = (async (input: RequestInfo | URL) => {
@@ -313,10 +455,10 @@ describe("S3 motion packs (Python <-> TS parity)", () => {
     tempDirs.push(tmp);
     const assetsDir = join(tmp, "assets");
 
-    const splits = runPython(
-      "import json,sys; from updater.story_motion_packs import split_model_prefab_to_motion_packs; d=json.load(sys.stdin); out=[split_model_prefab_to_motion_packs(p['prefab'], default_motions=p['defaults'], pool_assets_dir=d['dir']) for p in d['models']]; sys.stdout.write(json.dumps(out))",
-      { models: models.map((m, i) => ({ prefab: m.prefab, defaults: i === 0 ? [m.allClipNames[1]!] : [] })), dir: assetsDir },
-    ) as Array<{ core_prefab: Record<string, unknown>; motion_index: Record<string, { asset: string; size: number }>; packs: unknown[] }>;
+    const splits = models.map((m, i) => splitModelPrefabFixture(m.prefab, {
+      defaultMotions: i === 0 ? [m.allClipNames[1]!] : [],
+      poolAssetsDir: assetsDir,
+    }));
 
     const coreSnapshots = splits.map((s) => JSON.stringify(s.core_prefab));
     const fetchFn = (async (input: RequestInfo | URL) => {
@@ -445,10 +587,7 @@ describe("S3 motion packs (Python <-> TS parity)", () => {
     const tmp = mkdtempSync(join(tmpdir(), "m9-fetch-s3-"));
     tempDirs.push(tmp);
     const assetsDir = join(tmp, "assets");
-    const split = runPython(
-      "import json,sys; from updater.story_motion_packs import split_model_prefab_to_motion_packs; d=json.load(sys.stdin); r=split_model_prefab_to_motion_packs(d['prefab'], pool_assets_dir=d['dir']); sys.stdout.write(json.dumps(r))",
-      { prefab: model.prefab, dir: assetsDir },
-    ) as { core_prefab: Record<string, unknown>; motion_index: Record<string, { asset: string; size: number; stored: number }>; packs: Array<Record<string, unknown>> };
+    const split = splitModelPrefabFixture(model.prefab, { poolAssetsDir: assetsDir });
 
     const prefabPath = "model_delta.prefab.json";
     const coreJson = new TextEncoder().encode(JSON.stringify(split.core_prefab));
