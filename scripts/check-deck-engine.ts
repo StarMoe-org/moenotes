@@ -7,10 +7,9 @@ import { assetConfig, deckEngine } from "../src/config/assets";
 const site = resolve(process.argv[2] ?? "public");
 const dir = join(site, assetConfig.deck.engineRoot);
 const digest = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
-const patch = digest("patches/ournotes-deck-search.patch");
 assert.equal(deckEngine.model.name, "ournotes-deck");
 assert.match(deckEngine.model.commit, /^[0-9a-f]{40}$/);
-assert.equal(deckEngine.model.version, `search-${patch.slice(0, 12)}`);
+assert.equal(deckEngine.model.version, `search-${deckEngine.model.commit.slice(0, 12)}`);
 assert.deepEqual(JSON.parse(readFileSync(join(dir, "runtime.json"), "utf8")), deckEngine);
 for (const file of [deckEngine.js, deckEngine.wasm]) {
   const path = join(dir, file.url);

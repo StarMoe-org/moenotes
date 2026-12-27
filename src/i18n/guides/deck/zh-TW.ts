@@ -85,7 +85,7 @@ export const zhTW: ChartDataGuide = {
       "id": "sources",
       "title": "原始碼",
       "body": [
-        "組卡使用 StarMoe-org/ournotes-deck 的開源 WASM 引擎。本站套用的搜尋修補檔位於 MoeNotes 儲存庫的 patches/ournotes-deck-search.patch。"
+        "組卡直接使用 StarMoe-org/ournotes-deck 的開源 WASM 引擎，基於 runtime.json 固定的上游提交建置。"
       ]
     }
   ]

@@ -204,15 +204,13 @@ other files is refused, and a repeated identical `init` answers with the same `r
 
 ### Solver build and verification
 
-The runtime names the upstream commit and the search patch version. The source is
-[StarMoe-org/ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) with
-[the search patch](../patches/ournotes-deck-search.patch). The bundle includes both upstream licenses.
+The runtime names the upstream commit and its pinned version (`search-<commit12>`). The source is
+[StarMoe-org/ournotes-deck](https://github.com/StarMoe-org/ournotes-deck). The bundle includes both upstream licenses.
 
 To reproduce the deployed build, use a clean checkout of the commit in `runtime.json` and the
 `wasm32-unknown-unknown` target. Run `bun run build:ournotes-deck` with Rust 1.99.0 and the locked wasm-bindgen
-CLI. The script applies the patch to a copy and writes the output under `public/deck/ournotes/` for comparison.
-`--unpatched` allows comparison with upstream. Production uses the checked-in versioned bundle.
-Run `bun run check:deck-engine` to check the patch identity and bundle hashes, then `bun test tests/deck-ournotes.test.ts`
+CLI. The script writes the output under `public/deck/ournotes/` for comparison. Production uses the checked-in versioned bundle.
+Run `bun run check:deck-engine` to check the commit identity and bundle hashes, then `bun test tests/deck-ournotes.test.ts`
 to test the WASM with real recommendation requests, constraints, resume and growth.
 ### Cross-song scope and candidate continuation
 

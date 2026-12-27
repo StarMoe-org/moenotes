@@ -85,7 +85,7 @@ export const jaJP: ChartDataGuide = {
       "id": "sources",
       "title": "ソースコード",
       "body": [
-        "自動編成には StarMoe-org/ournotes-deck のオープンソースの WASM エンジンを使用しています。適用した探索用パッチは MoeNotes リポジトリの patches/ournotes-deck-search.patch で確認できます。"
+        "自動編成には StarMoe-org/ournotes-deck のオープンソースの WASM エンジンをそのまま使用しており、runtime.json に固定されたアップストリームのコミットからビルドされています。"
       ]
     }
   ]

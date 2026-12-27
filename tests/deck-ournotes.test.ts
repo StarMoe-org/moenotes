@@ -15,7 +15,7 @@ test("ournotes-deck WASM accepts frontend goals, continuation and team growth", 
   const runtime: DeckRecommendEngine = JSON.parse(readFileSync(runtimePath, "utf8"));
   expect(runtime).toEqual(deckEngine);
   expect(runtime.model?.name).toBe("ournotes-deck");
-  expect(runtime.model?.version).toBe("search-897d5afa6daf");
+  expect(runtime.model?.version).toBe("search-3467f5562766");
   async function verified(file: DeckRecommendEngine["wasm"]) {
     const buffer = await Bun.file(join(engineDir, file.url)).arrayBuffer();
     expect(buffer.byteLength).toBe(file.bytes);
@@ -124,12 +124,14 @@ test("ournotes-deck WASM accepts frontend goals, continuation and team growth", 
         const positions = result.teams.map((team: { layout: { snaps: number[] } }) => team.layout.snaps.indexOf(76));
         expect(new Set(positions).size).toBe(5);
 
+        // With Bad judgements enabled, the 1020 judgement release becomes reachable and is now certified by 3467f55+.
         const withBad = recommendationRequest({ ...input, badPercent: 20 }, context);
-        const fallback = JSON.parse(releaseSolver.recommend(boundAccount, withBad)).result;
-        expect(fallback.telemetry.environment.traversal).toBe("exhaustive");
-        expect(fallback.telemetry.environment.bounds.fallback).toContain("reachable live skill release");
-        expect(fallback.optimality.proven).toBe(true);
-        expect(fallback.teams).toHaveLength(5);
+        const certified = JSON.parse(releaseSolver.recommend(boundAccount, withBad)).result;
+        expect(certified.telemetry.environment.traversal).toBe("composition");
+        expect(certified.telemetry.environment.bounds).toMatchObject({ compiled: true, fallback: null });
+        expect(certified.optimality.proven).toBe(true);
+        expect(certified.teams).toHaveLength(5);
+        expect(certified.teams[0].value.exact).toEqual({ numerator: "179062440", denominator: "120" });
 
         // Leave one slot open for equivalent Snaps and check the public-ID tie break.
         const tiedAccount = JSON.parse(boundAccount);

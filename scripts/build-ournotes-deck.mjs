@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DECK_DATA_FORMAT, REPLAY_MANIFEST_FORMAT, resolveDeckRuntime } from "../src/lib/deck/runtime-source.ts";
 
@@ -12,41 +12,7 @@ const output = join(root, "public/deck/ournotes");
 const target = "wasm32-unknown-unknown";
 const git = (...args) => execFileSync("git", args, { cwd: source, encoding: "utf8" }).trim();
 const commit = git("rev-parse", "HEAD") + (git("status", "--porcelain") ? "-dirty" : "");
-const patchBase = "a6be0f5c5402715e68de45266f136add31239f82";
-const unpatched = process.argv.includes("--unpatched");
-const patch = join(root, "patches/ournotes-deck-search.patch");
-const patchId = !unpatched && commit === patchBase
-  ? createHash("sha256").update(readFileSync(patch)).digest("hex").slice(0, 12) : null;
-if (!unpatched && !patchId) console.warn(`Search patch targets ${patchBase}. Building ${commit} unmodified.`);
-
-function patchedSource() {
-  const dir = join(cache, `search-${commit.slice(0, 12)}-${patchId}`);
-  const files = git("ls-files", "-z", "--", "crates", "wasm/recommend", "Cargo.toml", "Cargo.lock", "rustfmt.toml").split("\0").filter(Boolean);
-  const digest = base => {
-    const hash = createHash("sha256");
-    for (const file of files) hash.update(file).update(readFileSync(join(base, file)));
-    return hash.digest("hex");
-  };
-  if (existsSync(dir)) {
-    if (readFileSync(join(dir, ".source-hash"), "utf8") !== digest(dir)) throw new Error(`Modified search build cache: ${dir}`);
-    return dir;
-  }
-  mkdirSync(cache, { recursive: true });
-  const temp = mkdtempSync(join(cache, "search-build-"));
-  try {
-    for (const file of files) {
-      mkdirSync(dirname(join(temp, file)), { recursive: true });
-      copyFileSync(join(source, file), join(temp, file));
-    }
-    execFileSync("git", ["apply", `--directory=${relative(root, temp).replaceAll("\\", "/")}`, patch], { cwd: root, stdio: "inherit" });
-    writeFileSync(join(temp, ".source-hash"), digest(temp));
-    renameSync(temp, dir);
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
-  return dir;
-}
-const adapter = join(patchId ? patchedSource() : source, "wasm/recommend");
+const adapter = join(source, "wasm/recommend");
 const lock = Bun.TOML.parse(readFileSync(join(adapter, "Cargo.lock"), "utf8"));
 const version = lock.package.find(pkg => pkg.name === "wasm-bindgen").version;
 const probe = (program, ...args) => spawnSync(program, args, { encoding: "utf8" }).stdout?.trim() ?? "";
@@ -87,9 +53,8 @@ function asset(url) {
 }
 // Only publish the repository path, never a local remote URL with credentials.
 const repo = probe("git", "-C", source, "remote", "get-url", "origin").match(/github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?$/i);
-const model = { name: "ournotes-deck", commit, ...(patchId && { version: `search-${patchId}` }),
+const model = { name: "ournotes-deck", commit, version: `search-${commit.slice(0, 12)}`,
   ...(repo && { source: `https://github.com/${repo[1]}` }) };
-if (patchId) console.log(`Applied ${model.version} to the isolated build`);
 const descriptor = join(output, "runtime.json");
 const runtime = { model, js: asset("solver.js"), wasm: asset("solver_bg.wasm") };
 writeFileSync(descriptor, JSON.stringify(runtime, null, 2) + "\n");

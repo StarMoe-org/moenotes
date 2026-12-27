@@ -19,7 +19,7 @@ Built on a **Next.js 16 + Go Semi-SSR** architecture, it combines near-instant M
 - **Multi-language & Multi-server Fallback**: Localized UI in 13 languages with automatic fallback across TW, JP, EN, and KR MasterData.
 - **Material Design 3**: MUI components powered by M3 dynamic color tokens seeded from band colors across light and dark themes (see `VISUAL_DESIGN.md`).
 
-The deck builder runs [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) with the [search patch](patches/ournotes-deck-search.patch) in a browser Worker. Run `bun run check:deck-engine` to verify the pinned WASM bundle. See [the build instructions](docs/deck-worker.md).
+The deck builder runs [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) in a browser Worker. Run `bun run check:deck-engine` to verify the pinned WASM bundle. See [the build instructions](docs/deck-worker.md).
 
 ## Tech Stack
 
