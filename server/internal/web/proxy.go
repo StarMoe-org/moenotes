@@ -36,7 +36,6 @@ var (
 var frontendAPIPaths = []string{
 	"/api/v1/meta",
 	"/api/v1/markdown",
-	"/api/v1/live2d",
 }
 
 // IsAPIPath reports whether a path is relayed to starmoe-api.

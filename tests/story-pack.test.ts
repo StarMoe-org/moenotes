@@ -754,7 +754,7 @@ describe("StoryAudioPackResolver (non-Live2D script reader reuse)", () => {
     }
   });
 
-  test("maps kr/en region to tw and jp to jp, and falls back on pack failure or empty storyPoolCdn", async () => {
+  test("maps kr/en region to tw and jp to jp, uses loose pool audio on pack failure, and legacy fallback without storyPoolCdn", async () => {
     const voiceAsset = `assets/${"8".repeat(64)}.m4a`;
     const pack = await buildPack({ [voiceAsset]: new Uint8Array([1, 2]) }, "story");
     const metaSeen: string[] = [];
@@ -771,7 +771,8 @@ describe("StoryAudioPackResolver (non-Live2D script reader reuse)", () => {
       networkFetch: asFetch(async () => new Response("404", { status: 404 })),
     });
     const fallbackUrl = "https://fallback.example.test/a.m4a";
-    expect(await resolverKr.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl)).toBe(fallbackUrl);
+    expect(await resolverKr.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl))
+      .toBe(`${STORY_POOL_CDN}${voiceAsset}`);
     expect(metaSeen).toEqual([`${STORY_POOL_CDN}meta/media-maps/tw/202.json`]);
     resolverKr.dispose();
 

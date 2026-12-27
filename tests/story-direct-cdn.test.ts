@@ -364,6 +364,45 @@ describe("direct browser story pool (pure Stage 2, zero backend proxy)", () => {
     expect(calls.some((url) => url.includes("meta/manifests/") || url.includes("/api/"))).toBe(false);
   });
 
+  test("getAdvFieldMap + getMediaMap shared fetches survive caller 1 abort so caller 2 resolves", async () => {
+    enableDirect();
+    const { fetch: baseFetch } = await makeAssemblyFetch();
+    const metaSignals: Array<AbortSignal | null | undefined> = [];
+    let fieldMapCalls = 0;
+    let mediaMapCalls = 0;
+    const metadataFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      metaSignals.push(init?.signal);
+      if (url.endsWith("meta/adv-field-map.json")) {
+        fieldMapCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return Response.json({ format: "moenotes.adv-field-map/1", commands: {}, textAssetToPlayer: {} });
+      }
+      if (url.includes("meta/media-maps/")) {
+        mediaMapCalls += 1;
+        return baseFetch(input, { ...init, signal: null });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const c1 = new AbortController();
+    const run1 = resolveDirectStorySource({ advId: ADV_ID, region: "tw", metadataFetch, baseFetch, tableFetch: baseFetch, useWorker: false, signal: c1.signal });
+    const settled1 = run1.catch((error: unknown) => error);
+    c1.abort();
+    const err1 = await settled1 as { name?: string };
+    expect(err1.name).toBe("AbortError");
+
+    const session2 = await resolveDirectStorySource({
+      advId: ADV_ID, region: "tw", metadataFetch, baseFetch, tableFetch: baseFetch, useWorker: false,
+      signal: new AbortController().signal,
+    });
+    expect(session2.mode).toBe("stage2");
+    session2.dispose();
+    expect(mediaMapCalls).toBe(1);
+    expect(fieldMapCalls).toBe(1);
+    expect(metaSignals.every((signal) => signal == null)).toBe(true);
+  });
+
   test("adv-field-map 404 falls back to bundled DEFAULT_ADV_FIELD_MAP without any proxy", async () => {
     enableDirect();
     const { calls, fetch: allFetch } = await makeAssemblyFetch({ fieldMapStatus: 404 });

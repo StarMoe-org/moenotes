@@ -7,6 +7,7 @@ import Modal from "@/components/shared/Modal";
 import { FilterButton } from "@/components/shared/BaseFilters";
 import type { StoryEpisodeKind } from "@/lib/story/data";
 import { getStoryPlayerArtworkUrl, STORY_SECTIONS, type StoryPlayerEntry, type StorySection } from "@/lib/story/player-data";
+import { groupStoryPickerEntries, isStoryPickerGroupExpanded, type StoryPickerGroup } from "@/lib/story/picker-groups";
 
 interface StoryPickerDialogProps {
   locale: AppLocale;
@@ -23,7 +24,12 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
   const [section, setSection] = useState<StorySection>("main");
   const [query, setQuery] = useState("");
   const [others, setOthers] = useState<OtherCategory[]>([]);
+  const [userExpanded, setUserExpanded] = useState<Record<string, boolean>>({});
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setUserExpanded({});
+  }, [open, section]);
   const current = useMemo(() => entries.find((entry) => entry.advId === currentId) ?? null, [entries, currentId]);
 
   useEffect(() => {
@@ -42,15 +48,25 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
     () => matches.filter((entry) => entry.section === section && (section !== "other" || others.length === 0 || others.includes(entry.category))),
     [matches, section, others],
   );
-  const groups = useMemo(() => groupEntries(shown), [shown]);
+  const groups = useMemo(() => groupStoryPickerEntries(shown), [shown]);
+  const expandedState = useMemo(() => Object.fromEntries(groups.map((group) => [
+    group.key,
+    isStoryPickerGroupExpanded(group, {
+      currentId,
+      hasSearchQuery: needle.length > 0,
+      otherFilterActive: section === "other" && others.length > 0,
+      userExpanded,
+    }),
+  ])), [groups, currentId, needle, section, others, userExpanded]);
+  const currentGroupExpanded = currentId !== null && groups.some((group) => expandedState[group.key] && group.entries.some((entry) => entry.advId === currentId));
 
   useEffect(() => {
-    if (!open || currentId === null) return;
+    if (!open || currentId === null || !currentGroupExpanded) return;
     const frame = requestAnimationFrame(() => {
       listRef.current?.querySelector(`[data-adv-id="${currentId}"]`)?.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, currentId, section]);
+  }, [open, currentId, section, currentGroupExpanded]);
 
   const pick = (advId: number) => {
     onSelect(advId);
@@ -121,7 +137,18 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
               )}
             </div>
           ) : (
-            groups.map((group) => <EpisodeGroup key={group.key} locale={locale} group={group} currentId={currentId} onPick={pick} />)
+            groups.map((group, groupIndex) => (
+              <EpisodeGroup
+                key={group.key}
+                locale={locale}
+                group={group}
+                panelId={`story-picker-group-${groupIndex}`}
+                expanded={expandedState[group.key] ?? false}
+                currentId={currentId}
+                onToggle={() => setUserExpanded((previous) => ({ ...previous, [group.key]: !(expandedState[group.key] ?? false) }))}
+                onPick={pick}
+              />
+            ))
           )}
         </div>
       </div>
@@ -129,30 +156,15 @@ export default function StoryPickerDialog({ locale, entries, open, onClose, curr
   );
 }
 
-interface Group {
-  key: string;
-  section: StorySection;
-  title: string;
-  subtitle: string;
-  image: string;
-  entries: StoryPlayerEntry[];
-}
-
-function groupEntries(entries: readonly StoryPlayerEntry[]): Group[] {
-  const groups = new Map<string, Group>();
-  for (const entry of entries) {
-    const other = entry.section === "other";
-    const key = other ? `other:${entry.category}` : `${entry.category}:${entry.groupId}`;
-    const group = groups.get(key);
-    if (group) group.entries.push(entry);
-    else groups.set(key, {
-      key, section: entry.section, title: other ? "" : entry.groupTitle, subtitle: entry.groupSubtitle, image: entry.groupImage, entries: [entry],
-    });
-  }
-  return [...groups.values()];
-}
-
-function EpisodeGroup({ locale, group, currentId, onPick }: { locale: AppLocale; group: Group; currentId: number | null; onPick: (advId: number) => void }) {
+function EpisodeGroup({ locale, group, panelId, expanded, currentId, onToggle, onPick }: {
+  locale: AppLocale;
+  group: StoryPickerGroup;
+  panelId: string;
+  expanded: boolean;
+  currentId: number | null;
+  onToggle: () => void;
+  onPick: (advId: number) => void;
+}) {
   const title = group.title || categoryLabel(locale, group.entries[0]?.category ?? "other");
   const runs = group.section === "main" || group.section === "event"
     ? (["main", "another", "extra"] as const)
@@ -163,31 +175,51 @@ function EpisodeGroup({ locale, group, currentId, onPick }: { locale: AppLocale;
 
   return (
     <section className="min-w-0">
-      <header className="flex items-center gap-2 border-b border-divider bg-subtle p-2">
-        {imageUrl && <HidingImage src={imageUrl} className="aspect-[3/1] w-28 shrink-0 rounded-[2px] border border-divider bg-track object-cover sm:w-36" />}
-        <div className="min-w-0">
-          {group.subtitle && <p className="truncate text-caption text-primary">{group.subtitle}</p>}
-          <h3 className="line-clamp-2 text-label text-ink sm:text-subtitle">{title}</h3>
+      <h3 className="m-0">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onClick={onToggle}
+          className="flex w-full min-w-0 items-center gap-2 border-b border-divider bg-subtle p-2 text-left transition-colors hover:bg-track"
+        >
+          {imageUrl && <HidingImage src={imageUrl} className="aspect-[3/1] w-28 shrink-0 rounded-[2px] border border-divider bg-track object-cover sm:w-36" />}
+          <span className="min-w-0 flex-1">
+            {group.subtitle && <span className="block truncate text-caption text-primary">{group.subtitle}</span>}
+            <span className="line-clamp-2 block text-label text-ink sm:text-subtitle">{title}</span>
+          </span>
+          <span className="shrink-0 rounded-[2px] border border-divider bg-paper px-2 py-0.5 text-caption tabular-nums text-muted">
+            {t(locale, "story.ui.episodeCount", { count: group.entries.length })}
+          </span>
+          <svg
+            className={`size-4 shrink-0 fill-current text-muted transition-transform ${expanded ? "rotate-180" : ""}`}
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M7.41 7.84 12 12.42l4.59-4.58L18 9.25l-6 6-6-6z" />
+          </svg>
+        </button>
+      </h3>
+      {expanded && (
+        <div id={panelId} className="space-y-2 pt-2">
+          {runs.map((run) => (
+            <div key={run.kind}>
+              {run.kind !== "main" && (
+                <h4 className="mb-2 text-caption text-muted">
+                  {t(locale, run.kind === "another" ? "story.ui.anotherStories" : "story.ui.extraStories")}
+                </h4>
+              )}
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-2">
+                {run.entries.map((entry) => (
+                  <li key={entry.advId}>
+                    <EpisodeOption locale={locale} entry={entry} current={entry.advId === currentId} onPick={() => onPick(entry.advId)} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
-      </header>
-      <div className="space-y-2">
-        {runs.map((run) => (
-          <div key={run.kind}>
-            {run.kind !== "main" && (
-              <h4 className="mb-2 text-caption text-muted">
-                {t(locale, run.kind === "another" ? "story.ui.anotherStories" : "story.ui.extraStories")}
-              </h4>
-            )}
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-2">
-              {run.entries.map((entry) => (
-                <li key={entry.advId}>
-                  <EpisodeOption locale={locale} entry={entry} current={entry.advId === currentId} onPick={() => onPick(entry.advId)} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      )}
     </section>
   );
 }

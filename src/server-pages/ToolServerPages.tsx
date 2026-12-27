@@ -39,6 +39,7 @@ import { getBuildGuessSongs } from "@/lib/masterdata/build-guess-music";
 import { filterReleasedCharacterFacets, getBuildReleasedCharacterServers } from "@/lib/characters/release";
 import { restrictFacetServers } from "@/lib/servers/facets";
 import { getBuildServers } from "@/lib/masterdata/build-servers";
+import { getBlockedLive2DModelIds } from "@/lib/live2d/site-access";
 import { getBuildThemeBands } from "@/lib/masterdata/build-settings";
 import { getBuildPlayerCatalogue } from "@/lib/masterdata/player-fields";
 import { getBuildRecognitionSource } from "@/lib/masterdata/recognition-source";
@@ -136,6 +137,10 @@ export async function Live2DViewerServerPage({ locale }: { locale: AppLocale }) 
     getBuildServers(),
     getBuildReleasedCharacterServers(locale),
   ]);
+  const now = Date.now();
+  const blockedModelIds = Object.fromEntries(await Promise.all(
+    servers.map(async (server) => [server, await getBlockedLive2DModelIds(server, now)] as const),
+  ));
   const characters = await filterReleasedCharacterFacets(data.characters, releasedCharacterServers);
   const bandServers = new Map<number, Set<(typeof servers)[number]>>();
   for (const character of characters) {
@@ -155,7 +160,7 @@ export async function Live2DViewerServerPage({ locale }: { locale: AppLocale }) 
   }).sort((a, b) => a.id - b.id);
   return (
     <PageHeader locale={locale} titleKey="nav.items.live2dViewer">
-      <Live2DViewer locale={locale} servers={servers} characters={pickerCharacters} bands={pickerBands} />
+      <Live2DViewer locale={locale} servers={servers} characters={pickerCharacters} bands={pickerBands} blockedModelIds={blockedModelIds} />
     </PageHeader>
   );
 }

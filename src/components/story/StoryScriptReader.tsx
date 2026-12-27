@@ -6,6 +6,11 @@ import { t } from "@/i18n";
 import type { ParsedStoryScript, StoryLine, StoryVideo } from "@/lib/story/parser";
 import { createStoryAudioPackResolver, type StoryAudioPackResolver } from "@/lib/story/audio-pack";
 import { isDirectStoryPoolEnabled } from "@/lib/story/pool-direct";
+import {
+  isStoryPoolReaderMediaActive,
+  loadStoryPoolReaderImages,
+  storyReaderPreloadVoiceUrls,
+} from "@/lib/story/pool-media";
 import type { RawStoryCharacter } from "@/lib/story/data";
 import type { RawText } from "@/lib/cards/data";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
@@ -131,6 +136,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
 }) {
   const { server } = useContentServerScope();
   const poolRegion = (region ?? server) === "jp" ? "jp" : "tw";
+  const poolMediaActive = isStoryPoolReaderMediaActive(advId);
   const script = useMemo(() => moveReleaseUrls(neutralScript, server), [neutralScript, server]);
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -138,6 +144,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showBackgrounds, setShowBackgrounds] = useState(false);
   const [drivingClip, setDrivingClip] = useState<number | null>(null);
+  const [poolImageUrls, setPoolImageUrls] = useState<Record<string, string>>({});
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRefs = useRef(new Map<number, HTMLVideoElement>());
@@ -210,6 +217,35 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       resolver.dispose();
     };
   }, [advId, poolRegion, script.scriptName]);
+
+  // Resolve stills/backgrounds from the pool media map BEFORE rendering <img> so the deferred releaseRoot webp
+  // URLs (`Adv/Still`, `Adv/Stage` are 404 on storage-next/current) are never requested.
+  // Packed small textures (whose loose assets were pruned) are sliced from verified MNPK/1 packs and revoked on cleanup.
+  useEffect(() => {
+    setPoolImageUrls({});
+    if (!poolMediaActive || !advId) return;
+    const urls = [...new Set(script.timeline.flatMap((entry) =>
+      entry.kind === "background" || entry.kind === "still" ? [entry.url] : []))];
+    if (urls.length === 0) return;
+    let cancelled = false;
+    let disposeImages: (() => void) | null = null;
+    loadStoryPoolReaderImages(advId, poolRegion, urls).then(
+      (result) => {
+        if (cancelled) {
+          result.dispose();
+          return;
+        }
+        disposeImages = result.dispose;
+        setPoolImageUrls(result.urls);
+      },
+      () => { if (!cancelled) setPoolImageUrls({}); },
+    );
+    return () => {
+      cancelled = true;
+      disposeImages?.();
+      disposeImages = null;
+    };
+  }, [advId, poolMediaActive, poolRegion, script]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -320,6 +356,16 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       const fallbackUrl = line.voiceUrls[0];
       const startAudio = (url: string) => {
         if (!audio || audioRef.current !== audio || activeLineIndexRef.current !== index) return;
+        if (!url) {
+          isPlayingRef.current = false;
+          setIsPlaying(false);
+          if (isAutoplayModeRef.current) {
+            setTimeout(() => {
+              if (isAutoplayModeRef.current && activeLineIndexRef.current === index) advanceLine();
+            }, 0);
+          }
+          return;
+        }
         audio.src = url;
         audio.load();
         audio.play()
@@ -337,10 +383,12 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       };
       const voiceCue = line.voiceCues?.[0];
       const resolver = audioPackResolverRef.current;
-      if (voiceCue && resolver && isDirectStoryPoolEnabled()) {
+      if (voiceCue && resolver && poolMediaActive) {
         void resolver.resolveVoiceUrl(voiceCue, fallbackUrl)
           .then((url) => startAudio(url))
-          .catch(() => startAudio(fallbackUrl));
+          .catch(() => startAudio(""));
+      } else if (poolMediaActive && /\/Cri\/Sound\//.test(fallbackUrl)) {
+        startAudio("");
       } else {
         startAudio(fallbackUrl);
       }
@@ -455,22 +503,15 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     },
   };
 
-  const getNextPreloadUrls = (currentIndex: number | null): string[] => {
-    if (currentIndex === null) return [];
-    const urls: string[] = [];
-    for (let i = currentIndex + 1; i < script.lines.length; i++) {
-      const line = script.lines[i];
-      if (line && line.voiceUrls[0]) {
-        urls.push(line.voiceUrls[0]);
-        if (urls.length >= 3) break;
-      }
-    }
-    return urls;
-  };
+  const preloadVoiceUrls = storyReaderPreloadVoiceUrls(script, activeLineIndex, poolMediaActive);
+  const resolveReaderImage = (url: string | undefined): string | undefined =>
+    (url ? (poolMediaActive ? poolImageUrls[url] : url) : undefined);
 
   const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null;
-  const immersiveBackground = immersive ? lineBackgrounds[activeLineIndex] : undefined;
-  const nextBackground = immersive ? lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && url !== immersiveBackground) : undefined;
+  const immersiveBackground = immersive ? resolveReaderImage(lineBackgrounds[activeLineIndex]) : undefined;
+  const nextBackground = immersive
+    ? resolveReaderImage(lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && resolveReaderImage(url) !== immersiveBackground))
+    : undefined;
 
   const toggleBackgrounds = () => {
     setShowBackgrounds((shown) => {
@@ -527,12 +568,14 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       onEnded={handleAudioEnded}
     />
 
-    <div className="hidden" aria-hidden="true">
-      {getNextPreloadUrls(activeLineIndex).map((url) => (
-        <audio key={url} src={url} preload="auto" />
-      ))}
-      {nextBackground && <img src={nextBackground} alt="" />}
-    </div>
+    {(preloadVoiceUrls.length > 0 || nextBackground) && (
+      <div className="hidden" aria-hidden="true">
+        {preloadVoiceUrls.map((url) => (
+          <audio key={url} src={url} preload="auto" />
+        ))}
+        {nextBackground && <img src={nextBackground} alt="" />}
+      </div>
+    )}
 
     {immersiveBackground && (
       <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
@@ -550,7 +593,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         case "background":
           return <SceneBackground
             key={`bg-${blockIndex}`}
-            url={block.url}
+            url={resolveReaderImage(block.url) ?? ""}
             label={block.name ?? t(locale, "story.ui.scene", { n: block.scene })}
             expanded={showBackgrounds}
             line={block.telop}
@@ -559,7 +602,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         case "blank":
           return null;
         case "still":
-          return <SceneStill key={`still-${blockIndex}`} url={block.url} caption={block.caption} />;
+          return <SceneStill key={`still-${blockIndex}`} url={resolveReaderImage(block.url) ?? ""} caption={block.caption} />;
         case "video":
           return <ClipBlock
             key={`video-${blockIndex}`}
@@ -753,6 +796,9 @@ function SceneBackground({ url, label, expanded, line, isActive }: { url: string
   const [opened, setOpened] = useState(false);
   const [failed, onError, ref] = useImageFailed(url);
   const id = line === undefined ? undefined : `story-line-${line}`;
+  if (!url) {
+    return <div id={id} className="py-1" aria-hidden="true"><span className="block h-px bg-divider/60" /></div>;
+  }
   if (!failed && (expanded || opened)) {
     return <figure id={id} className={`relative overflow-hidden bg-track ${isActive ? "outline-2 outline-primary" : ""}`}>
       <img
@@ -802,7 +848,7 @@ function TelopLine({ index, line, isActive, onToggle }: LineViewProps) {
 
 function SceneStill({ url, caption }: { url: string; caption: string | undefined }) {
   const [failed, onError, ref] = useImageFailed(url);
-  if (failed) return null;
+  if (!url || failed) return null;
   return <figure className="min-w-0 overflow-hidden">
     <img ref={ref} src={url} alt={caption ?? ""} width={1920} height={1080} loading="lazy" decoding="async" onError={onError} className="h-auto w-full bg-track" />
     {caption && <figcaption className="whitespace-pre-line border-t border-divider p-2 text-sm sm:px-4 leading-6 text-muted">{caption}</figcaption>}

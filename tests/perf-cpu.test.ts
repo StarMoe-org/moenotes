@@ -10,7 +10,6 @@ import { setBuildFetchTransportForTests } from "../src/lib/build/fetch";
 import { normalizeSkill, type RawSkillCondition, type RawSkillConditionSet, type RawSkillCumulativeCondition, type RawSkillDefinition, type RawSkillEffect, type RawSkillIcon, type RawSkillTarget } from "../src/lib/cards/skills";
 import type { RawBand, RawCharacter, RawText } from "../src/lib/cards/data";
 import { getBuildReleasedCharacterIds, getBuildReleasedCharacterServers } from "../src/lib/characters/release";
-import { LIVE2D_BUNDLE_MAX_ENTRIES, getGatedLive2DBundle, resetLive2DSiteAccessCachesForTests } from "../src/lib/live2d/site-access";
 import { state as buildCoreState } from "../src/lib/masterdata/build-core";
 import { resetMasterDataSnapshotForTests } from "../src/lib/masterdata/build-snapshot";
 import { getDetailBreadcrumb } from "../src/lib/route/static-paths";
@@ -23,7 +22,6 @@ const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
-  resetLive2DSiteAccessCachesForTests();
   resetMasterDataSnapshotForTests();
   buildCoreState.tables.clear();
   buildCoreState.selectors.clear();
@@ -332,58 +330,6 @@ describe("story-detail breadcrumb deduplication", () => {
       async () => {
         const detail = await getDetailBreadcrumb("story-detail", "501", "en-US");
         expect(detail?.label).toBe("First Title");
-      },
-    );
-  });
-});
-
-describe("Live2D site-access caches", () => {
-  test("bundleCache in live2d/site-access enforces max-size LRU", async () => {
-    const total = LIVE2D_BUNDLE_MAX_ENTRIES + 4;
-    const manifestFetches: string[] = [];
-    await withCustomMasterData(
-      {
-        server: "jp",
-        tables: {
-          "MasterCharacterCostume.json": [
-            { _id: 1, _characterID: 1, _groupID: 1, _costumeType: 2, _costumeId: 1, _isDefault: true, _live2dPath: "001_live/model_1" },
-          ],
-          "MasterCharacterCostumeGroup.json": [
-            { _id: 1, _characterID: 1, _costumeNameTextId: "", _iconPath: "", _isInitial: true, _isChangeable: false, _specialConditionMemberCardId: 0, _startAt: "" },
-          ],
-        },
-        onExternalRequest: (url) => {
-          if (url === `${assetConfig.chartSite}/models.json`) {
-            return Response.json({
-              models: Array.from({ length: total }, (_, i) => ({
-                id: `story_model_${i + 1}`,
-                manifest: `models/story_model_${i + 1}.json`,
-              })),
-            });
-          }
-          const match = url.match(/\/models\/(story_model_\d+)\.json$/);
-          if (match) {
-            const modelId = match[1]!;
-            manifestFetches.push(modelId);
-            return Response.json({ format: 3, id: modelId, files: {} });
-          }
-          return new Response("not found", { status: 404 });
-        },
-      },
-      async () => {
-        for (let i = 1; i <= LIVE2D_BUNDLE_MAX_ENTRIES; i += 1) {
-          expect(await getGatedLive2DBundle("jp", "chart", `story_model_${i}`)).not.toBeNull();
-        }
-        // Touch model_1 so model_2 is LRU.
-        await getGatedLive2DBundle("jp", "chart", "story_model_1");
-        expect(manifestFetches.filter((id) => id === "story_model_1")).toHaveLength(1);
-
-        // Overflow by 1: model_2 should be evicted, model_1 should stay cached.
-        await getGatedLive2DBundle("jp", "chart", `story_model_${LIVE2D_BUNDLE_MAX_ENTRIES + 1}`);
-        await getGatedLive2DBundle("jp", "chart", "story_model_1");
-        expect(manifestFetches.filter((id) => id === "story_model_1")).toHaveLength(1);
-        await getGatedLive2DBundle("jp", "chart", "story_model_2");
-        expect(manifestFetches.filter((id) => id === "story_model_2")).toHaveLength(2);
       },
     );
   });

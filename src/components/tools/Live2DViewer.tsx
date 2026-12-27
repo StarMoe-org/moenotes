@@ -26,6 +26,8 @@ interface Props {
   servers: GameServer[];
   characters: Live2DCharacter[];
   bands: Array<{ id: number; name: string; servers: GameServer[] }>;
+  /** Per-server unreleased equippable costume base ids from local MasterData; applied purely in the browser. */
+  blockedModelIds?: Partial<Record<GameServer, readonly string[]>>;
 }
 
 type ListState = { kind: "loading" } | { kind: "error"; detail: string } | { kind: "ready"; server: GameServer; models: Live2DModel[] };
@@ -41,7 +43,7 @@ interface ModelEntry {
   searchText: string;
 }
 
-export default function Live2DViewer({ locale, servers, characters, bands }: Props) {
+export default function Live2DViewer({ locale, servers, characters, bands, blockedModelIds }: Props) {
   const server = useContentServer(locale, servers);
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [listAttempt, setListAttempt] = useState(0);
@@ -58,14 +60,14 @@ export default function Live2DViewer({ locale, servers, characters, bands }: Pro
     setRestored(false);
     setModelId(null);
     setSubject(null);
-    fetchLive2DModels(controller.signal, server).then(
+    fetchLive2DModels(controller.signal, server, { blockedModelIds: blockedModelIds?.[server] }).then(
       (models) => setList({ kind: "ready", server, models }),
       (error: unknown) => {
         if (!controller.signal.aborted) setList({ kind: "error", detail: error instanceof Error ? error.message : String(error) });
       },
     );
     return () => controller.abort();
-  }, [listAttempt, server]);
+  }, [listAttempt, server, blockedModelIds]);
 
   const currentList: ListState = list.kind === "ready" && list.server !== server ? { kind: "loading" } : list;
 

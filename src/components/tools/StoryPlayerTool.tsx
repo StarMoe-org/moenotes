@@ -64,14 +64,20 @@ export default function StoryPlayerTool({ locale, stories }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
     setSite({ kind: "loading" });
     fetchStorySite(controller.signal, { stories }).then(
-      (entries) => setSite({ kind: "ready", entries }),
+      (entries) => {
+        if (active && !controller.signal.aborted) setSite({ kind: "ready", entries });
+      },
       (error: unknown) => {
-        if (!controller.signal.aborted) setSite({ kind: "error", detail: error instanceof Error ? error.message : String(error) });
+        if (active && !controller.signal.aborted) setSite({ kind: "error", detail: error instanceof Error ? error.message : String(error) });
       },
     );
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [siteAttempt, stories]);
 
   const entries = useMemo<StoryPlayerEntry[]>(() => {

@@ -279,18 +279,42 @@ function putBounded<T>(map: Map<string, T>, key: string, value: T): void {
   map.set(key, value);
 }
 
+function abortError(signal?: AbortSignal | null): unknown {
+  return signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+/** Race a shared cache flight against one caller's signal without binding the flight itself to that signal. */
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(abortError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => { cleanup(); resolve(value); },
+      (error: unknown) => { cleanup(); reject(error); },
+    );
+  });
+}
+
 function getPoolReadyRows(
   region: string,
   storyPoolCdn: string,
   fetcher: typeof fetch,
   signal?: AbortSignal,
 ): Promise<unknown[]> {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
   const url = poolUrl(`meta/pool-ready-${region}.json`, storyPoolCdn);
   const clock = Date.now();
   const cached = poolReadyCache.get(url);
-  if (cached && cached.expiresAt > clock) return cached.promise;
+  if (cached && cached.expiresAt > clock) return raceWithSignal(cached.promise, signal);
 
-  const promise = fetchJsonRecord(url, fetcher, signal).then((doc) => {
+  // Shared flight intentionally has no caller signal: Strict Mode mount 1 aborting must not poison mount 2's cache hit.
+  const promise = fetchJsonRecord(url, fetcher).then((doc) => {
     if (doc.format !== POOL_READY_FORMAT || !Array.isArray(doc.stories)) {
       throw new Error(`Invalid pool-ready document for ${region}`);
     }
@@ -300,7 +324,7 @@ function getPoolReadyRows(
     throw error;
   });
   poolReadyCache.set(url, { expiresAt: clock + POOL_READY_TTL_MS, promise });
-  return promise;
+  return raceWithSignal(promise, signal);
 }
 
 export function getMediaMap(
@@ -310,10 +334,11 @@ export function getMediaMap(
   fetcher: typeof fetch,
   signal?: AbortSignal,
 ): Promise<StoryMediaMap> {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
   const url = poolUrl(`meta/media-maps/${region}/${advId}.json`, storyPoolCdn);
   const existing = mediaMapCache.get(url);
-  if (existing) return existing;
-  const promise = fetchJsonRecord(url, fetcher, signal).then((raw) => {
+  if (existing) return raceWithSignal(existing, signal);
+  const promise = fetchJsonRecord(url, fetcher).then((raw) => {
     if (!isValidDirectMediaMap(raw, advId)) {
       throw new DirectPoolSecurityError(`Refused invalid or non-pool media map: ${url}`);
     }
@@ -323,7 +348,7 @@ export function getMediaMap(
     throw error;
   });
   putBounded(mediaMapCache, url, promise);
-  return promise;
+  return raceWithSignal(promise, signal);
 }
 
 function getAdvFieldMap(
@@ -331,10 +356,11 @@ function getAdvFieldMap(
   fetcher: typeof fetch,
   signal?: AbortSignal,
 ): Promise<AdvFieldMap> {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
   const url = poolUrl("meta/adv-field-map.json", storyPoolCdn);
   const existing = advFieldMapCache.get(url);
-  if (existing) return existing;
-  const promise = fetchJsonRecord(url, fetcher, signal).then((raw) => {
+  if (existing) return raceWithSignal(existing, signal);
+  const promise = fetchJsonRecord(url, fetcher).then((raw) => {
     try {
       return parseAdvFieldMap(raw);
     } catch {
@@ -347,7 +373,7 @@ function getAdvFieldMap(
     throw error;
   });
   advFieldMapCache.set(url, promise);
-  return promise;
+  return raceWithSignal(promise, signal);
 }
 
 function buildPoolIndexEntry(entry: JsonRecord, region: StorySiteRegion, storyPoolCdn: string): StorySiteEntry | null {

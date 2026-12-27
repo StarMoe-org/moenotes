@@ -155,6 +155,7 @@ export async function fetchStorySite(
       }))))
     : await Promise.allSettled(getStorySites().map((site) => fetchStaticStorySiteIndex(site, signal, options)));
 
+  if (signal.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
   const entries = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
   if (entries.length === 0) {
     throw results.find((result): result is PromiseRejectedResult => result.status === "rejected")?.reason

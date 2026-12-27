@@ -9,9 +9,6 @@ func TestIsAPIPathKeepsFrontendRoutesLocal(t *testing.T) {
 		"/api/v1/meta/deck-charts",
 		"/api/v1/markdown",
 		"/api/v1/markdown/",
-		"/api/v1/live2d",
-		"/api/v1/live2d/index",
-		"/api/v1/live2d/tw/chart/models/adv_live2d_tomori_001_school_winter_hs_1st.json",
 	}
 	for _, path := range frontend {
 		if IsAPIPath(path) {
@@ -29,6 +26,9 @@ func TestIsAPIPathKeepsFrontendRoutesLocal(t *testing.T) {
 		"/api/v1/story-site/tw/stories/10000.json",
 		"/api/v1/story-site/jp/stories/10000/assets/abc.png",
 		"/api/v1/story-site-foo",
+		"/api/v1/live2d",
+		"/api/v1/live2d/index",
+		"/api/v1/live2d/tw/chart/models/adv_live2d_tomori_001_school_winter_hs_1st.json",
 		"/api/v1/live2dx",
 		"/api/v1/metadata",
 		"/api/v1/markdownx",
