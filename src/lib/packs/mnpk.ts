@@ -62,6 +62,8 @@ export interface LoadMnpkPackOptions {
   expectedSha256: string;
   networkFetch?: FetchLike;
   signal?: AbortSignal | null;
+  /** Incremental wire-byte progress (also fires with (expectedSize, expectedSize) on cache hits and completion). */
+  onProgress?: (loadedBytes: number, expectedSize: number) => void;
 }
 
 export interface MnpkPackItem {
@@ -83,6 +85,7 @@ export interface CreateMnpkPackFetchOptions {
   assertAllowedUrl: (url: string, root: string) => void;
   isEntryKey: (rel: string) => boolean;
   onPackLoaded?: (item: MnpkPackItem, pack: LoadedMnpkPack) => void;
+  onPackProgress?: (packUrl: string, loadedBytes: number, expectedSize: number) => void;
   skipExtensions?: RegExp;
   isPackPath?: (rel: string) => boolean;
 }
@@ -398,7 +401,13 @@ async function deletePackFromIdb(packUrl: string): Promise<void> {
 
 const packMemCache = new Map<string, LoadedMnpkPack>();
 let packMemBytes = 0;
-const inFlightPacks = new Map<string, Promise<LoadedMnpkPack>>();
+type PackProgressListener = (loadedBytes: number, expectedSize: number) => void;
+interface InFlightPack {
+  promise: Promise<LoadedMnpkPack>;
+  listeners: Set<PackProgressListener>;
+  lastLoaded: number;
+}
+const inFlightPacks = new Map<string, InFlightPack>();
 const failedPacks = new Map<string, number>();
 
 let activeNetworkDownloads = 0;
@@ -456,18 +465,70 @@ function loadedFromHeader(blob: Blob, header: ParsedMnpkHeader, size: number, sh
   };
 }
 
+function notifyPackProgress(listeners: Set<PackProgressListener> | undefined, loaded: number, expectedSize: number): void {
+  if (!listeners || listeners.size === 0) return;
+  for (const listener of [...listeners]) {
+    try {
+      listener(loaded, expectedSize);
+    } catch {
+      // Progress listeners must never break pack loading.
+    }
+  }
+}
+
+async function readResponseBytesWithProgress(
+  res: Response,
+  expectedSize: number,
+  onProgress?: PackProgressListener,
+): Promise<ArrayBuffer> {
+  const body = res.body;
+  if (!body || typeof body.getReader !== "function") {
+    const buf = await res.arrayBuffer();
+    onProgress?.(buf.byteLength, expectedSize);
+    return buf;
+  }
+  const reader = body.getReader();
+  const out = new Uint8Array(new ArrayBuffer(expectedSize));
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (offset + value.byteLength > expectedSize) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error(`MNPK pack exceeded expected size (${offset + value.byteLength} > ${expectedSize})`);
+      }
+      out.set(value, offset);
+      offset += value.byteLength;
+      onProgress?.(offset, expectedSize);
+    }
+  } catch (error) {
+    try { await reader.cancel(error); } catch { /* ignore */ }
+    throw error;
+  } finally {
+    try { reader.releaseLock(); } catch { /* ignore */ }
+  }
+  if (offset !== expectedSize) {
+    throw new Error(`MNPK pack stream length mismatch: ${offset} != ${expectedSize}`);
+  }
+  return out.buffer;
+}
+
 async function loadPackCore(
   packUrl: string,
   expectedSize: number,
   expectedSha256: string,
   networkFetch: FetchLike,
   signal?: AbortSignal | null,
+  onProgress?: PackProgressListener,
 ): Promise<LoadedMnpkPack> {
   if (signal?.aborted) throw abortError(signal);
 
   const memHit = packMemCache.get(packUrl);
   if (memHit && memHit.byteLength === expectedSize) {
     touchMemCache(packUrl, memHit);
+    onProgress?.(expectedSize, expectedSize);
     return memHit;
   }
 
@@ -485,6 +546,7 @@ async function loadPackCore(
           const header = parseMnpkHeader(headerBuf, expectedSize);
           const loaded = loadedFromHeader(idbBlob, header, expectedSize, expectedSha256);
           touchMemCache(packUrl, loaded);
+          onProgress?.(expectedSize, expectedSize);
           return loaded;
         }
       }
@@ -528,7 +590,7 @@ async function loadPackCore(
     if (contentLength !== null && contentLength !== "" && Number(contentLength) !== expectedSize) {
       throw new Error(`MNPK pack content-length mismatch: ${contentLength} != ${expectedSize}`);
     }
-    buf = await res.arrayBuffer();
+    buf = await readResponseBytesWithProgress(res, expectedSize, onProgress);
   } finally {
     releaseNetworkSlot();
   }
@@ -547,27 +609,45 @@ async function loadPackCore(
   const blob = new Blob([buf], { type: "application/octet-stream" });
   const loaded = loadedFromHeader(blob, header, expectedSize, expectedSha256);
   touchMemCache(packUrl, loaded);
+  onProgress?.(expectedSize, expectedSize);
   await writePackToIdb(packUrl, blob);
   return loaded;
 }
 
 /** Load a whole MNPK/1 pack with in-flight coalescing, memory LRU, dedicated IDB cache, and SHA-256 verification. */
 export function loadMnpkPackVerified(options: LoadMnpkPackOptions): Promise<LoadedMnpkPack> {
-  const { packUrl, expectedSize, expectedSha256, signal } = options;
+  const { packUrl, expectedSize, expectedSha256, signal, onProgress } = options;
   if (signal?.aborted) return Promise.reject(abortError(signal));
   if (!SHA256_HEX.test(expectedSha256) || !Number.isSafeInteger(expectedSize) || expectedSize < 16) {
     return Promise.reject(new Error(`Invalid expected pack size or SHA-256 for ${packUrl}`));
   }
-  const existingFlight = inFlightPacks.get(packUrl);
-  if (existingFlight) return raceWithSignal(existingFlight, signal);
 
-  const networkFetch = options.networkFetch ?? (getNativeFetch() as FetchLike);
-  // Shared download is decoupled from any single caller's signal; each caller races its own signal below.
-  const promise = loadPackCore(packUrl, expectedSize, expectedSha256, networkFetch, undefined).finally(() => {
-    if (inFlightPacks.get(packUrl) === promise) inFlightPacks.delete(packUrl);
-  });
-  inFlightPacks.set(packUrl, promise);
-  return raceWithSignal(promise, signal);
+  let flight = inFlightPacks.get(packUrl);
+  if (!flight) {
+    const listeners = new Set<PackProgressListener>();
+    const flightRef: InFlightPack = { promise: Promise.resolve() as unknown as Promise<LoadedMnpkPack>, listeners, lastLoaded: 0 };
+    const networkFetch = options.networkFetch ?? (getNativeFetch() as FetchLike);
+    // Shared download is decoupled from any single caller's signal; each caller races its own signal below.
+    const promise = loadPackCore(packUrl, expectedSize, expectedSha256, networkFetch, undefined, (loaded, total) => {
+      flightRef.lastLoaded = Math.max(flightRef.lastLoaded, loaded);
+      notifyPackProgress(listeners, loaded, total);
+    }).finally(() => {
+      if (inFlightPacks.get(packUrl) === flightRef) inFlightPacks.delete(packUrl);
+      listeners.clear();
+    });
+    flightRef.promise = promise;
+    inFlightPacks.set(packUrl, flightRef);
+    flight = flightRef;
+  }
+  if (onProgress) {
+    flight.listeners.add(onProgress);
+    try {
+      onProgress(flight.lastLoaded, expectedSize);
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+  return raceWithSignal(flight.promise, signal);
 }
 
 /** Reset module-level pack runtime caches (for tests or explicit pool refreshes). Does not delete IDB blobs. */
@@ -688,6 +768,7 @@ export function createMnpkPackFetch(options: CreateMnpkPackFetchOptions): MnpkPa
         expectedSha256: item.sha256,
         networkFetch,
         signal: signal ?? null,
+        ...(options.onPackProgress ? { onProgress: (loaded, total) => options.onPackProgress?.(packUrl, loaded, total) } : {}),
       });
       handlePackLoaded(item, pack);
       if (signal?.aborted) throw abortError(signal);
@@ -742,6 +823,7 @@ export function createMnpkPackFetch(options: CreateMnpkPackFetchOptions): MnpkPa
             expectedSha256: item.sha256,
             networkFetch,
             signal: signal ?? null,
+            ...(options.onPackProgress ? { onProgress: (loaded, total) => options.onPackProgress?.(packUrl, loaded, total) } : {}),
           });
           handlePackLoaded(item, pack);
         } catch {

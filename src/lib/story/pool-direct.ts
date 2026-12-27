@@ -53,9 +53,19 @@ interface CacheSlot<T> {
   promise: Promise<T>;
 }
 
-const poolReadyCache = new Map<string, CacheSlot<unknown[]>>();
-const mediaMapCache = new Map<string, Promise<StoryMediaMap>>();
-const advFieldMapCache = new Map<string, Promise<AdvFieldMap>>();
+interface DirectPoolMetadataCaches {
+  poolReadyCache: Map<string, CacheSlot<unknown[]>>;
+  mediaMapCache: Map<string, Promise<StoryMediaMap>>;
+  advFieldMapCache: Map<string, Promise<AdvFieldMap>>;
+}
+const metadataCacheKey = Symbol.for("moenotes.story.direct-pool-metadata");
+const cacheGlobal = globalThis as typeof globalThis & { [metadataCacheKey]?: DirectPoolMetadataCaches };
+const metadataCaches = cacheGlobal[metadataCacheKey] ??= {
+  poolReadyCache: new Map<string, CacheSlot<unknown[]>>(),
+  mediaMapCache: new Map<string, Promise<StoryMediaMap>>(),
+  advFieldMapCache: new Map<string, Promise<AdvFieldMap>>(),
+};
+const { poolReadyCache, mediaMapCache, advFieldMapCache } = metadataCaches;
 
 /** Clear session metadata caches between tests or after explicit pool refreshes. */
 export function resetDirectStoryPoolCaches(): void {
@@ -196,6 +206,12 @@ export function isValidDirectMediaMap(raw: unknown, expectedAdvId: number): raw 
   }
   if (!isRecord(templates.fontsByLang) || !Object.values(templates.fontsByLang).every(isValidDescriptor)) return false;
   if (raw.packs !== undefined && !isValidStoryMediaMapPacks(raw.packs)) return false;
+  if (raw.languageFilesByLang !== undefined) {
+    if (!isRecord(raw.languageFilesByLang)) return false;
+    for (const [lang, files] of Object.entries(raw.languageFilesByLang)) {
+      if (!STORY_LANGUAGES_SET.has(lang) || !isValidFilesMap(files)) return false;
+    }
+  }
   if (raw.playbackMode === 1) {
     const overlay = raw.overlay;
     if (!isRecord(overlay) || typeof overlay.hostKind !== "string" || !overlay.hostKind) return false;
@@ -489,6 +505,8 @@ export interface ResolveDirectStoryOptions {
   externalVideo?: boolean;
   useWorker?: boolean;
   workerFactory?: () => Worker;
+  /** Byte progress for pack downloads known once the media map arrives (monotonic within this resolver). */
+  onProgress?: (loaded: number, total: number) => void;
 }
 
 /**
@@ -521,6 +539,40 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
     : await getAdvFieldMap(storyPoolCdn, metadataRequest, signal);
 
   const hasPacks = Boolean(mediaMap.packs?.items.length);
+  const packSizes = new Map<string, number>();
+  for (const item of mediaMap.packs?.items ?? []) {
+    if (typeof item.size === "number" && Number.isSafeInteger(item.size) && item.size > 0) {
+      packSizes.set(item.path, item.size);
+    }
+  }
+  const packTotalBytes = [...packSizes.values()].reduce((sum, size) => sum + size, 0);
+  const packLoadedByPath = new Map<string, number>();
+  const packPathByUrl = new Map<string, string>();
+  for (const path of packSizes.keys()) {
+    packPathByUrl.set(new URL(path, storyPoolCdn).href, path);
+  }
+  let lastReportedLoaded = 0;
+  const reportPackProgress = (forceComplete = false) => {
+    if (!options.onProgress || signal?.aborted) return;
+    if (packTotalBytes > 0) {
+      let sum = 0;
+      for (const [path, size] of packSizes) {
+        sum += Math.min(size, packLoadedByPath.get(path) ?? 0);
+      }
+      if (forceComplete) sum = packTotalBytes;
+      const monotonic = Math.max(lastReportedLoaded, Math.min(packTotalBytes, sum));
+      lastReportedLoaded = monotonic;
+      options.onProgress(monotonic, packTotalBytes);
+      return;
+    }
+    // Without packs, still surface a small non-zero stage once assembly completes so the bar stays visible.
+    if (forceComplete && lastReportedLoaded === 0) {
+      lastReportedLoaded = 1;
+      options.onProgress(1, 1);
+    }
+  };
+  if (packTotalBytes > 0) reportPackProgress();
+
   const packFetch = hasPacks
     ? createStoryPackFetch({
         storyPoolCdn,
@@ -529,9 +581,19 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
         ...(options.metadataFetch || options.baseFetch
           ? { networkFetch: options.metadataFetch ?? options.baseFetch! }
           : {}),
+        ...(options.onProgress
+          ? {
+              onPackProgress: (packUrl: string, loadedBytes: number) => {
+                const path = packPathByUrl.get(packUrl) ?? packUrl;
+                const size = packSizes.get(path);
+                packLoadedByPath.set(path, size ? Math.min(size, loadedBytes) : loadedBytes);
+                reportPackProgress();
+              },
+            }
+          : {}),
       })
     : null;
-  if (packFetch) void packFetch.warmup(signal);
+  if (packFetch) void packFetch.warmup(signal).catch(() => undefined);
 
   try {
     const session = await resolveDirectAssemblyStorySource({
@@ -555,6 +617,7 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
       ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
       ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
     });
+    reportPackProgress(true);
     return {
       src: session.src,
       fetch: session.fetch,

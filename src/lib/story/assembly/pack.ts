@@ -75,6 +75,7 @@ export interface CreateStoryPackFetchOptions {
   mediaMap: StoryMediaMap;
   fallback: FetchLike;
   networkFetch?: FetchLike;
+  onPackProgress?: (packUrl: string, loadedBytes: number, expectedSize: number) => void;
 }
 
 /** Reset module-level pack runtime caches (for tests or explicit pool refreshes). Does not delete IDB blobs. */
@@ -103,6 +104,7 @@ export function createStoryPackFetch(options: CreateStoryPackFetchOptions): Stor
     kindPriority: KIND_PRIORITY,
     fallback: options.fallback,
     ...(options.networkFetch ? { networkFetch: options.networkFetch } : {}),
+    ...(options.onPackProgress ? { onPackProgress: options.onPackProgress } : {}),
     assertAllowedUrl: (url, storyRoot) => {
       assertStoryPoolUrl(url, storyRoot);
     },

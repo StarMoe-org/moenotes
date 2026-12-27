@@ -124,6 +124,7 @@ import {
   type StoryViewModel,
 } from "@/lib/story/data";
 import { fetchAndParseStory, type ParsedStoryScript, type StoryScriptLookups } from "@/lib/story/parser";
+import { getStoryScriptTableUrl, type StoryScriptTable } from "@/lib/story/assets";
 import { plainRichText } from "@/lib/story/rich-text";
 import {
   normalizeGachas,
@@ -1297,11 +1298,30 @@ export function getBuildStoryDetail(locale: AppLocale, advId: number): Promise<S
     const title = localizeMasterText(textTable._allData.find((entry) => entry.id === adv.titleTextId), locale) || `ADV ${advId}`;
     const characterTextIds = new Set(characters._allData.flatMap((entry) => [entry.nameTextID, entry.shortNameTextID]));
     const characterTexts = textTable._allData.filter((entry) => characterTextIds.has(entry.id));
-    const fetcher = serverReleaseFetcher(server, buildFetch as typeof fetch);
+    const baseFetcher = serverReleaseFetcher(server, buildFetch as typeof fetch);
+    // If a server's mapped catalog lacks a script table (404), retry the default release language path once.
+    const defaultTableUrls = new Map<string, string>(
+      (["Episode", "Text", "Sound", "SoundCueSheet", "Video"] as StoryScriptTable[])
+        .map((table) => [getStoryScriptTableUrl(adv.advEpisodeAsset, table, DEFAULT_LOCALE).split("/").at(-1) ?? "", getStoryScriptTableUrl(adv.advEpisodeAsset, table, DEFAULT_LOCALE)] as const)
+        .filter(([file]) => Boolean(file)),
+    );
+    const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return baseFetcher(input, init).then(async (response) => {
+        if (response.status !== 404) return response;
+        const fallbackUrl = defaultTableUrls.get(url.split("/").at(-1) ?? "");
+        if (!fallbackUrl || fallbackUrl === url) return response;
+        const retry = await baseFetcher(fallbackUrl, init).catch(() => null);
+        return retry?.ok ? retry : response;
+      });
+    }) as typeof fetch;
     const [script, stories] = await Promise.all([
       getBuildStoryScriptLookups(server, locale)
         .then((lookups) => fetchAndParseStory(adv.advEpisodeAsset, { locale, lookups, fetcher }))
-        .catch(() => null),
+        .catch((error: unknown) => {
+          console.warn(`[story] script ${adv.advEpisodeAsset} (ADV ${advId}) failed to load on ${server}; will retry on next visit:`, error);
+          return null;
+        }),
       getBuildStories(locale),
     ]);
     return {
@@ -1314,7 +1334,8 @@ export function getBuildStoryDetail(locale: AppLocale, advId: number): Promise<S
       servers: available,
       server,
     };
-  });
+    // Never permanently memoize a real story's null script caused by a transient network/throttle failure.
+  }, { cacheIf: (detail: StoryDetailData) => detail.script !== null || detail.story === null });
 }
 
 export function getBuildContentSearchIndex(): Promise<ContentSearchEntry[]> {

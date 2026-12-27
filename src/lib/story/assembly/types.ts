@@ -91,6 +91,8 @@ export interface StoryMediaMap {
   modelPrefabs?: Record<string, ModelPrefabMotionConfig>;
   /** Optional immutable MNPK/1 static packs containing wire blobs of this media map. */
   packs?: StoryMediaMapPacks;
+  /** Per-language pool files (`ui/fonts/*.png`, `ui/simple/fonts/*.png`, `text.json`, ...) restored into language file groups. */
+  languageFilesByLang?: Partial<Record<StoryLanguageCode, Record<string, PoolFileDescriptor>>>;
 }
 
 export type ScriptTableRows = Record<string, unknown>[] | { _allData?: Record<string, unknown>[]; allData?: Record<string, unknown>[] };

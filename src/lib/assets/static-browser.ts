@@ -285,18 +285,29 @@ function archiveItem(id: string): AssetArchive {
 export function staticBrowserQueries(root: string, readJson: ReadJson, options?: { v2?: boolean }) {
   const base = new URL(`${root}/`).href;
   const v2Enabled = options?.v2 ?? (process.env.PUBLIC_ASSET_BROWSER_V2 !== "0" && process.env.NEXT_PUBLIC_ASSET_BROWSER_V2 !== "0");
-  let index: Awaited<ReturnType<typeof loadSources>> | undefined;
-  let active: Catalog | undefined;
+  // Shared catalog/tree/shard loads are cached and must never be cancelled or poisoned by one caller's abort
+  // (React Strict Mode unmounts the first effect immediately). Callers race their own signal on the outer result.
+  const internalSignal = new AbortController().signal;
+  let indexPromise: Promise<Awaited<ReturnType<typeof loadSources>>> | null = null;
+  let activePromise: { snapshot: string; promise: Promise<Catalog> } | undefined;
   const treeCache = new Map<string, Promise<V2Tree>>();
   const keysCache = new Map<string, Promise<V2Keys>>();
   const shardCache = new Map<string, Promise<V2Shard>>();
   const shaCache = new Map<string, Promise<string[][]>>();
 
-  const loadTree = (source: Source, signal: AbortSignal): Promise<V2Tree> => cachedLru(treeCache, source.snapshot, 64, async () => {
+  const ensureIndex = (): Promise<Awaited<ReturnType<typeof loadSources>>> => {
+    indexPromise ??= loadSources(root, internalSignal, readJson).catch((error: unknown) => {
+      indexPromise = null;
+      throw error;
+    });
+    return indexPromise;
+  };
+
+  const loadTree = (source: Source): Promise<V2Tree> => cachedLru(treeCache, source.snapshot, 64, async () => {
     const doc = await readJson<{
       format: string; stats: { bundles: number; assets: number; files: number; declared_bytes: number };
       dirs: [string, number, number, string[]][];
-    }>(fileUrl(root, source.catalogV2!.tree), signal);
+    }>(fileUrl(root, source.catalogV2!.tree), internalSignal);
     const stats = doc?.stats;
     if (doc?.format !== "moenotes.browser-tree/2" || !stats || ![stats.bundles, stats.assets, stats.files, stats.declared_bytes].every(isNonNegativeInt)
         || !Array.isArray(doc.dirs)) throw new AssetBrowserError(502);
@@ -315,9 +326,9 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     return { catalog, dirs };
   });
 
-  const loadKeys = (source: Source, signal: AbortSignal): Promise<V2Keys> => cachedLru(keysCache, source.snapshot, 64, async () => {
+  const loadKeys = (source: Source): Promise<V2Keys> => cachedLru(keysCache, source.snapshot, 64, async () => {
     const doc = await readJson<{ format: string; entries: [string, number][]; bundles: Record<string, number[]> }>(
-      fileUrl(root, source.catalogV2!.keys), signal);
+      fileUrl(root, source.catalogV2!.keys), internalSignal);
     if (doc?.format !== "moenotes.browser-keys/2" || !Array.isArray(doc.entries) || !doc.bundles || typeof doc.bundles !== "object" || Array.isArray(doc.bundles)) {
       throw new AssetBrowserError(502);
     }
@@ -336,16 +347,16 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     return { entries, bundles };
   });
 
-  const loadShard = (source: Source, bucketId: string, signal: AbortSignal): Promise<V2Shard> =>
+  const loadShard = (source: Source, bucketId: string): Promise<V2Shard> =>
     cachedLru(shardCache, `${source.snapshot}:${bucketId}`, MAX_V2_SHARD_CACHE, async () => {
       const url = v2ShardPath(root, source.catalogV2!, "shards", bucketId);
-      return decodeV2Shard(source, bucketId, await readJson(url, signal));
+      return decodeV2Shard(source, bucketId, await readJson(url, internalSignal));
     });
 
-  const loadSha = (source: Source, bucketId: string, shard: V2Shard, signal: AbortSignal): Promise<string[][]> =>
+  const loadSha = (source: Source, bucketId: string, shard: V2Shard): Promise<string[][]> =>
     cachedLru(shaCache, `${source.snapshot}:${bucketId}`, MAX_V2_SHARD_CACHE, async () => {
       const url = v2ShardPath(root, source.catalogV2!, "shas", bucketId);
-      const doc = await readJson<unknown>(url, signal);
+      const doc = await readJson<unknown>(url, internalSignal);
       if (!Array.isArray(doc) || doc.length !== shard.rowFileCounts.length) throw new AssetBrowserError(502);
       for (let i = 0; i < doc.length; i++) {
         const row = doc[i] as unknown;
@@ -365,17 +376,17 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     },
   }));
 
-  const fetchPageShas = async (source: Source, pageItems: V2File[], signal: AbortSignal) => {
+  const fetchPageShas = async (source: Source, pageItems: V2File[]) => {
     const tables = new Map<string, string[][]>();
     const shardIds = [...new Set(pageItems.map(item => item.bucketId))].sort();
     await Promise.all(shardIds.map(async id => {
-      const shard = await loadShard(source, id, signal);
-      tables.set(id, await loadSha(source, id, shard, signal));
+      const shard = await loadShard(source, id);
+      tables.set(id, await loadSha(source, id, shard));
     }));
     return tables;
   };
 
-  const browseV2 = async (source: Source, params: URLSearchParams, offset: number, limit: number, signal: AbortSignal): Promise<BundleBrowsePage> => {
+  const browseV2 = async (source: Source, params: URLSearchParams, offset: number, limit: number): Promise<BundleBrowsePage> => {
     const snapshot = source.snapshot;
     const directory = params.get("directory") ?? "";
     const prefix = directory ? `${directory}/` : "";
@@ -384,7 +395,7 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     const descending = params.get("descending") === "true";
 
     if (!query) {
-      const tree = await loadTree(source, signal);
+      const tree = await loadTree(source);
       const children: { name: string; path: string }[] = [];
       for (const dirPath of tree.dirs.keys()) {
         if (!dirPath || !(directory ? dirPath.startsWith(prefix) : true)) continue;
@@ -398,7 +409,7 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
       }
       const dirInfo = tree.dirs.get(directory);
       const shardIds = dirInfo?.shardIds ?? [];
-      const shards = await Promise.all(shardIds.map(id => loadShard(source, id, signal)));
+      const shards = await Promise.all(shardIds.map(id => loadShard(source, id)));
       const matching: V2File[] = [];
       for (const shard of shards) {
         for (const file of shard.files) {
@@ -409,11 +420,11 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
       matching.sort((a, b) => a.browsePath < b.browsePath ? -1 : a.browsePath > b.browsePath ? 1 : 0);
       if (descending) matching.reverse();
       const pageItems = matching.slice(offset, offset + limit);
-      const tables = await fetchPageShas(source, pageItems, signal);
+      const tables = await fetchPageShas(source, pageItems);
       return { snapshot, directory, query, offset, limit, total: matching.length, folders: children, files: materialize(pageItems, tables) };
     }
 
-    const keys = await loadKeys(source, signal);
+    const keys = await loadKeys(source);
     const dependency = keys.bundles.has(query);
     const bucketIndexes = new Set<number>();
     let bucketIds: string[] = [];
@@ -429,7 +440,7 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
         ? [...bucketIndexes].sort((a, b) => a - b).map(v2BucketId)
         : Object.keys(source.catalogV2!.shards).sort((a, b) => Number(a) - Number(b));
     }
-    const shards = await Promise.all(bucketIds.map(id => loadShard(source, id, signal)));
+    const shards = await Promise.all(bucketIds.map(id => loadShard(source, id)));
     const matching: V2File[] = [];
     for (const shard of shards) {
       for (const file of shard.files) {
@@ -441,17 +452,16 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     matching.sort((a, b) => a.browsePath < b.browsePath ? -1 : a.browsePath > b.browsePath ? 1 : 0);
     if (descending) matching.reverse();
     const pageItems = matching.slice(offset, offset + limit);
-    const tables = await fetchPageShas(source, pageItems, signal);
+    const tables = await fetchPageShas(source, pageItems);
     return { snapshot, directory, query, offset, limit, total: matching.length, folders: [], files: materialize(pageItems, tables) };
   };
 
-  return async (address: string, signal: AbortSignal): Promise<unknown> => {
-    signal.throwIfAborted();
+  const runQuery = async (address: string): Promise<unknown> => {
     const url = new URL(address);
     if (!url.href.startsWith(base)) throw new AssetBrowserError(400);
     const path = url.href.slice(base.length).split(/[?#]/)[0]!;
     const params = url.searchParams;
-    index ??= await loadSources(root, signal, readJson);
+    const index = await ensureIndex();
     if (path === "regions") return index.regions;
     const source = path === "catalogs"
       ? [...index.sources.values()].find(item => item.region === params.get("region") && item.locale === params.get("locale"))
@@ -462,29 +472,29 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
     }
 
     if (source.catalogV2 && v2Enabled) {
-      if (path === "catalogs") return [(await loadTree(source, signal)).catalog];
+      if (path === "catalogs") return [(await loadTree(source)).catalog];
       if (path === "scan/status") {
-        const { catalog } = await loadTree(source, signal);
+        const { catalog } = await loadTree(source);
         const snapshot = source.snapshot;
         return { snapshot, total: catalog.bundles, scanned: catalog.bundles, entries: catalog.assets, local_bundles: 0, failed: 0 };
       }
       const offset = Number(params.get("offset") ?? 0), limit = Number(params.get("limit") ?? 50);
       if (![limit, offset].every(value => Number.isSafeInteger(value) && value >= 0)) throw new AssetBrowserError(400);
-      if (path === "browse") return browseV2(source, params, offset, limit, signal);
+      if (path === "browse") return browseV2(source, params, offset, limit);
       const prefix = params.get("prefix") ?? "";
       if (path === "bundles") {
-        const keys = await loadKeys(source, signal);
+        const keys = await loadKeys(source);
         const ids = [...keys.bundles.keys()].filter(id => id.startsWith(prefix)).sort();
         const bundles = ids.slice(offset, offset + limit).map(archiveItem);
         return { snapshot: source.snapshot, limit, offset, total: ids.length, bundles };
       }
       const archive = /^bundles\/([^/]+)\/assets$/.exec(path);
       if (!archive) throw new AssetBrowserError(404);
-      const keys = await loadKeys(source, signal);
+      const keys = await loadKeys(source);
       const archiveId = decodeURIComponent(archive[1]!);
       const bucketIndexes = keys.bundles.get(archiveId);
       if (!bucketIndexes) throw new AssetBrowserError(404);
-      const shards = await Promise.all([...bucketIndexes].sort((a, b) => a - b).map(idx => loadShard(source, v2BucketId(idx), signal)));
+      const shards = await Promise.all([...bucketIndexes].sort((a, b) => a - b).map(idx => loadShard(source, v2BucketId(idx))));
       const matching: V2Entry[] = [];
       for (const shard of shards) {
         for (const entry of shard.entries) {
@@ -497,7 +507,14 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
       return { snapshot: source.snapshot, limit, offset, total: matching.length, assets };
     }
 
-    if (active?.catalog.snapshot !== source.snapshot) active = await loadCatalog(root, source, signal, readJson);
+    if (activePromise?.snapshot !== source.snapshot) {
+      const promise = loadCatalog(root, source, internalSignal, readJson).catch((error: unknown) => {
+        if (activePromise?.promise === promise) activePromise = undefined;
+        throw error;
+      });
+      activePromise = { snapshot: source.snapshot, promise };
+    }
+    const active = await activePromise.promise;
     const { catalog, dependencies } = active;
     if (path === "catalogs") return [catalog];
     const snapshot = source.snapshot;
@@ -520,5 +537,22 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
       key: entry.key, resource_type: entry.type, internal: entry.key, ambiguous: false,
     }));
     return { snapshot, limit, offset, total: matching.length, assets };
+  };
+
+  return (address: string, signal: AbortSignal): Promise<unknown> => {
+    if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    const pending = runQuery(address);
+    return new Promise<unknown>((resolve, reject) => {
+      const cleanup = () => signal.removeEventListener("abort", onAbort);
+      const onAbort = () => {
+        cleanup();
+        reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      pending.then(
+        (value) => { cleanup(); resolve(value); },
+        (error: unknown) => { cleanup(); reject(error); },
+      );
+    });
   };
 }

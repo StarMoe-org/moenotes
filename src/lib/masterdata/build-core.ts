@@ -228,7 +228,7 @@ function renewedSelector(key: string): Promise<unknown> | undefined {
  * live in an un-evicted epoch partition so detail-page selector churn cannot evict them. An in-flight selector can
  * be evicted too: its callers keep the promise and a later caller loads it anew, so a failure only drops its own entry.
  */
-export function memo<T>(key: string, load: () => Promise<T>): Promise<T> {
+export function memo<T>(key: string, load: () => Promise<T>, options?: { cacheIf?: (value: T) => boolean }): Promise<T> {
   if (isMasterDataManifestFresh()) {
     syncEpoch();
     const cached = renewedSelector(key);
@@ -239,10 +239,16 @@ export function memo<T>(key: string, load: () => Promise<T>): Promise<T> {
     const store = selectorStoreFor(key);
     let request = renewedSelector(key);
     if (!request) {
-      const loading: Promise<unknown> = load().catch((error) => {
-        if (store.get(key) === loading) store.delete(key);
-        throw error;
-      });
+      const loading: Promise<unknown> = load().then(
+        (value) => {
+          if (options?.cacheIf && !options.cacheIf(value) && store.get(key) === loading) store.delete(key);
+          return value;
+        },
+        (error: unknown) => {
+          if (store.get(key) === loading) store.delete(key);
+          throw error;
+        },
+      );
       request = loading;
       store.set(key, request);
       if (store === state.selectors) {

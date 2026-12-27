@@ -218,14 +218,17 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     };
   }, [advId, poolRegion, script.scriptName]);
 
-  // Resolve stills/backgrounds from the pool media map BEFORE rendering <img> so the deferred releaseRoot webp
-  // URLs (`Adv/Still`, `Adv/Stage` are 404 on storage-next/current) are never requested.
+  // Resolve stills/backgrounds/chat icons from the pool media map BEFORE rendering <img> so the releaseRoot webp
+  // URLs (`Adv/Still`, `Adv/Stage`, `Adv/Chat/Icon` are 404 on storage-next/current) are never requested.
   // Packed small textures (whose loose assets were pruned) are sliced from verified MNPK/1 packs and revoked on cleanup.
   useEffect(() => {
     setPoolImageUrls({});
     if (!poolMediaActive || !advId) return;
-    const urls = [...new Set(script.timeline.flatMap((entry) =>
-      entry.kind === "background" || entry.kind === "still" ? [entry.url] : []))];
+    const urls = [...new Set([
+      ...script.timeline.flatMap((entry) =>
+        entry.kind === "background" || entry.kind === "still" ? [entry.url] : []),
+      ...script.lines.flatMap((line) => line.chat?.iconUrl ? [line.chat.iconUrl] : []),
+    ])];
     if (urls.length === 0) return;
     let cancelled = false;
     let disposeImages: (() => void) | null = null;
@@ -614,7 +617,14 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
           />;
         case "chat":
           return <ChatBlock key={`chat-${blockIndex}`} title={block.title} locale={locale}>
-            {block.lines.map((index) => <ChatBubble key={index} {...lineProps(index)} />)}
+            {block.lines.map((index) => {
+              const line = script.lines[index]!;
+              return <ChatBubble
+                key={index}
+                {...lineProps(index)}
+                chatIconUrl={poolMediaActive ? resolveReaderImage(line.chat?.iconUrl) : line.chat?.iconUrl}
+              />;
+            })}
           </ChatBlock>;
         default:
           return script.lines[block.line]?.kind === "telop"
@@ -995,10 +1005,10 @@ function ChatBlock({ title, locale, children }: { title: string; locale: AppLoca
   </section>;
 }
 
-function ChatBubble({ index, line, characterId, isActive, onToggle }: LineViewProps) {
+function ChatBubble({ index, line, characterId, isActive, onToggle, chatIconUrl }: LineViewProps & { chatIconUrl?: string | undefined }) {
   const outgoing = line.chat?.outgoing ?? false;
   const assetUrl = useAssetUrl();
-  const avatar = assetUrl(line.chat?.iconUrl ?? (characterId ? getCharacterFaceIconUrl(characterId) : undefined)) || undefined;
+  const avatar = assetUrl(chatIconUrl || (characterId ? getCharacterFaceIconUrl(characterId) : undefined)) || undefined;
   return (
     <li id={`story-line-${index}`}>
       <button

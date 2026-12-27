@@ -92,6 +92,7 @@ export async function buildAssembledStoryBundle(input: AssembleStoryInput): Prom
     const uiDoc = buildUiDocument(input.uiBase, chatStatusByLang[lang] ?? {});
     const langDoc = buildLanguageDocument(lang);
     const groupFiles: Record<string, unknown> = {
+      ...(mediaMap.languageFilesByLang?.[lang] ?? {}),
       "ui/ui.json": await registerJson(uiDoc),
       "ui/languages.json": await registerJson(langDoc),
     };

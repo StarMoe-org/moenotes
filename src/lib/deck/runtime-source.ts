@@ -213,12 +213,48 @@ async function overrideEngine(override: string | DeckEngineOverride, transport: 
   return { model: descriptor.model === undefined ? null : engineModel(descriptor.model, "engine override"), js, wasm, build };
 }
 
+// Coalesce in-flight build.json downloads without binding the shared HTTP request to one caller's AbortSignal:
+// React Strict Mode mount 1 aborting must not cancel build.json into a red (cancelled) request before mount 2.
+const inFlightBuildDownloads = new Map<string, Promise<ArrayBuffer | null>>();
+
+function loadBuildDocument(buildUrl: string, transport: Transport): Promise<ArrayBuffer | null> {
+  const existing = inFlightBuildDownloads.get(buildUrl);
+  if (existing) return existing;
+  const sharedTransport: Transport = { fetch: transport.fetch, signal: undefined };
+  const promise = (async () => {
+    try {
+      return await download(buildUrl, sharedTransport, { cache: "no-cache", headers: { Accept: "application/json" } });
+    } catch (error) {
+      if (transport.signal?.aborted) throw transport.signal.reason ?? error;
+      if (error instanceof DeckRuntimeSourceError && error.status === 404) return null;
+      throw error;
+    }
+  })().finally(() => {
+    if (inFlightBuildDownloads.get(buildUrl) === promise) inFlightBuildDownloads.delete(buildUrl);
+  });
+  inFlightBuildDownloads.set(buildUrl, promise);
+  return promise;
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    // Keep the shared download's eventual rejection handled even after this caller has already aborted.
+    void promise.catch(() => undefined);
+    return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => { cleanup(); reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then((value) => { cleanup(); resolve(value); }, (error: unknown) => { cleanup(); reject(error); });
+  });
+}
+
 /** `build.json` is uploaded last, so its `replay` names a complete manifest; older files carry it in `music-data.json` only. */
 async function replayPointer(site: URL, transport: Transport, loadMusicData: NonNullable<DeckRuntimeSourceOptions["loadMusicData"]>) {
   const buildUrl = new URL("build.json", site).href;
-  let build: ArrayBuffer | null = null;
-  try { build = await download(buildUrl, transport, { cache: "no-cache", headers: { Accept: "application/json" } }); }
-  catch (error) { if (!(error instanceof DeckRuntimeSourceError && error.status === 404)) throw error; }
+  const build = await raceWithSignal(loadBuildDocument(buildUrl, transport), transport.signal);
   if (build) {
     const value = parseJson(build, "build.json");
     if (!record(value)) throw new DeckRuntimeSourceError("format", "build.json: not an object");

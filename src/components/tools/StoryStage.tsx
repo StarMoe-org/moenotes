@@ -83,6 +83,16 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
       const { StoryPlayer, StoryCommandError } = await import("ournotes-player/story");
       if (controller.signal.aborted) return;
       setStatus({ kind: "loading", loaded: 0, total: 0 });
+      let progressTotal = 0;
+      let progressFraction = 0;
+      const reportProgress = (nextLoaded: number, nextTotal: number) => {
+        if (loaded || controller.signal.aborted) return;
+        if (nextTotal <= 0) return;
+        progressTotal = Math.max(progressTotal, nextTotal);
+        const incomingFraction = Math.max(0, Math.min(1, nextLoaded / nextTotal));
+        progressFraction = Math.max(progressFraction, incomingFraction);
+        setStatus({ kind: "loading", loaded: Math.round(progressFraction * progressTotal), total: progressTotal });
+      };
       try {
         let source: { src: string; fetch: typeof fetch };
         if (directRequested && !fetchFn) {
@@ -93,6 +103,7 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
             advId: resolvedAdvId,
             region: region ?? "tw",
             signal: controller.signal,
+            onProgress: reportProgress,
           });
           if (controller.signal.aborted) {
             directSession.dispose();
@@ -114,7 +125,7 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           on: {
             progress: (event) => {
-              if (!loaded && !controller.signal.aborted) setStatus({ kind: "loading", loaded: event.detail.loaded, total: event.detail.total });
+              reportProgress(event.detail.loaded, event.detail.total);
             },
           },
         });
@@ -206,13 +217,17 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
           <StageMessage>
             {title && <p className="max-w-md text-subtitle text-white">{title}</p>}
             <SiriusLoader locale={locale} compact label={t(locale, "storyPlayer.loading")} />
-            {status.total > 0 && (
+            {status.total > 0 ? (
               <>
                 <div role="progressbar" aria-label={t(locale, "storyPlayer.loading")} aria-valuemax={status.total} aria-valuenow={Math.min(status.loaded, status.total)} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
-                  <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round((status.loaded / status.total) * 100))}%` }} />
+                  <div className="h-full bg-primary transition-[width] duration-150 ease-out" style={{ width: `${Math.min(100, Math.round((status.loaded / status.total) * 100))}%` }} />
                 </div>
                 <p className="mt-2 font-mono text-caption text-white/80">{formatMegabytes(status.loaded)} / {formatMegabytes(status.total)}</p>
               </>
+            ) : (
+              <div role="progressbar" aria-label={t(locale, "storyPlayer.loading")} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
+                <div className="h-full w-1/2 animate-pulse bg-primary" />
+              </div>
             )}
           </StageMessage>
         )}

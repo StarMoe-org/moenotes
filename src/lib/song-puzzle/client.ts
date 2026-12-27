@@ -8,6 +8,8 @@ import type {
 } from "./types";
 
 let indexCache: Promise<SlidePuzzleIndexItem[]> | null = null;
+let indexCacheFailedAt = 0;
+const INDEX_RETRY_BACKOFF_MS = 30_000;
 const solutionCache = new Map<string, Promise<SlidePuzzleSolution | null>>();
 
 function getCandidateUrls(path: string): string[] {
@@ -52,10 +54,15 @@ async function fetchFromCandidates(path: string): Promise<string> {
   });
 }
 
-export function fetchPuzzleIndex(): Promise<SlidePuzzleIndexItem[]> {
-  if (indexCache) return indexCache;
+export function fetchPuzzleIndex(options?: { force?: boolean }): Promise<SlidePuzzleIndexItem[]> {
+  // Keep a failed load cached for a short backoff window so Strict Mode remounts never re-fire a 404 storm;
+  // explicit user retries pass `force: true`.
+  if (indexCache && !options?.force) {
+    if (!indexCacheFailedAt || Date.now() - indexCacheFailedAt < INDEX_RETRY_BACKOFF_MS) return indexCache;
+  }
 
-  indexCache = fetchFromCandidates("index.jsonl")
+  indexCacheFailedAt = 0;
+  const promise = fetchFromCandidates("index.jsonl")
     .then((text) => {
       const lines = text.trim().split("\n");
       const items: SlidePuzzleIndexItem[] = [];
@@ -74,11 +81,12 @@ export function fetchPuzzleIndex(): Promise<SlidePuzzleIndexItem[]> {
       return items;
     })
     .catch((err) => {
-      indexCache = null;
+      indexCacheFailedAt = Date.now();
       throw err;
     });
 
-  return indexCache;
+  indexCache = promise;
+  return promise;
 }
 
 export function fetchPuzzleSolution(musicId: number, grid: number): Promise<SlidePuzzleSolution | null> {
