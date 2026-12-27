@@ -132,7 +132,12 @@ export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-interface Transport { fetch: NonNullable<DeckRuntimeSourceOptions["fetch"]>; signal: AbortSignal | undefined }
+interface Transport {
+  fetch: NonNullable<DeckRuntimeSourceOptions["fetch"]>;
+  signal: AbortSignal | undefined;
+  /** Cache the resolved build.json document briefly (production default fetch only; custom test/build fetchers coalesce in-flight). */
+  cacheResolvedBuild?: boolean;
+}
 
 async function download(url: string, transport: Transport, init: RequestInit = {}): Promise<ArrayBuffer> {
   const { signal } = transport;
@@ -213,26 +218,45 @@ async function overrideEngine(override: string | DeckEngineOverride, transport: 
   return { model: descriptor.model === undefined ? null : engineModel(descriptor.model, "engine override"), js, wasm, build };
 }
 
-// Coalesce in-flight build.json downloads without binding the shared HTTP request to one caller's AbortSignal:
+// Coalesce build.json downloads without binding the shared HTTP request to one caller's AbortSignal:
 // React Strict Mode mount 1 aborting must not cancel build.json into a red (cancelled) request before mount 2.
-const inFlightBuildDownloads = new Map<string, Promise<ArrayBuffer | null>>();
+// Production callers (default fetch) also share a short TTL cache so tab switches/remounts don't re-download build.json.
+const BUILD_DOCUMENT_TTL_MS = 5 * 60_000;
+const BUILD_MISSING_TTL_MS = 60_000;
+const buildDownloadCache = new WeakMap<
+  NonNullable<DeckRuntimeSourceOptions["fetch"]>,
+  Map<string, { expiresAt: number; promise: Promise<ArrayBuffer | null> }>
+>();
 
 function loadBuildDocument(buildUrl: string, transport: Transport): Promise<ArrayBuffer | null> {
-  const existing = inFlightBuildDownloads.get(buildUrl);
-  if (existing) return existing;
+  let byUrl = buildDownloadCache.get(transport.fetch);
+  if (!byUrl) {
+    byUrl = new Map();
+    buildDownloadCache.set(transport.fetch, byUrl);
+  }
+  const existing = byUrl.get(buildUrl);
+  if (existing && (!transport.cacheResolvedBuild || existing.expiresAt > Date.now())) return existing.promise;
   const sharedTransport: Transport = { fetch: transport.fetch, signal: undefined };
   const promise = (async () => {
     try {
       return await download(buildUrl, sharedTransport, { cache: "no-cache", headers: { Accept: "application/json" } });
     } catch (error) {
-      if (transport.signal?.aborted) throw transport.signal.reason ?? error;
       if (error instanceof DeckRuntimeSourceError && error.status === 404) return null;
       throw error;
     }
-  })().finally(() => {
-    if (inFlightBuildDownloads.get(buildUrl) === promise) inFlightBuildDownloads.delete(buildUrl);
-  });
-  inFlightBuildDownloads.set(buildUrl, promise);
+  })();
+  const entry = { expiresAt: 0, promise };
+  byUrl.set(buildUrl, entry);
+  promise.then(
+    (value) => {
+      if (byUrl.get(buildUrl) !== entry) return;
+      if (!transport.cacheResolvedBuild) byUrl.delete(buildUrl);
+      else entry.expiresAt = Date.now() + (value === null ? BUILD_MISSING_TTL_MS : BUILD_DOCUMENT_TTL_MS);
+    },
+    () => {
+      if (byUrl.get(buildUrl) === entry) byUrl.delete(buildUrl);
+    },
+  );
   return promise;
 }
 
@@ -300,14 +324,20 @@ export async function resolveDeckRuntime(server: GameServer, options: DeckRuntim
   const sites = options.sites ?? (override === "ournotes-deck"
     ? { intl: `${LOCAL_DECK_ROOT}/intl`, jp: `${LOCAL_DECK_ROOT}/jp` }
     : { intl: musicDataSiteFor(server), jp: assetConfig.musicDataSiteJp });
-  const transport: Transport = { fetch: options.fetch ?? ((url, init) => getNativeFetch()(url, init)), signal: options.signal };
+  const transport: Transport = {
+    fetch: options.fetch ?? getNativeFetch(),
+    signal: options.signal,
+    cacheResolvedBuild: options.fetch === undefined,
+  };
   try {
     const site = new URL(`${sites[deckServer].replace(/\/+$/, "")}/`, pageBase());
     const pointer = await replayPointer(site, transport, options.loadMusicData ?? sharedMusicData);
     if (!pointer) throw new DeckRuntimeUnavailable("no-replay", `${site.href}: neither build.json nor music-data.json names a replay manifest`);
     const manifestUrl = new URL(pointer.reference.manifestUrl, pointer.url).href;
     if (isReleaseResource(pointer.url) && !isReleaseResource(manifestUrl)) throw new DeckRuntimeSourceError("format", "Replay manifest is outside the configured release");
-    const manifest = parseJson(await verified(manifestUrl, pointer.reference, transport), "replay manifest");
+    // Decouple the shared manifest download from one caller's abort too; the caller still leaves early via raceWithSignal.
+    const sharedTransport: Transport = { fetch: transport.fetch, signal: undefined };
+    const manifest = parseJson(await raceWithSignal(verified(manifestUrl, pointer.reference, sharedTransport), transport.signal), "replay manifest");
     if (!record(manifest) || manifest.format !== REPLAY_MANIFEST_FORMAT) throw new DeckRuntimeSourceError("format", `${manifestUrl}: unsupported manifest format`);
     if (manifest.deckData === undefined) throw new DeckRuntimeUnavailable("no-deck-data", `${manifestUrl}: no deckData`);
     if (!record(manifest.deckData) || manifest.deckData.format !== DECK_DATA_FORMAT) throw new DeckRuntimeSourceError("format", `${manifestUrl}: deckData of an unsupported format`);

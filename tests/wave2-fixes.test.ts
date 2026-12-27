@@ -479,27 +479,25 @@ describe("Wave 2 Task 3.3 / 3.5: AssetViewer index.json, slidepuzzle dedup and d
     expect(indexCalls).toBe(1);
   });
 
-  test("slidepuzzle fetchPuzzleIndex deduplicates failing remounts within backoff window and supports force refresh", async () => {
+  test("slidepuzzle fetches only the single configured URL and deduplicates failing remounts within backoff window", async () => {
     Object.assign(assetConfig, {
       slidePuzzle: {
         site: "https://slidepuzzle.example.test/dist",
-        localSite: "",
-        fallbackSite: "",
       },
     });
-    let calls = 0;
+    const requested: string[] = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () => {
-      calls += 1;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
       return new Response("not found", { status: 404 });
     }) as typeof fetch;
     try {
-      const first = fetchPuzzleIndex();
-      await expect(first).rejects.toThrow();
+      const first = fetchPuzzleIndex({ force: true });
+      await expect(first).rejects.toThrow("https://slidepuzzle.example.test/dist/index.jsonl");
       // Immediate second mount does NOT re-fire the 404 request.
       const second = fetchPuzzleIndex();
       await expect(second).rejects.toThrow();
-      expect(calls).toBe(1);
+      expect(requested).toEqual(["https://slidepuzzle.example.test/dist/index.jsonl"]);
     } finally {
       globalThis.fetch = originalFetch;
     }

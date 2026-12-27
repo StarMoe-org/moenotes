@@ -259,9 +259,10 @@ function createBuildReader(overrides: Partial<MusicDataCacheDependencies>, state
     if (!dependencies.bypass()) {
       const hit = state.cached.get(buildUrl);
       if (hit && hit.expiresAt > dependencies.now()) return hit.manifest;
-      const pending = state.inFlight.get(buildUrl);
-      if (pending) return forCaller(pending, signal);
     }
+    // Coalesce concurrent build.json readers even during cache bypass (only settled results bypass the cache).
+    const pending = state.inFlight.get(buildUrl);
+    if (pending) return forCaller(pending, signal);
     const task = (async (): Promise<MusicBuildManifest | null> => {
       try {
         const response = await dependencies.fetch(buildUrl, {
@@ -287,7 +288,7 @@ function createBuildReader(overrides: Partial<MusicDataCacheDependencies>, state
         return null;
       }
     })().finally(() => { if (state.inFlight.get(buildUrl) === task) state.inFlight.delete(buildUrl); });
-    if (!dependencies.bypass()) state.inFlight.set(buildUrl, task);
+    state.inFlight.set(buildUrl, task);
     return forCaller(task, signal);
   };
 }

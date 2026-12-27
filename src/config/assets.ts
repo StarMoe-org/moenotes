@@ -62,11 +62,8 @@ export const assetConfig = {
     workerUrl: "/recognition/recognition-worker.js",
   },
   slidePuzzle: {
-    // Primary static release location (`moenotes-assets` publishes slidepuzzle/dist there). Keep a single source
-    // when releaseRoot is set so a missing build never falls back into a second origin's 404 chain.
+    // Single deterministic location (`moenotes-assets` publishes slidepuzzle/dist under the release root).
     site: site("/slidepuzzle/dist", process.env.PUBLIC_SLIDE_PUZZLE_SITE || "https://storage.bdon.moe/moenotes/slidepuzzle/dist"),
-    localSite: release ? "" : "/slidepuzzle",
-    fallbackSite: release ? "" : "https://raw.githubusercontent.com/luoxiadesu/moenotes_slidepuzzle/master/dist",
   },
   /**
    * Live2D Cubism Core for Web, which the Live2D viewer loads before a model (ournotes-player does not bundle it; Live2D's

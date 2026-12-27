@@ -79,7 +79,7 @@ test("a fresh process ignores legacy overrides and keeps the whole double-versio
   const cfg = JSON.parse(result.stdout.toString());
   expect(cfg).toMatchObject({ releaseRoot: root, api: root, localePaths: true, chartSite: `${root}/chart-site`, storySite: root,
     storySiteJp: `${root}/jp`, musicPlayerSite: root, musicDataSite: `${root}/music/zh-cn`, musicDataSiteJp: `${root}/music/ja-jp`,
-    slidePuzzle: { site: `${root}/slidepuzzle/dist`, fallbackSite: "", localSite: "" }, recognition: { site: root, pointerUrl: `${root}/recognition/current.json` },
+    slidePuzzle: { site: `${root}/slidepuzzle/dist` }, recognition: { site: root, pointerUrl: `${root}/recognition/current.json` },
     build: `${root}/versions/current_version.json`, gameUiLibraries: { tw: "", kr: "", en: "", jp: "" } });
   expect(cfg.internal).toBeUndefined();
   expect(cfg.requests).toEqual([`${root}/browser/index.json`]);

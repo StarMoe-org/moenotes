@@ -12,46 +12,13 @@ let indexCacheFailedAt = 0;
 const INDEX_RETRY_BACKOFF_MS = 30_000;
 const solutionCache = new Map<string, Promise<SlidePuzzleSolution | null>>();
 
-function getCandidateUrls(path: string): string[] {
-  const candidates: string[] = [];
-  const cleanPath = path.replace(/^\/+/, "");
-
-  // In development, prefer local static files first to avoid unnecessary remote fetches
-  if (typeof window !== "undefined" && process.env.NODE_ENV === "development" && assetConfig.slidePuzzle.localSite) {
-    candidates.push(`${assetConfig.slidePuzzle.localSite}/${cleanPath}`);
-  }
-
-  // Primary production source: R2 storage
-  if (assetConfig.slidePuzzle.site) {
-    candidates.push(`${assetConfig.slidePuzzle.site}/${cleanPath}`);
-  }
-
-  // Upstream GitHub fallback
-  if (assetConfig.slidePuzzle.fallbackSite) {
-    candidates.push(`${assetConfig.slidePuzzle.fallbackSite}/${cleanPath}`);
-  }
-
-  return [...new Set(candidates)];
-}
-
-async function fetchFromCandidates(path: string): Promise<string> {
-  const urls = getCandidateUrls(path);
-  let lastError: unknown = null;
-
-  for (const url of urls) {
-    try {
-      const res = await fetchPastEdgeCache(url);
-      if (res.ok) {
-        return await res.text();
-      }
-    } catch (err) {
-      lastError = err;
-    }
-  }
-
-  throw new Error(`Failed to load ${path} from all sources: ${urls.join(", ")}`, {
-    cause: lastError,
-  });
+async function fetchPuzzleText(path: string): Promise<string> {
+  const base = assetConfig.slidePuzzle.site.replace(/\/+$/, "");
+  if (!base) throw new Error("Slide puzzle site is not configured");
+  const url = `${base}/${path.replace(/^\/+/, "")}`;
+  const res = await fetchPastEdgeCache(url);
+  if (!res.ok) throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
+  return res.text();
 }
 
 export function fetchPuzzleIndex(options?: { force?: boolean }): Promise<SlidePuzzleIndexItem[]> {
@@ -62,7 +29,7 @@ export function fetchPuzzleIndex(options?: { force?: boolean }): Promise<SlidePu
   }
 
   indexCacheFailedAt = 0;
-  const promise = fetchFromCandidates("index.jsonl")
+  const promise = fetchPuzzleText("index.jsonl")
     .then((text) => {
       const lines = text.trim().split("\n");
       const items: SlidePuzzleIndexItem[] = [];
@@ -95,7 +62,7 @@ export function fetchPuzzleSolution(musicId: number, grid: number): Promise<Slid
   if (existing) return existing;
 
   const fileName = `${musicId}_${grid}.jsonl`;
-  const promise = fetchFromCandidates(fileName)
+  const promise = fetchPuzzleText(fileName)
     .then((text) => {
       const lines = text.trim().split("\n");
       if (lines.length === 0) return null;

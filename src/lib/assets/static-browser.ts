@@ -288,6 +288,7 @@ export function staticBrowserQueries(root: string, readJson: ReadJson, options?:
   // Shared catalog/tree/shard loads are cached and must never be cancelled or poisoned by one caller's abort
   // (React Strict Mode unmounts the first effect immediately). Callers race their own signal on the outer result.
   const internalSignal = new AbortController().signal;
+  // browser-client.ts holds one module-level staticBrowser instance: a valid index.json is fetched once per session.
   let indexPromise: Promise<Awaited<ReturnType<typeof loadSources>>> | null = null;
   let activePromise: { snapshot: string; promise: Promise<Catalog> } | undefined;
   const treeCache = new Map<string, Promise<V2Tree>>();

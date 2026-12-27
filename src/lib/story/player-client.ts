@@ -133,6 +133,66 @@ export async function fetchStaticStorySiteIndex(
   return out;
 }
 
+const LEGACY_INDEX_TTL_MS = 30_000;
+const legacyIndexCache = new WeakMap<typeof fetch, { signature: string; expiresAt: number; promise: Promise<StorySiteEntry[]> }>();
+
+function raceWithCallerSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void promise.catch(() => undefined);
+    return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => { cleanup(); resolve(value); },
+      (error: unknown) => { cleanup(); reject(error); },
+    );
+  });
+}
+
+function summarizeSiteResults(results: PromiseSettledResult<StorySiteEntry[]>[]): StorySiteEntry[] {
+  const fulfilled = results.filter((result): result is PromiseFulfilledResult<StorySiteEntry[]> => result.status === "fulfilled");
+  if (fulfilled.length === 0) {
+    throw results.find((result): result is PromiseRejectedResult => result.status === "rejected")?.reason
+      ?? new Error("Story index could not be read");
+  }
+  for (const result of results) if (result.status === "rejected") console.warn("[story-player] a story region could not be read:", result.reason);
+  return fulfilled.flatMap((result) => result.value);
+}
+
+/** Non-pool `stories.json` loads: shared in-flight/TTL flight on an internal signal so Strict Mode aborts never cancel it. */
+function fetchLegacyStorySites(
+  signal: AbortSignal,
+  options?: FetchStorySiteOptions,
+): Promise<StorySiteEntry[]> {
+  const sites = getStorySites();
+  const fetcher = options?.metadataFetch ?? directFetch;
+  const signature = sites.map((site) => `${site.server}:${site.root}`).join("|");
+  const useCache = !options?.stories;
+  const cached = useCache ? legacyIndexCache.get(fetcher) : undefined;
+  const load = cached && cached.signature === signature && cached.expiresAt > Date.now()
+    ? cached.promise
+    : Promise.allSettled(sites.map((site) => {
+      // Never bind the shared HTTP request to one caller's signal; callers race their own signal below.
+      const internal = new AbortController();
+      return fetchStaticStorySiteIndex(site, internal.signal, options);
+    })).then(summarizeSiteResults);
+
+  if (useCache && load !== cached?.promise) {
+    const entry = { signature, expiresAt: Date.now() + LEGACY_INDEX_TTL_MS, promise: load };
+    legacyIndexCache.set(fetcher, entry);
+    load.catch(() => {
+      if (legacyIndexCache.get(fetcher) === entry) legacyIndexCache.delete(fetcher);
+    });
+  }
+  return raceWithCallerSignal(load, signal);
+}
+
 /**
  * The release-gated stories of every configured region, loaded directly by the browser from static CDN files:
  *  - `assetConfig.storyPoolCdn` set: `meta/pool-ready-<region>.json` of the static story pool;
@@ -144,25 +204,20 @@ export async function fetchStorySite(
   signal: AbortSignal,
   options?: FetchStorySiteOptions,
 ): Promise<StorySiteEntry[]> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  if (!assetConfig.storyPoolCdn?.trim()) return fetchLegacyStorySites(signal, options);
+
   const regions: StorySiteRegion[] = ["tw", "jp"];
-  const results = assetConfig.storyPoolCdn?.trim()
-    ? await Promise.allSettled(regions.map((region) => import("./pool-direct").then(({ fetchDirectPoolRegionIndex }) =>
-      fetchDirectPoolRegionIndex(region, {
-        signal,
-        metadataFetch: options?.metadataFetch ?? directFetch,
-        ...(options?.stories ? { stories: options.stories } : {}),
-        ...(options?.now !== undefined ? { now: options.now } : {}),
-      }))))
-    : await Promise.allSettled(getStorySites().map((site) => fetchStaticStorySiteIndex(site, signal, options)));
+  const results = await Promise.allSettled(regions.map((region) => import("./pool-direct").then(({ fetchDirectPoolRegionIndex }) =>
+    fetchDirectPoolRegionIndex(region, {
+      signal,
+      metadataFetch: options?.metadataFetch ?? directFetch,
+      ...(options?.stories ? { stories: options.stories } : {}),
+      ...(options?.now !== undefined ? { now: options.now } : {}),
+    }))));
 
   if (signal.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-  const entries = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-  if (entries.length === 0) {
-    throw results.find((result): result is PromiseRejectedResult => result.status === "rejected")?.reason
-      ?? new Error("Story index could not be read");
-  }
-  for (const result of results) if (result.status === "rejected") console.warn("[story-player] a story region could not be read:", result.reason);
-  return entries.flat();
+  return summarizeSiteResults(results);
 }
 
 /** Direct browser story source resolver (pure Stage 2 media-map assembly, no thin-manifest fallback). */

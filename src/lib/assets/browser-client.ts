@@ -5,17 +5,19 @@ import { AssetBrowserError, staticBrowserQueries } from "./static-browser";
 export { AssetBrowserError };
 export const ASSET_BROWSER_PAGE_SIZE = 50;
 const MAX_OFFSET = 10_000_000;
-const staticBrowser = assetConfig.releaseRoot && createStaticBrowser(assetConfig.releaseRoot);
+const readBrowserJson = async <T>(url: string, signal: AbortSignal): Promise<T> => {
+  const response = await fetch(url, { signal, credentials: "omit", redirect: "error", headers: { Accept: "application/json" } });
+  if (!response.ok) throw new AssetBrowserError(response.status);
+  const data = await response.json();
+  signal.throwIfAborted();
+  return data as T;
+};
 
 export function createStaticBrowser(root: string) {
-  return staticBrowserQueries(root, async <T>(url: string, signal: AbortSignal) => {
-    const response = await fetch(url, { signal, credentials: "omit", redirect: "error", headers: { Accept: "application/json" } });
-    if (!response.ok) throw new AssetBrowserError(response.status);
-    const data = await response.json();
-    signal.throwIfAborted();
-    return data as T;
-  });
+  return staticBrowserQueries(root, readBrowserJson);
 }
+
+const staticBrowser = assetConfig.releaseRoot && createStaticBrowser(assetConfig.releaseRoot);
 
 export function assetBrowserUrl(path: string, query: Record<string, string | number> = {}): string {
   const url = new URL(`${assetConfig.api}/${path}`);
