@@ -89,6 +89,7 @@ export function getBandLogoWhiteUrl(bandId: number, locale: AppLocale): string {
 }
 
 export function getBandSmallIconUrl(bandId: number): string {
+  if (!(bandId > 0)) return "";
   return getAssetUrl({ path: `Band/${bandId}/band_small_Icon.png` });
 }
 

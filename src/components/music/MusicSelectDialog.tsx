@@ -295,13 +295,15 @@ function SongOption({ locale, song, current, multiple, selectedDifficulties, pre
       >
         <span className="relative block aspect-square w-full overflow-hidden bg-subtle">
           <img className="h-full w-full object-cover" src={song.jacketUrl} alt="" loading="lazy" />
-          <img
-            className="absolute left-2 top-2 h-5 w-auto object-contain"
-            src={getBandSmallIconUrl(song.bandId)}
-            alt=""
-            aria-hidden="true"
-            onError={(event) => { (event.target as HTMLElement).style.display = "none"; }}
-          />
+          {song.bandId > 0 && (
+            <img
+              className="absolute left-2 top-2 h-5 w-auto object-contain"
+              src={getBandSmallIconUrl(song.bandId)}
+              alt=""
+              aria-hidden="true"
+              onError={(event) => { (event.target as HTMLElement).style.display = "none"; }}
+            />
+          )}
           {selected && (
             <span className="absolute right-1.5 top-1.5 rounded-sm bg-primary px-1.5 py-0.5 text-caption font-medium text-on-primary">
               {t(locale, "music.picker.selectedBadge")}

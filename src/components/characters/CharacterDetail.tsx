@@ -82,7 +82,7 @@ function CharacterDetailView({ locale, data, progression, extras }: { locale: Ap
   const characterNames = useMemo(() => new Map(extras.characters.map((entry) => [entry.id, entry.name])), [extras.characters]);
 
   const assets = useMemo<GalleryAsset[]>(() => {
-    if (!character) return [];
+    if (!character || character.isNonPlayable) return [];
     return [
       { id: "sprite", label: t(locale, "characters.assets.sprite"), url: assetUrl(getCharacterSpriteUrl(character.id)), transparent: true },
       { id: "thumbnail", label: t(locale, "characters.assets.thumbnail"), url: assetUrl(getCharacterThumbnailUrl(character.id)) },
@@ -106,7 +106,18 @@ function CharacterDetailView({ locale, data, progression, extras }: { locale: Ap
 
       <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)] lg:items-start">
         <aside className="min-w-0 lg:sticky lg:top-24">
-          <AssetGallery locale={locale} assets={assets} />
+          <AssetGallery
+            locale={locale}
+            assets={assets}
+            fallback={
+              <div
+                className="paper grid aspect-[3/4] w-full select-none place-items-center bg-track text-heading text-muted"
+                aria-hidden="true"
+              >
+                {Array.from(character.name.trim())[0]?.toUpperCase() ?? "?"}
+              </div>
+            }
+          />
         </aside>
 
         <section className="min-w-0 space-y-3">

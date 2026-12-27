@@ -1,6 +1,7 @@
 import type { AppLocale } from "@/config/locales";
 import { validateMasterTable, type RawText } from "@/lib/cards/data";
 import { localizeMasterText } from "@/lib/masterdata/localize-text";
+import { plainRichText } from "@/lib/story/rich-text";
 
 export interface RawItem {
   id: number;
@@ -34,7 +35,7 @@ export function normalizeItems(
   locale: AppLocale,
 ): ItemViewModel[] {
   const textMap = new Map(texts.map((entry) => [entry.id, entry]));
-  const resolveText = (id: string) => localizeMasterText(textMap.get(id), locale) || id;
+  const resolveText = (id: string) => plainRichText(localizeMasterText(textMap.get(id), locale)) || id;
 
   return items
     .map((item) => {

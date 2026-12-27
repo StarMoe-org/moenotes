@@ -274,12 +274,14 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
                 {songTitle}
               </a>
               <div className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted">
-                <img
-                  className="h-4 w-auto shrink-0 object-contain"
-                  src={getBandSmallIconUrl(selectedSong.bandId)}
-                  alt=""
-                  aria-hidden="true"
-                />
+                {selectedSong.bandId > 0 && (
+                  <img
+                    className="h-4 w-auto shrink-0 object-contain"
+                    src={getBandSmallIconUrl(selectedSong.bandId)}
+                    alt=""
+                    aria-hidden="true"
+                  />
+                )}
                 <span className="truncate">{selectedSong.bandName}</span>
               </div>
             </div>

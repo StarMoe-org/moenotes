@@ -117,7 +117,7 @@ function ChartHeader({ locale, song, difficulty, onDifficulty, onChangeSong }: {
             {title}
           </span>
           <span className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted">
-            <img className="h-4 w-auto shrink-0 object-contain" src={getBandSmallIconUrl(song.bandId)} alt="" aria-hidden="true" />
+            {song.bandId > 0 && <img className="h-4 w-auto shrink-0 object-contain" src={getBandSmallIconUrl(song.bandId)} alt="" aria-hidden="true" />}
             <span className="truncate">{song.bandName}</span>
             {current && <span className="shrink-0">· {t(locale, "music.notesCount", { count: current.notesCount })}</span>}
           </span>

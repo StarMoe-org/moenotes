@@ -42,13 +42,15 @@ export default function SongCard({ song, locale, onClick, badge, playable = fals
           <h3 className="truncate text-label" title={title}>{title}</h3>
           <div className="flex min-w-0 items-center gap-1">
             <p className="min-w-0 flex-1 truncate text-caption text-muted" title={song.composer}>{t(locale, "music.composer")}: {song.composer}</p>
-            <img
-              className="h-4 w-auto max-w-9 shrink-0 object-contain"
-              src={assetUrl(getBandSmallIconUrl(song.bandId))}
-              alt={song.bandName}
-              title={song.bandName}
-              onError={(event) => { event.currentTarget.hidden = true; }}
-            />
+            {song.bandId > 0 && (
+              <img
+                className="h-4 w-auto max-w-9 shrink-0 object-contain"
+                src={assetUrl(getBandSmallIconUrl(song.bandId))}
+                alt={song.bandName}
+                title={song.bandName}
+                onError={(event) => { event.currentTarget.hidden = true; }}
+              />
+            )}
             <img className="size-4 shrink-0" src={getCardTypeIconUrl(song.musicType as CardType)} alt={t(locale, `cards.attributes.${song.musicType}`)} />
           </div>
         </div>

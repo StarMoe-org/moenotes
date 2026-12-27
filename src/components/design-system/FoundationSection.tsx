@@ -99,7 +99,7 @@ export default function FoundationSection({ locale }: { locale: AppLocale }) {
 
   // 8 lightbox
   const images: LightboxImage[] = [1, 2, 3].map((n) => ({
-    src: assetUrl(getMusicJacketUrl(["jkt_004_100069", "jkt_001_100001", "jkt_002_100011"][n - 1]!)),
+    src: assetUrl(getMusicJacketUrl(["jkt_004_100069", "jkt_001_100001", "jkt_002_100026"][n - 1]!)),
     alt: f("sampleItem", { n }),
     caption: f("sampleCaption", { n }),
     downloadName: `sample-${n}.webp`,
