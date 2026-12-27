@@ -638,12 +638,6 @@ func TestGatewayReadOnlyEndpointsCoalescedAndCached(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`{"hit":` + string(rune('0'+count)) + `}`))
-		case "/api/v1/story-site/index":
-			srv := r.URL.Query().Get("server")
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "public, max-age=30")
-			w.Header().Set("X-Moenotes-Story-Region", srv)
-			_, _ = w.Write([]byte(`{"server":"` + srv + `"}`))
 		case "/sitemaps/en-US.xml":
 			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 			_, _ = w.Write([]byte(`<urlset/>`))
@@ -670,11 +664,6 @@ func TestGatewayReadOnlyEndpointsCoalescedAndCached(t *testing.T) {
 		clockMu.Lock()
 		defer clockMu.Unlock()
 		return now
-	}
-	advance := func(d time.Duration) {
-		clockMu.Lock()
-		now = now.Add(d)
-		clockMu.Unlock()
 	}
 
 	// 1. Concurrent /search-index.json?v=block requests coalesce to 1 upstream call;
@@ -720,27 +709,7 @@ func TestGatewayReadOnlyEndpointsCoalescedAndCached(t *testing.T) {
 		t.Fatalf("forceBypass failed: code=%d cache=%s cc=%q body=%q", rBypass.Code, rBypass.Header().Get("X-Moenotes-Cache"), rBypass.Header().Get("Cache-Control"), rBypass.Body.String())
 	}
 
-	// 4. Story-site index keys separately per ?server= and expires after 30s TTL.
-	tw1 := httptest.NewRecorder()
-	gw.ServeHTTP(tw1, httptest.NewRequest(http.MethodGet, "http://site/api/v1/story-site/index?server=tw", nil))
-	jp1 := httptest.NewRecorder()
-	gw.ServeHTTP(jp1, httptest.NewRequest(http.MethodGet, "http://site/api/v1/story-site/index?server=jp", nil))
-	tw2 := httptest.NewRecorder()
-	gw.ServeHTTP(tw2, httptest.NewRequest(http.MethodGet, "http://site/api/v1/story-site/index?server=tw", nil))
-	if tw1.Header().Get("X-Moenotes-Cache") != "MISS" || tw2.Header().Get("X-Moenotes-Cache") != "HIT" ||
-		tw2.Header().Get("X-Moenotes-Story-Region") != "tw" || jp1.Header().Get("X-Moenotes-Story-Region") != "jp" {
-		t.Fatalf("story-site query isolation/caching failed: tw1=%s tw2=%s jp1Region=%s",
-			tw1.Header().Get("X-Moenotes-Cache"), tw2.Header().Get("X-Moenotes-Cache"), jp1.Header().Get("X-Moenotes-Story-Region"))
-	}
-
-	advance(31 * time.Second)
-	tw3 := httptest.NewRecorder()
-	gw.ServeHTTP(tw3, httptest.NewRequest(http.MethodGet, "http://site/api/v1/story-site/index?server=tw", nil))
-	if tw3.Header().Get("X-Moenotes-Cache") != "MISS" {
-		t.Fatalf("expected MISS after 30s TTL expiry, got %s", tw3.Header().Get("X-Moenotes-Cache"))
-	}
-
-	// 5. Other read-only endpoints cache cleanly and invalidate on DataVersion bump.
+	// 4. Other read-only endpoints cache cleanly and invalidate on DataVersion bump.
 	for _, ep := range []string{"/sitemaps/en-US.xml", "/llms.txt", "/llms-full.txt", "/band-item-upgrades.json", "/character-voices.json"} {
 		a := httptest.NewRecorder()
 		gw.ServeHTTP(a, httptest.NewRequest(http.MethodGet, "http://site"+ep, nil))

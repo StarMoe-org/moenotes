@@ -44,6 +44,12 @@ jobs:
             ${{ steps.img.outputs.name }}:main
           build-args: |
             ZEABUR_GIT_COMMIT_SHA=${{ github.sha }}
+            PUBLIC_ASSET_RELEASE_ROOT=${{ vars.PUBLIC_ASSET_RELEASE_ROOT }}
+            PUBLIC_ASSET_POOL_CDN=${{ vars.PUBLIC_ASSET_POOL_CDN }}
+            PUBLIC_ASSET_BROWSER_V2=${{ vars.PUBLIC_ASSET_BROWSER_V2 }}
+            PUBLIC_MUSIC_DATA_CONTRACT=${{ vars.PUBLIC_MUSIC_DATA_CONTRACT }}
+            ${{ vars.PUBLIC_ASSET_RELEASE_ROOT && format('PUBLIC_GAME_UI_LIBRARY_TW={0}', vars.PUBLIC_GAME_UI_LIBRARY_TW) || '' }}
+            ${{ vars.PUBLIC_ASSET_RELEASE_ROOT && format('PUBLIC_GAME_UI_LIBRARY_JP={0}', vars.PUBLIC_GAME_UI_LIBRARY_JP) || '' }}
           cache-from: type=gha,scope=deploy
           cache-to: type=gha,scope=deploy,mode=max
 

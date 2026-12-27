@@ -27,7 +27,11 @@ export function getAssetUrl(request: AssetRequest): string {
       return getAudioAssetUrl(request.path, locale);
     case "json": {
       const path = request.path.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-      return path ? `${assetConfig.api}/${path}${EXTENSION_BY_TYPE.json}` : "";
+      if (!path) return "";
+      if (!assetConfig.releaseRoot) return `${assetConfig.api}/${path}${EXTENSION_BY_TYPE.json}`;
+      const segments = path.split("/");
+      const file = `${segments.pop()}${EXTENSION_BY_TYPE.json}`;
+      return releaseFileUrl(segments.join("/"), file, locale);
     }
     default: {
       const path = `${request.path.replace(/^\/+/, "")}${request.type === "image" ? EXTENSION_BY_TYPE.image : ""}`;

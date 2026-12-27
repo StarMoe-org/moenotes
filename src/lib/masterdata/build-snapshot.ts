@@ -716,6 +716,8 @@ async function fetchJsonWithRetry(url: string, init?: BuildFetchInit): Promise<u
         return await response.json() as unknown;
       });
     } catch (error) {
+      // A 404 is the origin's deterministic answer, never a transient failure: retrying it only fires 4 red 404s.
+      if (error instanceof MissingMasterTableError) throw error;
       lastError = error;
       if (attempt === 4) break;
       await new Promise((resolve) => setTimeout(resolve, attempt * 500));

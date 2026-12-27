@@ -1,3 +1,97 @@
+diff --git a/src/data/assets.js b/src/data/assets.js
+index aa11efe006787173e233116a72b2d5dd6182117d..3ab2d95d913e65f6eb482df7e3f6b03ee07a8349 100644
+--- a/src/data/assets.js
++++ b/src/data/assets.js
+@@ -158,8 +158,10 @@ export class AssetStore {
+   }
+ 
+   arrayBuffer(path) {
+-    const u = this.bytes(path);
+-    return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
++    const u = this.bytes(path); // isolated copy: decodeAudioData may detach this buffer without touching this._bin
++    return u.byteOffset === 0 && u.byteLength === u.buffer.byteLength
++      ? u.buffer
++      : u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
+   }
+ 
+   // PNG -> ImageBitmap with the texel values exactly as stored (no premultiplication, no colour conversion), flipped
+diff --git a/src/engine/audio.js b/src/engine/audio.js
+index b1a3680b724f1f9b824259c57101263b7046b147..70a9580c0738e9049ae5bba9aaad9573a8b4eeb1 100644
+--- a/src/engine/audio.js
++++ b/src/engine/audio.js
+@@ -76,6 +76,7 @@ export class Audio {
+     this.resolve = resolve;
+     this.loop = loop;
+     this.buffers = new Map();
++    this._preloadInFlight = new Map();     // cue key -> in-flight preload promise (shared across concurrent preload calls)
+     this.master = this.ctx.createGain();     // every bus; muted during a fast-forward
+     this.master.connect(this.ctx.destination);
+     this.buses = {};
+@@ -218,21 +219,53 @@ export class Audio {
+   }
+ 
+   async preload(soundIds) {
++    const seen = new Set(), items = [];
+     for (const id of soundIds) {
+       const c = this.cueOf(id), key = `${c.sheet}/${c.cue}`;
++      if (!seen.has(key)) { seen.add(key); items.push({ key, c }); }
++    }
++    const jobs = [], waits = [];
++    for (const { key, c } of items) {
++      const existing = this._preloadInFlight.get(key);
++      if (existing) { waits.push(existing); continue; }
+       if (this.buffers.has(key)) continue;
+-      const meta = this.assets.json(`audio/${c.sheet}/cues.json`)[c.cue];
+-      if (!meta) {
+-        // a sound row whose cue the sheet does not hold (a line listed with a voice that was never shipped): it
+-        // plays as an empty sound, so the line runs on and the rest of the episode is not held back
+-        console.warn(`cue ${c.cue} is not in cue sheet ${c.sheet}; it plays as silence`);
+-        const rate = this.ctx.sampleRate;
+-        this.buffers.set(key, { buf: this.ctx.createBuffer(1, 1, rate), meta: { ...MISSING_CUE, sampleRate: rate } });
+-        continue;
++      let start;
++      const gate = new Promise((resolve) => { start = resolve; });
++      const promise = gate.then(async () => {
++        const meta = this.assets.json(`audio/${c.sheet}/cues.json`)[c.cue];
++        if (!meta) {
++          // a sound row whose cue the sheet lacks (a line listed with a voice that was never shipped): it
++          // plays as an empty sound, so the line runs on and the rest of the episode is not held back
++          console.warn(`cue ${c.cue} is not in cue sheet ${c.sheet}; it plays as silence`);
++          const rate = this.ctx.sampleRate;
++          return { buf: this.ctx.createBuffer(1, 1, rate), meta: { ...MISSING_CUE, sampleRate: rate } };
++        }
++        // decoded at the context's rate; the loop points below are converted to seconds with the cue's own rate
++        const buf = await this.ctx.decodeAudioData(this.assets.arrayBuffer(`audio/${c.sheet}/${meta.file}`));
++        return { buf, meta };
++      }).then((entry) => { this.buffers.set(key, entry); });
++      this._preloadInFlight.set(key, promise);
++      jobs.push({ key, promise, start });
++    }
++    let next = 0;
++    const worker = async () => {
++      while (next < jobs.length) {
++        const job = jobs[next++];
++        job.start();
++        await job.promise;
++      }
++    };
++    try {
++      const results = await Promise.allSettled([
++        ...Array.from({ length: Math.min(4, jobs.length) }, worker),
++        ...waits,
++      ]);
++      const failed = results.find((r) => r.status === "rejected");
++      if (failed) throw failed.reason;
++    } finally {
++      for (const { key, promise } of jobs) {
++        if (this._preloadInFlight.get(key) === promise) this._preloadInFlight.delete(key);
+       }
+-      // decoded at the context's rate; the loop points below are converted to seconds with the cue's own rate
+-      const buf = await this.ctx.decodeAudioData(this.assets.arrayBuffer(`audio/${c.sheet}/${meta.file}`));
+-      this.buffers.set(key, { buf, meta });
+     }
+   }
+ 
 diff --git a/src/engine/particles.js b/src/engine/particles.js
 index 6fa3f85b86ede7697765548d8d37b92fb52c733a..0e7693b1f83ae1e51a0eebe341df317b7b72c001 100644
 --- a/src/engine/particles.js
@@ -170,6 +264,292 @@ index 67a27dba713fb8d1f63de58cf67ed575c0dbf037..a4720902bc9d831e126fc388974b5487
      }
      const tmp = liveComp(rec, "TextMeshProUGUI");
      if (tmp) n.tmp = { m_Enabled: !!tmp.m_Enabled };
+diff --git a/src/live2d/player.js b/src/live2d/player.js
+index 46a9f6ffa08ed3b60305c2fee304a53bd2e18624..5fe22ef57e51ebea225fe7086f9d632f8b098e78 100644
+--- a/src/live2d/player.js
++++ b/src/live2d/player.js
+@@ -94,9 +94,12 @@ export class ModelPlayer extends EventTarget {
+     this._onLost = (e) => { e.preventDefault(); this._fail(new Error("the WebGL context was lost")); };
+     this.canvas.addEventListener("webglcontextlost", this._onLost);
+     const [w, h] = this._pixelSize();
++    const docBase = typeof document !== "undefined" ? document.baseURI : undefined;
++    const motionBase = o.motionBase || (o.src && docBase ? new URL("../", new URL(String(o.src), docBase)).href : null);
+     const session = await ModelSession.create({ gl, assets, motion: o.motion, expression: o.expression, loop: o.loop,
+                                                 physics: o.physics !== false, breath: o.breath !== false, seed: o.seed,
+-                                                width: w, height: h, onMotion: (type, detail) => this._emit(type, detail) });
++                                                width: w, height: h, onMotion: (type, detail) => this._emit(type, detail),
++                                                motionFetch: o.motionFetch, motionBase, assetBase: o.assetBase });
+     if (this.disposed) { await session.dispose(); throw abortError(); }
+     this.session = session;
+     if (this._autoHeight) {                                        // the box takes the model canvas' proportions
+@@ -131,6 +134,11 @@ export class ModelPlayer extends EventTarget {
+   set breath(on) { this._need().setBreath(!!on); }
+   get paused() { return this._paused; }
+ 
++  // loads a lazy motion pack on demand (Viewer); resolves once playMotion can run synchronously
++  async ensureMotion(name) {
++    if (this.disposed || !this.session) return;
++    return this.session.ensureMotion(name);
++  }
+   // plays a motion (fade: fade-in seconds, -1 = the motion's own; loop: replay it); takes effect at the next frame
+   playMotion(name, opts) { this._need().playMotion(name, opts); }
+   // sets an expression (fade: fade-in seconds, -1 = the expression's own)
+diff --git a/src/live2d/session.js b/src/live2d/session.js
+index b38f8f517262c161e422e75ccf7b9729cdfa6607..4a5070b874e358f2be8c19c270f5f2f2423061e2 100644
+--- a/src/live2d/session.js
++++ b/src/live2d/session.js
+@@ -7,6 +7,7 @@ import { UnityRandom } from "../engine/random.js";
+ import { GLTex } from "../engine/texture.js";
+ import { Live2DCharacter } from "./character.js";
+ import { cubismCore } from "./cubism.js";
++import { Live2DClip, Live2DFadeMotion } from "./motion.js";
+ import { Live2DDrawing } from "./drawing.js";
+ import { modelIndex } from "./model.js";
+ 
+@@ -36,6 +37,25 @@ import { modelIndex } from "./model.js";
+ 
+ export const MODEL_FRAME_RATE = 30;             // AdvPlayerSettings target frame rate (Application.targetFrameRate)
+ 
++const MOTION_PACK_FORMAT = "moenotes.live2d-motion-pack/1";
++
++const motionIndexEntry = (index, name) => {
++  if (!index) return null;
++  if (index instanceof Map) return index.get(name) || null;
++  if (Array.isArray(index)) return index.find((e) => e && (e.name === name || e.motionName === name)) || null;
++  if (typeof index === "object") return Object.prototype.hasOwnProperty.call(index, name) ? index[name] : null;
++  return null;
++};
++
++const gunzipMotionPack = async (bytes) => {
++  if (typeof DecompressionStream === "undefined")
++    throw new Error("DecompressionStream(gzip) is unavailable to decode a motion pack");
++  const copy = new Uint8Array(bytes.byteLength);
++  copy.set(bytes);
++  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream("gzip"));
++  return new Uint8Array(await new Response(stream).arrayBuffer());
++};
++
+ // neutral scene values of the Lit shader (the story's stage would provide them); unused while lighting is off
+ export const NEUTRAL_LIGHT = {
+   _MainLightPosition: [0, 0, 1, 0],             // no visible directional light: URP's default
+@@ -54,6 +74,9 @@ export class ModelSession {
+     this.disposed = false;
+     this.character = null; this.drawing = null; this.loop = null; this.gl = null; this.assets = null;
+     this._gl = null; this._stepping = null; this._pending = []; this._noDraw = false;
++    this._motions = null; this._motionNames = null; this._motionIndex = null;
++    this._motionBase = null; this._motionFetch = null; this._prefab = null; this._modelIndexDoc = null;
++    this._motionInFlight = new Map();
+     // onmotion(type, detail): "motionstart" {name, loop} when a motion starts, "motionend" {name} when one ends
+     this.onmotion = null;
+   }
+@@ -79,7 +102,8 @@ export class ModelSession {
+   }
+ 
+   async _load({ gl, assets, motion = "", expression = "", loop: loopMotion = false, physics = true, breath = true, seed,
+-                width, height, onMotion = null } = {}) {
++                width, height, onMotion = null, motionFetch = null, motionBase = null, assetBase = null,
++                fetch: fetchOpt = null } = {}) {
+     if (!gl) throw new Error("ModelSession: a WebGL2 context is required");
+     if (!assets) throw new Error("ModelSession: an AssetStore is required");
+     await cubismCore();
+@@ -89,12 +113,22 @@ export class ModelSession {
+     const model = modelIndex(assets);
+     const prefab = assets.json(model.prefab);
+     this.info = assets.info;
++    this._prefab = prefab;
++    this._modelIndexDoc = model.index;
++    this._motionIndex = prefab.motionIndex || model.index.motionIndex || (assets.info && assets.info.motionIndex) || null;
++    this._motionNames = Array.isArray(prefab.motionNames) ? prefab.motionNames
++      : (Array.isArray(model.index.motionNames) ? model.index.motionNames : null);
++    this._motionFetch = motionFetch || fetchOpt || (typeof assets.fetch === "function" ? assets.fetch : null);
++    const infoBase = assets.info && (assets.info.motionBase || assets.info.assetBase || assets.info.manifestUrl);
++    this._motionBase = motionBase || assetBase || model.index.motionBase || model.index.assetBase || prefab.motionBase
++      || (typeof assets.base === "string" ? assets.base : null) || infoBase || null;
+     this.seed = seed ?? (Date.now() >>> 0);
+     const loop = this.loop = new PlayerLoop(MODEL_FRAME_RATE);
+     const ch = this.character = new Live2DCharacter(prefab, assets.arrayBuffer(model.moc3), loop,
+                                                     { random: new UnityRandom(this.seed) });
+     this.motions = [...ch.clips.keys()];
+     this.expressions = ch.expressions.map((e) => e.name);
++    if (motion && !ch.clips.has(motion)) await this.ensureMotion(motion);
+     for (const [name, list] of [[motion, this.motions], [expression, this.expressions]])
+       if (name && !list.includes(name)) throw new Error(`${ch.name}: no ${list === this.motions ? "motion" : "expression"} "${name}"`);
+     const lib = new ShaderLib(gl, model.shaderDir, assets);
+@@ -149,6 +183,19 @@ export class ModelSession {
+   }
+ 
+   // ------------------------------------------------------------------------------------------------ state
++  // Motion names: loaded clips plus lightweight motionNames declared on the core prefab / model index, so the
++  // viewer lists every motion button even before its curve pack is fetched.
++  get motions() {
++    const base = this._motions || (this.character && this.character.clips ? [...this.character.clips.keys()] : []);
++    let extra = Array.isArray(this._motionNames) ? this._motionNames : null;
++    if (!extra && this._prefab && Array.isArray(this._prefab.motionNames)) extra = this._prefab.motionNames;
++    if (!extra && this._motionIndex && typeof this._motionIndex === "object" && !(this._motionIndex instanceof Map))
++      extra = Object.keys(this._motionIndex);
++    const names = extra ? extra.filter((n) => typeof n === "string" && n) : [];
++    return names.length ? [...new Set([...base, ...names])] : [...base];
++  }
++  set motions(v) { this._motions = Array.isArray(v) ? v : Array.from(v); }
++
+   get name() { return this.character.name; }
+   get defaultMotion() { return this.character.defaultMotionName; }
+   get defaultExpression() { return this.character.defaultExpressionName; }
+@@ -168,6 +215,118 @@ export class ModelSession {
+   get busy() { return !!this._stepping; }
+ 
+   // ------------------------------------------------------------------------------------------------ requests
++  // Loads a Viewer motion pack on demand and registers its clip and fade data so playMotion stays synchronous.
++  // Already-loaded clips resolve immediately; concurrent calls for one motion share one fetch. A name without a
++  // motionIndex entry resolves without loading (playMotion's own unknown-motion check still applies).
++  async ensureMotion(name) {
++    const ch = this.character;
++    if (!name || (ch && ch.clips && ch.clips.has(name))) return;
++    if (this.disposed || !ch) return;
++    const entry = motionIndexEntry(this._getMotionIndex(), name);
++    if (!entry) return;
++    const inFlight = this._motionInFlight || (this._motionInFlight = new Map());
++    const pending = inFlight.get(name);
++    if (pending) return pending;
++    const task = this._fetchAndRegisterMotion(name, entry)
++      .finally(() => { if (inFlight.get(name) === task) inFlight.delete(name); });
++    inFlight.set(name, task);
++    return task;
++  }
++
++  _getMotionIndex() {
++    if (this._motionIndex) return this._motionIndex;
++    if (this._prefab && this._prefab.motionIndex) return this._prefab.motionIndex;
++    if (this._modelIndexDoc && this._modelIndexDoc.motionIndex) return this._modelIndexDoc.motionIndex;
++    if (this.assets && this.assets.info && this.assets.info.motionIndex) return this.assets.info.motionIndex;
++    const nodes = this._prefab && Array.isArray(this._prefab.nodes) ? this._prefab.nodes : [];
++    for (const n of nodes)
++      for (const c of (n && n.components) || []) if (c && c.motionIndex) return c.motionIndex;
++    return null;
++  }
++
++  async _fetchAndRegisterMotion(name, entry) {
++    const asset = typeof entry === "string" ? entry : (entry && (entry.asset || entry.url || entry.path));
++    if (typeof asset !== "string" || !asset)
++      throw new Error(`${this.name || "model"}: invalid motionIndex entry for "${name}"`);
++    const base = this._motionBase || (this.assets && this.assets.info && (this.assets.info.assetBase || this.assets.info.base))
++      || (typeof location !== "undefined" && location.href ? location.href : undefined);
++    const url = new URL(asset, base).href;
++    const fetchFn = this._motionFetch || globalThis.fetch.bind(globalThis);
++    const res = await fetchFn(url, { credentials: "omit" });
++    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
++    let bytes = new Uint8Array(await res.arrayBuffer());
++    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzipMotionPack(bytes);
++    const pack = JSON.parse(new TextDecoder("utf-8").decode(bytes));
++    if (!pack || typeof pack !== "object" || Array.isArray(pack))
++      throw new Error(`${url}: motion pack is not an object`);
++    if (pack.format !== undefined && pack.format !== MOTION_PACK_FORMAT)
++      throw new Error(`${url}: unsupported motion pack format ${pack.format}`);
++    if (this.disposed || !this.character) return;
++    this._registerMotionPack(name, pack);
++  }
++
++  _registerMotionPack(name, pack) {
++    const ch = this.character;
++    const rawClip = pack.clip && typeof pack.clip === "object" && !Array.isArray(pack.clip) ? pack.clip : null;
++    const fadeObj = pack.fade && typeof pack.fade === "object" && !Array.isArray(pack.fade) ? pack.fade : null;
++    if (rawClip) {
++      const clipObj = rawClip.clip ? rawClip : { ...rawClip, clip: name };
++      const clipName = clipObj.clip || name;
++      const liveClip = new Live2DClip(clipObj, ch.params);
++      const iid = pack.instanceId !== undefined && pack.instanceId !== null ? pack.instanceId : liveClip.instanceId;
++      const hasFade = (iid !== undefined && iid !== -1 && iid !== null && ch.fadeById.has(iid)) || !!fadeObj;
++      if (!hasFade) throw new Error(`${ch.name}: motion pack "${name}" has no fade motion for id ${iid}`);
++      const liveFade = fadeObj && !(iid !== undefined && iid !== -1 && iid !== null && ch.fadeById.has(iid))
++        ? new Live2DFadeMotion(fadeObj, ch.params) : null;
++      ch.clips.set(clipName, liveClip);
++      if (liveFade) ch.fadeById.set(iid, liveFade);
++      if (clipName !== name && !ch.clips.has(name)) ch.clips.set(name, liveClip);
++      if (Array.isArray(this._motions) && !this._motions.includes(clipName)) this._motions.push(clipName);
++      this._syncPrefabMotion(clipObj, fadeObj, iid);
++    } else if (fadeObj) {
++      const iid = pack.instanceId !== undefined ? pack.instanceId : null;
++      if (iid === null || !ch.fadeById.has(iid)) {
++        const liveFade = new Live2DFadeMotion(fadeObj, ch.params);
++        if (iid !== null) ch.fadeById.set(iid, liveFade);
++      }
++      this._syncPrefabMotion(null, fadeObj, iid);
++    } else {
++      throw new Error(`${this.name || "model"}: motion pack "${name}" has no clip data`);
++    }
++  }
++
++  _syncPrefabMotion(clipObj, fadeObj, iid) {
++    const ch = this.character;
++    const nodes = this._prefab && Array.isArray(this._prefab.nodes) ? this._prefab.nodes
++      : (ch.prefab && ch.prefab.nodes instanceof Map ? [...ch.prefab.nodes.values()].map((e) => e.node) : []);
++    const findComp = (cls) => {
++      for (const n of nodes)
++        for (const c of (n && n.components) || []) if (c && (c.class === cls || c.type === cls)) return c;
++      return null;
++    };
++    const chComp = findComp("Live2DCharacter");
++    if (chComp && clipObj && Array.isArray(chComp._motionList)
++        && !chComp._motionList.some((c) => c && c.clip === clipObj.clip))
++      chComp._motionList.push(clipObj);
++    const fcComp = findComp("CubismFadeController");
++    const fl = fcComp && fcComp.CubismFadeMotionList;
++    if (fadeObj && fl && typeof fl === "object" && Array.isArray(fl.MotionInstanceIds)
++        && Array.isArray(fl.CubismFadeMotionObjects)) {
++      const objs = fl.CubismFadeMotionObjects;
++      const hasObj = objs.some((m) => m && (m === fadeObj || (fadeObj.m_Name && m.m_Name === fadeObj.m_Name)));
++      const hasId = iid !== null && iid !== undefined && fl.MotionInstanceIds.includes(iid);
++      if (!hasObj && !hasId) {
++        fl.MotionInstanceIds.push(iid ?? null);
++        objs.push(fadeObj);
++      }
++    }
++    // paramLoop.fadeMotions normally aliases fl.CubismFadeMotionObjects; push only if a distinct copy.
++    const pf = ch.paramLoop && ch.paramLoop.fadeMotions;
++    if (fadeObj && Array.isArray(pf) && (!fl || pf !== fl.CubismFadeMotionObjects)
++        && !pf.some((m) => m && (m === fadeObj || (fadeObj.m_Name && m.m_Name === fadeObj.m_Name))))
++      pf.push(fadeObj);
++  }
++
+   // Plays a motion (Live2DCharacterController.PlayMotion) at the next step. fade: fade-in time in seconds, -1 for the
+   // motion's own (FadeInTime of its fade data); loop: replay it whenever it ends. Without loop, the default motion
+   // follows it (the controller's next motion).
+diff --git a/src/story/assets.js b/src/story/assets.js
+index a5ba06eaf570ef5ebe149d7a3fabdf45b6007bb1..5781eeec540003c93ad10a78d1f8a2815cc157a8 100644
+--- a/src/story/assets.js
++++ b/src/story/assets.js
+@@ -59,6 +59,16 @@ export const loadStoryStore = async (url, { lang = null, fetch = globalThis.fetc
+     throw new Error(`story ${man.advId}: no language ${language} (${Object.keys(man.languages || {}).join(", ")})`);
+   const root = base ? new URL(String(base), here()) : new URL(sited ? man.root : "../", m.url);
+   const files = { ...man.files, ...man.languages[language].files };
++  let externalFiles = null;
++  if (man.externalFiles !== null && typeof man.externalFiles === "object" && !Array.isArray(man.externalFiles)) {
++    externalFiles = {};
++    for (const [path, url] of Object.entries(man.externalFiles)) {
++      if (typeof url === "string" && url) {
++        externalFiles[path] = url;
++        delete files[path];
++      }
++    }
++  }
+   if (sited) {
+     const models = await Promise.all(Object.entries(man.models).map(async ([id, p]) => {
+       const u = new URL(p, root).href;
+@@ -76,10 +86,13 @@ export const loadStoryStore = async (url, { lang = null, fetch = globalThis.fetc
+     for (const [id, mf] of models) for (const [p, f] of Object.entries(mf)) files[`live2d/${id}/${p}`] = f;
+   }
+   const merged = { ...man, loadedLanguage: language, files };
++  if (externalFiles) delete merged.externalFiles;
+   delete merged.languages;
+   merged.languages = Object.fromEntries(Object.keys(man.languages).map((k) => [k, {}]));   // the codes only
+   const inner = (u, init) => (String(u) === m.url
+     ? Promise.resolve(new Response(JSON.stringify(merged), { headers: { "content-type": "application/json" } }))
+     : fetch(u, init));
+-  return AssetStore.fromManifest(m.url, { fetch: inner, signal, onProgress, base: root.href, decode, concurrency });
++  const store = await AssetStore.fromManifest(m.url, { fetch: inner, signal, onProgress, base: root.href, decode, concurrency });
++  if (externalFiles && Object.keys(externalFiles).length > 0) store.externalFiles = externalFiles;
++  return store;
+ };
 diff --git a/src/story/features/canvas.js b/src/story/features/canvas.js
 index 0032d3883a43e5a85683602ec15cb8ce02678ef1..c082addf574e710757bdc9198a5631a25c800317 100644
 --- a/src/story/features/canvas.js
@@ -282,6 +662,35 @@ index b8f013338a1d9b9f6d84495910380d2a39fa4c03..ecfe8b0d82ca54a9afc73e420e844dd7
            host.canvas.material(e.material);
          }
        } else if (e.renderer && e.renderer.m_Enabled && e.system.emission.enabled) {
+diff --git a/src/story/features/video.js b/src/story/features/video.js
+index f1c3ad2dbb69d48d6c33b44991dc1f50a783270d..35d8a418cedd6fe2a6a540b4f03bcd526c880c29 100644
+--- a/src/story/features/video.js
++++ b/src/story/features/video.js
+@@ -149,7 +149,13 @@ const headlessSource = () => ({ clock: (t, d) => t + d, setSpeed() {}, sync() {}
+ export const browserSource = (ctx, file, held = () => false) => {
+   const gl = ctx.gl, el = document.createElement("video");
+   el.playsInline = true; el.preload = "auto";
+-  el.src = URL.createObjectURL(new Blob([ctx.assets.bytes(file)], { type: "video/webm" }));
++  const ext = ctx.assets && ctx.assets.externalFiles && ctx.assets.externalFiles[file];
++  if (typeof ext === "string" && ext) {
++    el.crossOrigin = "anonymous";       // before src: WebGL texImage2D requires CORS mode on cross-origin media
++    el.src = ext;
++  } else {
++    el.src = URL.createObjectURL(new Blob([ctx.assets.bytes(file)], { type: "video/webm" }));
++  }
+   const media = ctx.audio && typeof ctx.audio.connectMedia === "function" ? ctx.audio.connectMedia(el) : null;
+   el.muted = !media;
+   const play = () => el.play().catch((e) => {
+@@ -194,7 +200,8 @@ export const browserSource = (ctx, file, held = () => false) => {
+     },
+     release() {
+       el.pause(); if (media) media.disconnect();
+-      URL.revokeObjectURL(el.src); el.removeAttribute("src"); el.load(); gl.deleteTexture(tex);
++      if (typeof el.src === "string" && el.src.startsWith("blob:")) URL.revokeObjectURL(el.src);
++      el.removeAttribute("src"); el.load(); gl.deleteTexture(tex);
+     },
+   };
+ };
 diff --git a/src/story/stage.js b/src/story/stage.js
 index 34a2c9ac0dd33dca71082b07f1f8b644fe011635..2f34feb6562c3cebd79e2843dfbea33d1dee07ef 100644
 --- a/src/story/stage.js
@@ -319,3 +728,60 @@ index 4d97e63f180613ad677519040dce7ee727272ec3..c052eb804221ea3cdfd7261c77a65f8b
      }
      const mask = compOf(rec, "Mask");
      if (mask && mask.m_Enabled) this.mask = { showGraphic: !!mask.m_ShowMaskGraphic };
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 90ddd2356a32baec0f753ef3d800c55f8742bf94..443a2a251a50c25b148e3c1a48e099c92373ffc9 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -59,6 +59,8 @@ export class AssetStore {
+   constructor(files?: { text?: PathMap<string>; bytes?: PathMap<Uint8Array | ArrayBuffer>; info?: ManifestInfo | null });
+   static fromManifest(url: string | URL, options?: FromManifestOptions): Promise<AssetStore>;
+   info: ManifestInfo | null;
++  /** Logical paths of externally streamed files (e.g. .webm); their bytes are not preloaded into the store. */
++  externalFiles?: Record<string, string>;
+   has(path: string): boolean;
+   text(path: string): string;
+   json<T = any>(path: string): T;
+diff --git a/types/live2d.d.ts b/types/live2d.d.ts
+index 4973ccc8571543c1788afcf422eaac8decf2faa3..4422e7f38faea870abcd2b029580b8397395f203 100644
+--- a/types/live2d.d.ts
++++ b/types/live2d.d.ts
+@@ -80,6 +80,10 @@ export interface ModelSessionOptions {
+   height?: number;
+   /** The `onmotion` callback, set before the model is shown, so that the first motion's start is reported too. */
+   onMotion?: ModelMotionCallback | null;
++  /** Optional base URL for resolving relative motion pack asset paths. */
++  motionBase?: string;
++  /** Optional fetch override used by ensureMotion to download motion packs. */
++  motionFetch?: typeof fetch;
+ }
+ 
+ /** The DOM-free model session: step it at 30 steps per second of game time and render it. */
+@@ -117,6 +121,8 @@ export class ModelSession {
+   readonly disposed: boolean;
+   /** Called during step() whenever a motion starts or ends (null: none). */
+   onmotion: ModelMotionCallback | null;
++  /** Loads a lazy motion pack and registers its clip/fade data; resolves immediately if already loaded. */
++  ensureMotion(name: string): Promise<void>;
+   /** Plays a motion at the next step. Throws for an unknown name. */
+   playMotion(name: string, options?: MotionOptions): void;
+   /** Sets an expression at the next step. Throws for an unknown name. */
+@@ -150,6 +156,10 @@ export interface ModelPlayerOptions {
+   signal?: AbortSignal;
+   /** Listeners added before the loading starts. */
+   on?: Partial<{ [K in keyof ModelPlayerEventMap]: (event: ModelPlayerEventMap[K]) => void }>;
++  /** Optional base URL for resolving relative motion pack asset paths. */
++  motionBase?: string;
++  /** Optional fetch override used by ensureMotion to download motion packs. */
++  motionFetch?: typeof fetch;
+ }
+ 
+ export interface ModelPlayerEventMap {
+@@ -191,6 +201,8 @@ export class ModelPlayer extends EventTarget {
+   readonly hasPhysics: boolean;
+   breath: boolean;
+   readonly paused: boolean;
++  /** Delegates to ModelSession.ensureMotion; resolves once playMotion can play the motion synchronously. */
++  ensureMotion(name: string): Promise<void>;
+   playMotion(name: string, options?: MotionOptions): void;
+   setExpression(name: string, options?: ExpressionOptions): void;
+   play(): void;

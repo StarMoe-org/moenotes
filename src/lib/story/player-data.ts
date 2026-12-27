@@ -1,5 +1,4 @@
 import { assetConfig } from "@/config/assets";
-import { getStorySiteProxyApiRoot } from "@/config/routes";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { getRoutePathById } from "@/lib/route/registry";
@@ -8,7 +7,7 @@ import { assetLanguageOrder, serverAssetUrl } from "@/lib/assets/release";
 import { getImageAssetUrl } from "@/lib/assets/url";
 import type { StoryCategory, StoryEpisodeKind } from "@/lib/story/data";
 import { SPOILER_REFERENCE_NOW } from "@/lib/settings/spoiler-reference";
-import { isStoryReleasedAt, isUntimedStoryCategory } from "@/lib/story/release";
+import { isStoryReleasedAt, isStoryReleasedForServer, isUntimedStoryCategory } from "@/lib/story/release";
 
 /** The story player's data: the story site's index entries and the episodes the page knows from the build. */
 
@@ -33,9 +32,22 @@ export function getStorySites(): Array<{ root: string; server: StorySiteRegion }
   }));
 }
 
-/** Browser-facing root: every manifest and resource goes through the same-origin release-gated proxy. */
-export function getStorySiteProxyRoot(server: StorySiteRegion): string {
-  return getStorySiteProxyApiRoot(server);
+/** Direct static CDN root of one regional story site (used when no shared story pool is configured). */
+export function getStorySiteRoot(server: StorySiteRegion): string {
+  return server === "jp" ? assetConfig.storySiteJp : assetConfig.storySite;
+}
+
+export function isStorySiteRegion(value: string): value is StorySiteRegion {
+  return value === "tw" || value === "jp";
+}
+
+/** Only index paths that name the same episode and cannot leave the site's stories directory. */
+export function getIndexedStoryManifestPath(value: unknown, advId: number): string | null {
+  if (typeof value !== "string" || !Number.isSafeInteger(advId) || advId <= 0) return null;
+  const segments = value.split("/");
+  if (segments.length < 2 || segments.length > 3 || segments[0] !== "stories" || segments.at(-1) !== `${advId}.json`) return null;
+  if (segments.some((segment) => !segment || segment === "." || segment === ".." || !/^[a-zA-Z0-9_.-]+$/.test(segment))) return null;
+  return value;
 }
 
 /** A `stories.json` entry (ournotes.stories/1) as the player page reads it. */
@@ -44,7 +56,7 @@ export interface StorySiteEntry {
   advId: number;
   /** Region whose in-game release controls access to this story site. */
   server: StorySiteRegion;
-  /** Same-origin proxy root for the regional story site; manifests and every listed resource go through its gate. */
+  /** Static CDN root the browser reads manifests and content-addressed resources from directly. */
   root: string;
   /** The manifest path under the site root (`stories/<advId>.json`). */
   manifest: string;
@@ -149,6 +161,15 @@ export function isStoryPlayerEntryReleased(entry: StoryPlayerEntry, now?: number
   });
 }
 
+/** Regional release gate for a picker story, using the canonical `isStoryReleasedForServer` rule. */
+export function isStoryPickerStoryReleasedForServer(story: StoryPickerStory, server: GameServer, now: number): boolean {
+  return isStoryReleasedForServer(
+    { servers: story.servers, startAt: story.releaseDates[server] ?? "", category: story.category },
+    server,
+    now,
+  );
+}
+
 /** A query-string id is playable only if it resolves to a locally verified, regionally released index entry. */
 export function isStoryPlayerRequestReleased(advId: number, entries: readonly StoryPlayerEntry[], now?: number | null): boolean {
   const entry = entries.find((candidate) => candidate.advId === advId);
@@ -165,6 +186,7 @@ export function getStoriesIndexUrl(root: string): string {
 
 /** A manifest path of a site's index, resolved against that site's root. */
 export function getStoryManifestUrl(root: string, manifest: string): string {
+  if (manifest.startsWith("/")) return manifest;
   return `${root}/${manifest.replace(/^\/+/, "")}`;
 }
 

@@ -1,14 +1,23 @@
 import { assetConfig } from "@/config/assets";
 import type { AssetArchive, ArchiveFile, ArchivePage, ArchiveFilePage, AssetBrowserPage, AssetCatalog } from "@/types/asset-browser";
+import { AssetBrowserError, staticBrowserQueries } from "./static-browser";
 
+export { AssetBrowserError };
 export const ASSET_BROWSER_PAGE_SIZE = 50;
 const MAX_OFFSET = 10_000_000;
+const readBrowserJson = async <T>(url: string, signal: AbortSignal): Promise<T> => {
+  const response = await fetch(url, { signal, credentials: "omit", redirect: "error", headers: { Accept: "application/json" } });
+  if (!response.ok) throw new AssetBrowserError(response.status);
+  const data = await response.json();
+  signal.throwIfAborted();
+  return data as T;
+};
 
-export class AssetBrowserError extends Error {
-  constructor(public readonly status: number) {
-    super(`Asset browser request failed (${status})`);
-  }
+export function createStaticBrowser(root: string) {
+  return staticBrowserQueries(root, readBrowserJson);
 }
+
+const staticBrowser = assetConfig.releaseRoot && createStaticBrowser(assetConfig.releaseRoot);
 
 export function assetBrowserUrl(path: string, query: Record<string, string | number> = {}): string {
   const url = new URL(`${assetConfig.api}/${path}`);
@@ -22,6 +31,7 @@ export function archivePageUrl(snapshot: string, prefix: string, offset: number,
 }
 
 export async function fetchAssetBrowser<T>(url: string, signal: AbortSignal): Promise<T> {
+  if (staticBrowser) return staticBrowser(url, signal) as Promise<T>;
   const response = await fetch(url, { signal, credentials: "omit", cache: "no-store", headers: { Accept: "application/json" } });
   if (!response.ok) throw new AssetBrowserError(response.status);
   return response.json() as Promise<T>;
@@ -72,7 +82,7 @@ export function formatAssetBytes(bytes: number): string {
 /** Saves a remote asset under a readable name; opens it in a new tab when the browser blocks the blob download. */
 export async function downloadAssetFile(url: string, filename: string): Promise<void> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, staticBrowser ? { redirect: "error", credentials: "omit" } : undefined);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
     // bytes as an ArrayBuffer arrive whole.

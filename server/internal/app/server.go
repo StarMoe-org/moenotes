@@ -72,7 +72,7 @@ type Server struct {
 // New wires a server from its configuration; life bounds every background task.
 func New(life context.Context, cfg *config.Config, site *siteconfig.Site) *Server {
 	rewrites := map[string]string{}
-	if cfg.AssetInternal != "" {
+	if cfg.AssetInternal != "" && !siteconfig.HasAssetRelease() {
 		rewrites[site.AssetAPI()] = cfg.AssetInternal
 	}
 	if cfg.MasterdataInternal != "" {

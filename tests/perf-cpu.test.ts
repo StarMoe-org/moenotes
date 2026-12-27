@@ -10,22 +10,18 @@ import { setBuildFetchTransportForTests } from "../src/lib/build/fetch";
 import { normalizeSkill, type RawSkillCondition, type RawSkillConditionSet, type RawSkillCumulativeCondition, type RawSkillDefinition, type RawSkillEffect, type RawSkillIcon, type RawSkillTarget } from "../src/lib/cards/skills";
 import type { RawBand, RawCharacter, RawText } from "../src/lib/cards/data";
 import { getBuildReleasedCharacterIds, getBuildReleasedCharacterServers } from "../src/lib/characters/release";
-import { LIVE2D_BUNDLE_MAX_ENTRIES, getGatedLive2DBundle, resetLive2DSiteAccessCachesForTests } from "../src/lib/live2d/site-access";
 import { state as buildCoreState } from "../src/lib/masterdata/build-core";
 import { resetMasterDataSnapshotForTests } from "../src/lib/masterdata/build-snapshot";
 import { getDetailBreadcrumb } from "../src/lib/route/static-paths";
 import { getSitemapEntries, getSitemapShardEntries } from "../src/lib/seo/sitemap";
 import { mergeServerLists } from "../src/lib/servers/facets";
 import { normalizeSkillDictionary } from "../src/lib/skills/dictionary";
-import { STORY_BUNDLE_MAX_ENTRIES, getGatedStoryBundle, getReleasedStorySiteIndex, resetStorySiteAccessCachesForTests } from "../src/lib/story/site-access";
 import { normalizeSupportSkill } from "../src/lib/support-cards/skills";
 
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
-  resetStorySiteAccessCachesForTests();
-  resetLive2DSiteAccessCachesForTests();
   resetMasterDataSnapshotForTests();
   buildCoreState.tables.clear();
   buildCoreState.selectors.clear();
@@ -334,191 +330,6 @@ describe("story-detail breadcrumb deduplication", () => {
       async () => {
         const detail = await getDetailBreadcrumb("story-detail", "501", "en-US");
         expect(detail?.label).toBe("First Title");
-      },
-    );
-  });
-});
-
-describe("story and Live2D site-access caches", () => {
-  test("getReleasedStorySiteIndex deduplicates concurrent fetches and caches for 15s TTL", async () => {
-    let nowMs = 1_700_000_000_000;
-    const nowSpy = spyOn(Date, "now").mockImplementation(() => nowMs);
-    cleanups.push(() => nowSpy.mockRestore());
-
-    let fetchCount = 0;
-    await withCustomMasterData(
-      {
-        server: "jp",
-        tables: {
-          "MasterStoryChapter.json": [
-            { id: 1, bandId: 1, nameTextId: "ch.1", startAt: "2020/01/01 00:00:00" },
-          ],
-          "MasterAdv.json": [{ id: 101, titleTextId: "ep.101" }],
-          "MasterStoryEpisode.json": [
-            { id: 1, advId: 101, chapterId: 1, episodeNumber: 1, startAt: "2020/01/01 00:00:00" },
-          ],
-        },
-        onExternalRequest: (url) => {
-          if (url === `${assetConfig.storySiteJp}/stories.json`) {
-            fetchCount += 1;
-            return Response.json({
-              format: "ournotes.stories/1",
-              stories: [
-                { advId: 101, manifest: "stories/101.json", languages: ["ja"], language: "ja", titles: { ja: "Ep 101" } },
-              ],
-            });
-          }
-          return new Response("not found", { status: 404 });
-        },
-      },
-      async () => {
-        const [a, b] = await Promise.all([
-          getReleasedStorySiteIndex("jp", nowMs),
-          getReleasedStorySiteIndex("jp", nowMs),
-        ]);
-        expect(fetchCount).toBe(1);
-        expect(a.stories).toHaveLength(1);
-        expect(b.stories).toHaveLength(1);
-
-        // Within 15s TTL, reuse cached upstream index.
-        nowMs += 10_000;
-        await getReleasedStorySiteIndex("jp", nowMs);
-        expect(fetchCount).toBe(1);
-
-        // After 15s TTL, re-fetch upstream index.
-        nowMs += 10_000;
-        await getReleasedStorySiteIndex("jp", nowMs);
-        expect(fetchCount).toBe(2);
-      },
-    );
-  });
-
-  test("storyBundleCache enforces max-size LRU and sweeps expired entries on write", async () => {
-    const total = STORY_BUNDLE_MAX_ENTRIES + 5;
-    let nowMs = 1_800_000_000_000;
-    const nowSpy = spyOn(Date, "now").mockImplementation(() => nowMs);
-    cleanups.push(() => nowSpy.mockRestore());
-
-    const manifestFetches: number[] = [];
-    await withCustomMasterData(
-      {
-        server: "jp",
-        tables: {
-          "MasterStoryChapter.json": [
-            { id: 1, bandId: 1, nameTextId: "ch.1", startAt: "2020/01/01 00:00:00" },
-          ],
-          "MasterAdv.json": Array.from({ length: total }, (_, i) => ({
-            id: i + 1,
-            titleTextId: `ep.${i + 1}`,
-          })),
-          "MasterStoryEpisode.json": Array.from({ length: total }, (_, i) => ({
-            id: i + 1,
-            advId: i + 1,
-            chapterId: 1,
-            episodeNumber: i + 1,
-            startAt: "2020/01/01 00:00:00",
-          })),
-        },
-        onExternalRequest: (url) => {
-          if (url === `${assetConfig.storySiteJp}/stories.json`) {
-            return Response.json({
-              format: "ournotes.stories/1",
-              stories: Array.from({ length: total }, (_, i) => ({
-                advId: i + 1,
-                manifest: `stories/${i + 1}.json`,
-                languages: ["ja"],
-                language: "ja",
-              })),
-            });
-          }
-          const match = url.match(/\/stories\/(\d+)\.json$/);
-          if (match) {
-            const advId = Number(match[1]);
-            manifestFetches.push(advId);
-            return Response.json({
-              format: "ournotes.story-manifest/2",
-              advId,
-              language: "ja",
-              files: {},
-            });
-          }
-          return new Response("not found", { status: 404 });
-        },
-      },
-      async () => {
-        for (let id = 1; id <= STORY_BUNDLE_MAX_ENTRIES; id += 1) {
-          expect(await getGatedStoryBundle("jp", id)).not.toBeNull();
-        }
-        // Touch id=1 so id=2 becomes the least recently used entry.
-        await getGatedStoryBundle("jp", 1);
-        expect(manifestFetches.filter((id) => id === 1)).toHaveLength(1);
-
-        // Overflow by 1: id=2 must be evicted while id=1 remains cached.
-        await getGatedStoryBundle("jp", STORY_BUNDLE_MAX_ENTRIES + 1);
-        await getGatedStoryBundle("jp", 1);
-        expect(manifestFetches.filter((id) => id === 1)).toHaveLength(1);
-        await getGatedStoryBundle("jp", 2);
-        expect(manifestFetches.filter((id) => id === 2)).toHaveLength(2);
-
-        // Advance clock by 20s and insert id=3 (expires at +50s), then advance 15s so entries from +0s expire while id=3 stays alive.
-        nowMs += 20_000;
-        await getGatedStoryBundle("jp", 3);
-        const beforeSweepFetches = manifestFetches.filter((id) => id === 3).length;
-        nowMs += 15_000;
-        await getGatedStoryBundle("jp", STORY_BUNDLE_MAX_ENTRIES + 2);
-        // Live entry id=3 must NOT be evicted because expired entries were swept first.
-        await getGatedStoryBundle("jp", 3);
-        expect(manifestFetches.filter((id) => id === 3)).toHaveLength(beforeSweepFetches);
-      },
-    );
-  });
-
-  test("bundleCache in live2d/site-access enforces max-size LRU", async () => {
-    const total = LIVE2D_BUNDLE_MAX_ENTRIES + 4;
-    const manifestFetches: string[] = [];
-    await withCustomMasterData(
-      {
-        server: "jp",
-        tables: {
-          "MasterCharacterCostume.json": [
-            { _id: 1, _characterID: 1, _groupID: 1, _costumeType: 2, _costumeId: 1, _isDefault: true, _live2dPath: "001_live/model_1" },
-          ],
-          "MasterCharacterCostumeGroup.json": [
-            { _id: 1, _characterID: 1, _costumeNameTextId: "", _iconPath: "", _isInitial: true, _isChangeable: false, _specialConditionMemberCardId: 0, _startAt: "" },
-          ],
-        },
-        onExternalRequest: (url) => {
-          if (url === `${assetConfig.chartSite}/models.json`) {
-            return Response.json({
-              models: Array.from({ length: total }, (_, i) => ({
-                id: `story_model_${i + 1}`,
-                manifest: `models/story_model_${i + 1}.json`,
-              })),
-            });
-          }
-          const match = url.match(/\/models\/(story_model_\d+)\.json$/);
-          if (match) {
-            const modelId = match[1]!;
-            manifestFetches.push(modelId);
-            return Response.json({ format: 3, id: modelId, files: {} });
-          }
-          return new Response("not found", { status: 404 });
-        },
-      },
-      async () => {
-        for (let i = 1; i <= LIVE2D_BUNDLE_MAX_ENTRIES; i += 1) {
-          expect(await getGatedLive2DBundle("jp", "chart", `story_model_${i}`)).not.toBeNull();
-        }
-        // Touch model_1 so model_2 is LRU.
-        await getGatedLive2DBundle("jp", "chart", "story_model_1");
-        expect(manifestFetches.filter((id) => id === "story_model_1")).toHaveLength(1);
-
-        // Overflow by 1: model_2 should be evicted, model_1 should stay cached.
-        await getGatedLive2DBundle("jp", "chart", `story_model_${LIVE2D_BUNDLE_MAX_ENTRIES + 1}`);
-        await getGatedLive2DBundle("jp", "chart", "story_model_1");
-        expect(manifestFetches.filter((id) => id === "story_model_1")).toHaveLength(1);
-        await getGatedLive2DBundle("jp", "chart", "story_model_2");
-        expect(manifestFetches.filter((id) => id === "story_model_2")).toHaveLength(2);
       },
     );
   });

@@ -223,3 +223,37 @@ describe("deck runtime source", () => {
       glueUrl: runtime.engine.js.url, glueSha256: site.glueSha, glueBytes: 16, modelCommit: site.commit });
   });
 });
+
+describe("M5 replayPointer compact-era fallbacks", () => {
+  test("music-data.json without replay falls through cleanly to music-facts.json with replay", async () => {
+    const site = await publication({ pointer: "none" }), io = transport(site.objects);
+    site.objects.set(`${SITES.intl}/music-facts.json`, encode({ format: "moenotes.music-facts/1", songs: [], replay: { format: REPLAY_MANIFEST_FORMAT, manifestUrl: `replay/${site.manifestSha}/manifest.json`, sha256: site.manifestSha, charts: 0 } }));
+    const resolved = await resolveDeckRuntime("tw", io.options);
+    expect(resolved.status).toBe("available");
+    if (resolved.status === "available") {
+      expect(resolved.runtime.pointer).toEqual({ kind: "music-data", url: `${SITES.intl}/music-facts.json` });
+      expect(resolved.runtime.manifest.url).toBe(`${site.dir}/manifest.json`);
+    }
+  });
+
+  test("music-data.json 404 falls through cleanly to music-facts.json with replay", async () => {
+    const site = await publication({ pointer: "music-data-without-build" }), io = transport(site.objects);
+    site.objects.delete(`${SITES.intl}/music-data.json`);
+    site.objects.set(`${SITES.intl}/music-facts.json`, encode({ format: "moenotes.music-facts/1", songs: [], replay: { format: REPLAY_MANIFEST_FORMAT, manifestUrl: `replay/${site.manifestSha}/manifest.json`, sha256: site.manifestSha, charts: 0 } }));
+    const resolved = await resolveDeckRuntime("tw", io.options);
+    expect(resolved.status).toBe("available");
+    if (resolved.status === "available") expect(resolved.runtime.pointer.url).toBe(`${SITES.intl}/music-facts.json`);
+  });
+
+  test("neither music-data.json nor music-facts.json has replay returns unavailable(no-replay) instead of format failure", async () => {
+    const site = await publication({ pointer: "none" }), io = transport(site.objects);
+    site.objects.set(`${SITES.intl}/music-facts.json`, encode({ format: "moenotes.music-facts/1", songs: [] }));
+    const resolved = await resolveDeckRuntime("tw", io.options);
+    expect(resolved).toMatchObject({ status: "unavailable", reason: "no-replay" });
+
+    // Also both missing -> clean unavailable(no-replay).
+    site.objects.delete(`${SITES.intl}/music-data.json`);
+    site.objects.delete(`${SITES.intl}/music-facts.json`);
+    expect(await resolveDeckRuntime("tw", io.options)).toMatchObject({ status: "unavailable", reason: "no-replay" });
+  });
+});

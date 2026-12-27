@@ -11,7 +11,7 @@ import {
 } from "@/lib/story/assets";
 import { buildEnv } from "@/config/build-env";
 import { cacheConfig } from "@/config/cache";
-import { fetchReleaseJson } from "@/lib/assets/release";
+import { fetchReleaseJson, ReleaseRequestError } from "@/lib/assets/release";
 import { parseRichText, plainRichText, type StoryTextRun } from "@/lib/story/rich-text";
 import { localizeMasterText } from "@/lib/masterdata/localize-text";
 
@@ -39,6 +39,8 @@ export interface StoryLine {
   textId: string;
   text: string;
   voiceUrls: string[];
+  /** Cue sheet / cue name pairs aligned with the spoken voice rows, for pool audio pack lookup. */
+  voiceCues?: Array<{ sheet: string; cue: string }>;
   /** Styled runs when the text has size, emphasis or furigana markup; `text` is always plain. */
   rich?: StoryTextRun[];
   /** Set on lines spoken over a clip (its StoryVideo id); they are the clip's subtitles and have no voice files. */
@@ -203,16 +205,22 @@ export interface ParseStoryOptions {
 export async function fetchAndParseStory(scriptName: string, options: ParseStoryOptions = {}): Promise<ParsedStoryScript> {
   const locale = options.locale ?? "ja-JP";
   const fetcher = options.fetcher ?? fetch;
+  const optionalTable = <T>(promise: Promise<NormalizedTable<T>>): Promise<NormalizedTable<T>> =>
+    promise.catch((error: unknown) => {
+      if (error instanceof ReleaseRequestError && error.status === 404) return { header: [], allData: [] } as NormalizedTable<T>;
+      throw error;
+    });
   const episodeRequest = fetchStoryTable<EpisodeRow>(scriptName, "Episode", locale, fetcher);
   const [episode, text, sound, cueSheets] = await Promise.all([
     episodeRequest,
     fetchStoryTable<TextRow>(scriptName, "Text", locale, fetcher),
-    fetchStoryTable<SoundRow>(scriptName, "Sound", locale, fetcher),
-    fetchStoryTable<SoundCueSheetRow>(scriptName, "SoundCueSheet", locale, fetcher),
+    // Sound tables are absent (404) for scripts with no voices/BGM; never blank a readable script over them.
+    optionalTable(fetchStoryTable<SoundRow>(scriptName, "Sound", locale, fetcher)),
+    optionalTable(fetchStoryTable<SoundCueSheetRow>(scriptName, "SoundCueSheet", locale, fetcher)),
   ]);
   // Few scripts play clips, so their Video table is only requested when a row refers to one.
   const video = episode.allData.some((row) => row.videoID)
-    ? await fetchStoryTable<VideoRow>(scriptName, "Video", locale, fetcher)
+    ? await optionalTable(fetchStoryTable<VideoRow>(scriptName, "Video", locale, fetcher))
     : undefined;
 
   return parseStoryTables(scriptName, { episode, text, sound, cueSheets, video }, locale, options.lookups);
@@ -385,11 +393,13 @@ export function parseStoryTables(
       };
     }
 
+    const voiceCues: Array<{ sheet: string; cue: string }> = [];
     const voiceUrls = (row.voiceIDs ?? []).flatMap((voiceId) => {
       const soundRow = sounds.get(String(voiceId));
       if (!soundRow?.cueName || soundRow.soundCueSheetID === undefined) return [];
       const cueSheet = cueSheets.get(String(soundRow.soundCueSheetID));
       if (!cueSheet?.cueSheetName) return [];
+      voiceCues.push({ sheet: cueSheet.cueSheetName, cue: soundRow.cueName });
       const url = getStoryVoiceUrl({
         scriptName,
         cueName: soundRow.cueName,
@@ -424,6 +434,7 @@ export function parseStoryTables(
       textId: row.advTextID,
       text,
       voiceUrls,
+      ...(voiceCues.length > 0 ? { voiceCues } : {}),
       ...(runs ? { rich: runs } : {}),
       ...(row.command === Command.dialogue && row.targetStatus ? { speakerStatus: row.targetStatus } : {}),
       ...(videoId !== undefined ? { videoId } : {}),

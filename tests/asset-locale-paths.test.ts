@@ -59,6 +59,15 @@ test("locale route selection is idempotent with explicit server overrides and es
     );
     expect(serverAssetUrl(getStoryScriptTableUrl("sample", "Text"), "jp")).toBe(`${root}/jp/ja/Adv/Episode/sample/sample-Text/sample-Text.json`);
     expect(releaseFileUrl("Live/MusicScore/01", "01.json", "zh-CN")).toBe(`${root}/zh-Hans/Live/MusicScore/01/01.json`);
+    Object.assign(assetConfig, { releaseRoot: root, api: root });
+    for (const target of GAME_SERVERS) {
+      const canonical = target === "jp" ? `${root}/jp/ja` : `${root}/zh-Hans`;
+      expect(serverAssetUrl(releaseFileUrl("Live/MusicScore/01", "01.json", "en-US"), target)).toBe(`${canonical}/Live/MusicScore/01/01.json`);
+      const moved = serverAssetUrl(`${canonical}/Live/MusicScore/01/01.json?v=1#f`, target);
+      expect(moved).toBe(`${canonical}/Live/MusicScore/01/01.json?v=1#f`);
+      expect(serverAssetUrl(moved, target)).toBe(moved);
+    }
+    Object.assign(assetConfig, { releaseRoot: undefined, api: root });
     expect(releaseFileUrl("Cri/Sound/cue", "cue.m4a", "ko-KR")).toBe(`${root}/ko/Cri/Sound/cue/cue.m4a`);
   } finally {
     Object.assign(assetConfig, { localePaths: previous });

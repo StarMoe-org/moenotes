@@ -14,13 +14,16 @@ import {
   requestElementFullscreen,
 } from "@/lib/browser/fullscreen";
 import { loadStoryRuntimes, storyPlayerFetch, type StoryRuntimes } from "@/lib/story/player-client";
-import { formatMegabytes, type StoryLanguage } from "@/lib/story/player-data";
+import { isDirectStoryPoolEnabled, resolveDirectStorySource } from "@/lib/story/pool-direct";
+import type { StoryLanguage, StorySiteRegion } from "@/lib/story/player-data";
+import { formatStoryLoadingByteLabels, StoryLoadProgress } from "@/lib/story/load-progress";
 import { loadStoryVolumes, storyPlayerVolumes } from "@/lib/story/player-settings";
 import StoryControls from "@/components/tools/StoryControls";
 
 type StageStatus =
   | { kind: "booting" }
   | { kind: "loading"; loaded: number; total: number }
+  | { kind: "initializing" }
   | { kind: "ready" }
   | { kind: "unsupported" }
   | { kind: "refused"; detail: string }
@@ -35,9 +38,19 @@ interface StoryStageProps {
   nextEpisode: string | null;
   onNextEpisode: () => void;
   onReady?: (player: StoryPlayer, runtimes: StoryRuntimes) => void;
+  region?: StorySiteRegion;
+  advId?: number;
+  fetchFn?: typeof fetch;
 }
 
-export default function StoryStage({ locale, manifest, language, title, simple, nextEpisode, onNextEpisode, onReady }: StoryStageProps) {
+function storyAdvIdFromManifest(manifest: string): number | null {
+  const match = /(?:^|\/)(\d+)\.json(?:$|[?#])/.exec(manifest);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export default function StoryStage({ locale, manifest, region, advId, fetchFn, language, title, simple, nextEpisode, onNextEpisode, onReady }: StoryStageProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
@@ -63,36 +76,89 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
     let created: StoryPlayer | null = null;
     // A language switch loads again with progress events: the stage's loading screen is for the first load only.
     let loaded = false;
+    let sessionDisposable: { dispose(): void } | null = null;
+    const directRequested = isDirectStoryPoolEnabled() && Boolean(advId ?? storyAdvIdFromManifest(manifest));
+    const tracker = directRequested && !fetchFn
+      ? new StoryLoadProgress({
+          onUpdate: (update) => {
+            if (loaded || controller.signal.aborted) return;
+            if (update.phase === "initializing") setStatus({ kind: "initializing" });
+            else setStatus({ kind: "loading", loaded: update.loaded, total: update.total });
+          },
+        })
+      : null;
     setStatus({ kind: "booting" });
     (async () => {
       const runtimes = await loadStoryRuntimes();
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        tracker?.dispose();
+        return;
+      }
       const { StoryPlayer, StoryCommandError } = await import("ournotes-player/story");
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        tracker?.dispose();
+        return;
+      }
       setStatus({ kind: "loading", loaded: 0, total: 0 });
       try {
+        let source: { src: string; fetch: typeof fetch };
+        if (directRequested && !fetchFn) {
+          // Direct browser pool path: Stage 2 media-map assembly straight from static pool + release CDNs.
+          const resolvedAdvId = advId ?? storyAdvIdFromManifest(manifest);
+          if (!resolvedAdvId) throw new Error(`Cannot determine advId from manifest: ${manifest}`);
+          const directSession = await resolveDirectStorySource({
+            advId: resolvedAdvId,
+            region: region ?? "tw",
+            language,
+            signal: controller.signal,
+            ...(tracker ? { progressTracker: tracker } : {}),
+          });
+          if (controller.signal.aborted) {
+            directSession.dispose();
+            tracker?.dispose();
+            return;
+          }
+          sessionDisposable = directSession;
+          source = { src: directSession.src, fetch: directSession.fetch };
+        } else {
+          source = { src: manifest, fetch: fetchFn ?? storyPlayerFetch };
+        }
+        if (controller.signal.aborted) {
+          tracker?.dispose();
+          return;
+        }
+        // Player byte progress for the direct path is already tracked byte-by-byte across packs + loose files
+        // by `tracker`; forwarding AssetStore's file-count bytes here would double-count pack-served slices.
+        tracker?.markPlayerLoadStarted();
         created = await StoryPlayer.create(host, {
-          src: manifest,
+          src: source.src,
           lang: language,
           controls: false,
           volumes: storyPlayerVolumes(loadStoryVolumes()),
-          fetch: storyPlayerFetch,
+          fetch: source.fetch,
           signal: controller.signal,
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           on: {
             progress: (event) => {
-              if (!loaded && !controller.signal.aborted) setStatus({ kind: "loading", loaded: event.detail.loaded, total: event.detail.total });
+              if (loaded || controller.signal.aborted || tracker) return;
+              const { loaded: nextLoaded, total: nextTotal } = event.detail;
+              if (nextTotal > 0 && nextLoaded >= nextTotal) setStatus({ kind: "initializing" });
+              else setStatus({ kind: "loading", loaded: nextLoaded, total: nextTotal });
             },
           },
         });
       } catch (error) {
+        tracker?.dispose();
         if (controller.signal.aborted) return;
         const detail = error instanceof Error ? error.message : String(error);
         setStatus(error instanceof StoryCommandError ? { kind: "refused", detail } : { kind: "error", detail });
         return;
       }
+      tracker?.markPlayerReady();
       if (controller.signal.aborted) {
-        void created.dispose();
+        void created.dispose().catch(() => undefined);
+        sessionDisposable?.dispose();
+        sessionDisposable = null;
         return;
       }
       created.addEventListener("error", (event) => {
@@ -107,12 +173,15 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
     });
     return () => {
       controller.abort();
+      tracker?.dispose();
       setPlayer(null);
-      if (created) void created.dispose();
+      if (created) void created.dispose().catch(() => undefined);
+      sessionDisposable?.dispose();
+      sessionDisposable = null;
       host.replaceChildren();
     };
     // The language only matters for the first load (later changes are the player's); onReady may be a fresh closure.
-  }, [manifest, attempt]);
+  }, [manifest, region, advId, fetchFn, attempt]);
 
   useEffect(() => {
     setCanFullscreen(isElementFullscreenAvailable());
@@ -167,17 +236,31 @@ export default function StoryStage({ locale, manifest, language, title, simple, 
           </StageMessage>
         )}
 
+        {status.kind === "initializing" && (
+          <StageMessage>
+            {title && <p className="max-w-md text-subtitle text-white">{title}</p>}
+            <SiriusLoader locale={locale} compact label={t(locale, "storyPlayer.initializing")} />
+            <div role="progressbar" aria-label={t(locale, "storyPlayer.initializing")} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
+              <div className="h-full w-1/2 animate-pulse bg-primary" />
+            </div>
+          </StageMessage>
+        )}
+
         {status.kind === "loading" && (
           <StageMessage>
             {title && <p className="max-w-md text-subtitle text-white">{title}</p>}
             <SiriusLoader locale={locale} compact label={t(locale, "storyPlayer.loading")} />
-            {status.total > 0 && (
+            {status.total > 0 ? (
               <>
-                <div role="progressbar" aria-label={t(locale, "storyPlayer.loading")} aria-valuemax={status.total} aria-valuenow={Math.min(status.loaded, status.total)} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
-                  <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round((status.loaded / status.total) * 100))}%` }} />
+                <div role="progressbar" aria-label={t(locale, "storyPlayer.loading")} aria-valuemax={status.total} aria-valuenow={Math.min(status.loaded, Math.max(0, status.total - 1))} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
+                  <div className="h-full bg-primary transition-[width] duration-150 ease-out" style={{ width: `${Math.min(99.5, (status.loaded / status.total) * 100)}%` }} />
                 </div>
-                <p className="mt-2 font-mono text-caption text-white/80">{formatMegabytes(status.loaded)} / {formatMegabytes(status.total)}</p>
+                <p className="mt-2 font-mono text-caption text-white/80">{formatStoryLoadingByteLabels(status.loaded, status.total).join(" / ")}</p>
               </>
+            ) : (
+              <div role="progressbar" aria-label={t(locale, "storyPlayer.loading")} className="mx-auto mt-2 h-1 w-48 max-w-full overflow-hidden bg-white/20">
+                <div className="h-full w-1/2 animate-pulse bg-primary" />
+              </div>
             )}
           </StageMessage>
         )}

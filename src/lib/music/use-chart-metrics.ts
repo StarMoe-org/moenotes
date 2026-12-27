@@ -1,27 +1,28 @@
 import { useEffect, useState } from "react";
-import { fetchMusicData } from "@/lib/chart-data/client";
+import { musicDataSiteFor } from "@/config/assets";
+import type { AppLocale } from "@/config/locales";
+import type { GameServer } from "@/config/servers";
+import { fetchMusicMetricsPayload } from "@/lib/chart-data/client";
+import { useContentServerScope } from "@/lib/servers/use-content-server";
 import { buildMetricsIndex, EMPTY_METRICS_INDEX, type ChartMetricsIndex } from "./metrics";
 
 export type ChartMetricsStatus = "loading" | "ready" | "error";
 
-/**
- * Every chart's figures from music-data.json, loaded in the browser through the chart data tool's client (its
- * IndexedDB copy is shared, so the second page reads it from the cache). A failure leaves the index empty: the page
- * shows "—" for the figures and keeps working.
- */
-export function useChartMetrics(enabled = true): { index: ChartMetricsIndex; status: ChartMetricsStatus } {
-  const [state, setState] = useState<{ index: ChartMetricsIndex; status: ChartMetricsStatus }>({ index: EMPTY_METRICS_INDEX, status: "loading" });
+/** A server change must not display the previous server's metrics while the new site loads. */
+export function useChartMetrics(locale: AppLocale, server?: GameServer): { index: ChartMetricsIndex; status: ChartMetricsStatus } {
+  const scope = useContentServerScope();
+  const site = musicDataSiteFor(server ?? scope.server, locale);
+  const [state, setState] = useState<{ site: string; index: ChartMetricsIndex; status: ChartMetricsStatus }>();
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
-    fetchMusicData(controller.signal)
+    fetchMusicMetricsPayload(controller.signal, site)
       .then((data) => {
-        if (!controller.signal.aborted) setState({ index: buildMetricsIndex(data), status: "ready" });
+        if (!controller.signal.aborted) setState({ site, index: buildMetricsIndex(data), status: "ready" });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState({ index: EMPTY_METRICS_INDEX, status: "error" });
+        if (!controller.signal.aborted) setState({ site, index: EMPTY_METRICS_INDEX, status: "error" });
       });
     return () => controller.abort();
-  }, [enabled]);
-  return state;
+  }, [site]);
+  return state?.site === site ? state : { index: EMPTY_METRICS_INDEX, status: "loading" };
 }

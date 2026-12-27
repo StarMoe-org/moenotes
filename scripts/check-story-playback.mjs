@@ -8,7 +8,12 @@
 // refusals stop an episode before it opens. Run it after a story-site update, or let the scheduled workflow do it.
 //
 // Options:
-//   --site=<root>            the story site root (default: PUBLIC_STORY_SITE, then the built-in bucket); only this site
+//   --site=<root>            the story site root (default: PUBLIC_STORY_SITE, then the built-in bucket); only this site.
+//                            A local pool directory containing meta/pool-ready-<region>.json is auto-detected.
+//   --pool[=<story-pool-root>] audit the public story-pool meta/ layout (meta/pool-ready-<region>.json +
+//                            meta/manifests/<region>/<advId>.json + assets/ + models/). Root defaults to
+//                            PUBLIC_STORY_POOL_CDN, <PUBLIC_ASSET_POOL_CDN>/story-pool, or --site when given.
+//                            Local directories and file:// URLs are supported directly.
 //   --no-jp                  skip the JP site (PUBLIC_STORY_SITE_JP)
 //   --story=<id[,id...]>     only these advIds (repeatable)
 //   --new                    only stories new or changed since the last audited index (needs the cache; applies
@@ -23,13 +28,16 @@
 //   --report=<path>          JSON report (default: <cache>/report.json)
 //   --markdown=<path>        failure summary (default: <cache>/report.md)
 //   --quiet                  only failures and the summary
+//   --verify-mode-b-closure  verify Mode B S3 motion-prefab closure (neededMotions vs assembled _motionList /
+//                            motion packs) and Overlay ui/simple + host closure (S3 checks also run
+//                            automatically whenever a manifest carries neededMotions)
 //   --help
 //
 // Exit code 1 when a story is refused or a site index cannot be read.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,15 +81,63 @@ if (has("help")) {
 }
 
 const envRoot = (name, fallback) => (process.env[name]?.trim().replace(/\/+$/, "") || fallback);
+/** URL root (or local directory as a file:// root) normalized without a trailing slash. */
+const toRootHref = (raw) => {
+  const text = String(raw).trim();
+  if (/^(?:https?|file):/i.test(text)) return text.replace(/\/+$/, "");
+  return pathToFileURL(`${path.resolve(text)}${path.sep}`).href.replace(/\/+$/, "");
+};
+const localPoolMetaExists = (root) => {
+  if (!root || /^https?:/i.test(root)) return false;
+  try {
+    const dir = root.startsWith("file:") ? fileURLToPath(root) : path.resolve(root);
+    return ["tw", "jp"].some((region) => fs.existsSync(path.join(dir, "meta", `pool-ready-${region}.json`)));
+  } catch {
+    return false;
+  }
+};
+
 const siteOption = value("site");
-const twRoot = envRoot("PUBLIC_STORY_SITE", DEFAULT_TW);
-const jpRoot = envRoot("PUBLIC_STORY_SITE_JP", DEFAULT_JP);
-const sites = siteOption
-  ? [{ root: String(siteOption).replace(/\/+$/, ""), server: "tw" }]
-  : [
-      { root: twRoot, server: "tw" },
-      ...(has("no-jp") || jpRoot === twRoot ? [] : [{ root: jpRoot, server: "jp" }]),
-    ];
+const poolOption = value("pool"); // undefined = absent; "" = bare `--pool`
+const envPoolCdn = process.env.PUBLIC_STORY_POOL_CDN?.trim()
+  || (process.env.PUBLIC_ASSET_POOL_CDN?.trim()
+    ? `${process.env.PUBLIC_ASSET_POOL_CDN.trim().replace(/\/+$/, "")}/story-pool`
+    : "");
+const siteLooksLikeLocalPool = poolOption === undefined && Boolean(siteOption) && localPoolMetaExists(siteOption);
+const poolMode = poolOption !== undefined || (!siteOption && Boolean(envPoolCdn)) || siteLooksLikeLocalPool;
+
+const releaseRoot = envRoot("PUBLIC_ASSET_RELEASE_ROOT", "");
+const twRoot = releaseRoot || envRoot("PUBLIC_STORY_SITE", DEFAULT_TW);
+const jpRoot = releaseRoot ? `${releaseRoot}/jp` : envRoot("PUBLIC_STORY_SITE_JP", DEFAULT_JP);
+let sites;
+if (poolMode) {
+  const rawPoolRoot = poolOption || envPoolCdn || (siteOption ?? "");
+  if (!rawPoolRoot) {
+    console.error("--pool needs a story-pool root (--pool=<root>, --site=<root>, or PUBLIC_STORY_POOL_CDN)");
+    process.exit(2);
+  }
+  const poolRoot = toRootHref(rawPoolRoot);
+  let regions = ["tw", ...(has("no-jp") ? [] : ["jp"])];
+  if (poolRoot.startsWith("file:")) {
+    try {
+      const metaDir = path.join(fileURLToPath(poolRoot), "meta");
+      const localRegions = fs.readdirSync(metaDir)
+        .map((name) => /^pool-ready-([a-z0-9_-]+)\.json$/.exec(name)?.[1])
+        .filter(Boolean);
+      if (localRegions.length) regions = localRegions.filter((server) => !has("no-jp") || server !== "jp");
+    } catch {
+      // Fall back to the default region list; missing pool-ready files fail below with a clear path.
+    }
+  }
+  sites = regions.map((server) => ({ root: poolRoot, server, pool: true }));
+} else {
+  sites = siteOption
+    ? [{ root: toRootHref(siteOption), server: "tw", pool: false }]
+    : [
+        { root: twRoot, server: "tw", pool: false },
+        ...(has("no-jp") || jpRoot === twRoot ? [] : [{ root: jpRoot, server: "jp", pool: false }]),
+      ];
+}
 
 const mode = value("mode") || "all";
 if (!["adv", "overlay", "all"].includes(mode)) {
@@ -99,6 +155,7 @@ const cacheDir = path.resolve(value("cache") || path.join(rootDir, "node_modules
 const reportPath = path.resolve(value("report") || path.join(cacheDir, "report.json"));
 const markdownPath = path.resolve(value("markdown") || path.join(cacheDir, "report.md"));
 const quiet = has("quiet");
+const verifyModeBClosure = has("verify-mode-b-closure");
 
 // Live2D Cubism Core is not part of the player and needs a browser: the stub satisfies the load-time version check.
 // Character rows are stripped below, so no model is created and the stub is never asked to evaluate a moc3.
@@ -176,6 +233,140 @@ async function fetchJson(url) {
   return JSON.parse((await fetchBytes(url, { cache: false })).toString("utf8"));
 }
 
+const isObj = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+function prefabParts(prefab) {
+  const nodes = Array.isArray(prefab?.nodes) ? prefab.nodes : [];
+  const comps = nodes.flatMap((n) => (Array.isArray(n?.components) ? n.components : [])).filter(isObj);
+  const ch = comps.find((c) => (c.class || c.type) === "Live2DCharacter") || prefab || {};
+  const fc = comps.find((c) => (c.class || c.type) === "CubismFadeController");
+  const fl = fc && isObj(fc.CubismFadeMotionList) ? fc.CubismFadeMotionList
+    : isObj(prefab?.CubismFadeMotionList) ? prefab.CubismFadeMotionList : null;
+  const clips = Array.isArray(ch._motionList) ? ch._motionList : (Array.isArray(ch.motions) ? ch.motions : []);
+  const ids = fl && Array.isArray(fl.MotionInstanceIds) ? fl.MotionInstanceIds
+    : (fl && Array.isArray(fl.motionInstanceIds) ? fl.motionInstanceIds : []);
+  const objs = fl && Array.isArray(fl.CubismFadeMotionObjects) ? fl.CubismFadeMotionObjects
+    : (fl && Array.isArray(fl.fades) ? fl.fades : []);
+  return { clips, ids, objs };
+}
+
+const clipInstanceId = (clip) => {
+  const events = Array.isArray(clip?.events) ? clip.events.filter((e) => e && e.functionName === "InstanceId") : [];
+  if (events.length) return events[events.length - 1].intParameter;
+  return clip && "instanceId" in clip ? clip.instanceId : null;
+};
+
+// Decodes a pool JSON blob: fetchBytes already gunzips .gz URLs (and server Content-Encoding responses arrive
+// decoded); magic bytes handle non-.gz content-addressed names holding raw gzip streams.
+async function fetchPoolJson(url) {
+  let bytes = await fetchBytes(url);
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = zlib.gunzipSync(bytes);
+  return JSON.parse(bytes.toString("utf8"));
+}
+
+async function decodeJsonDescriptor(entry, root) {
+  if (!isObj(entry)) throw new Error("invalid JSON file descriptor in manifest");
+  if (entry.parts) return JSON.parse(await decodeEntry(entry, root));
+  if (typeof entry.asset !== "string") throw new Error("manifest file entry has neither asset nor parts");
+  let bytes = await fetchBytes(urlOf(root, entry.asset));
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = zlib.gunzipSync(bytes);
+  return JSON.parse(bytes.toString("utf8"));
+}
+
+async function verifyOverlayModeBClosure({ files, manifest, text, readText, advId }) {
+  for (const path of ["ui/simple/ui.json", "ui/simple/fonts.json", "ui/languages.json", "host/host.json"]) {
+    if (!files[path]) throw new Error(`Mode B Overlay ${advId}: manifest is missing required file ${path}`);
+    if (text.get(path) === undefined && !(await readText(path))) {
+      throw new Error(`Mode B Overlay ${advId}: ${path} could not be loaded`);
+    }
+  }
+  const host = manifest.host;
+  if (!isObj(host) || typeof host.kind !== "string" || !host.kind
+      || typeof host.doc !== "string" || !host.doc || typeof host.ui !== "string" || !host.ui) {
+    throw new Error(`Mode B Overlay ${advId}: manifest.host must have string kind, doc and ui`);
+  }
+  if (!files[host.doc] || !files[host.ui]) {
+    throw new Error(`Mode B Overlay ${advId}: manifest.host doc/ui files are not in the manifest`);
+  }
+  for (const path of ["ui/simple/ui.json", "ui/simple/fonts.json", "ui/languages.json", host.doc, host.ui]) {
+    const parsed = JSON.parse(text.get(path));
+    if (!isObj(parsed)) throw new Error(`Mode B Overlay ${advId}: ${path} JSON must be an object`);
+  }
+}
+
+async function verifyS3MotionModeBClosure({ manifest, root, neededMotions, advId }) {
+  const models = isObj(manifest.models) ? Object.entries(manifest.models) : [];
+  if (!models.length) {
+    if (neededMotions.length) throw new Error(`Mode B story ${advId}: neededMotions listed but manifest.models is empty`);
+    return;
+  }
+  const unionCovered = new Set();
+
+  for (const [modelId, rel] of models) {
+    if (typeof rel !== "string" || !rel) continue;
+    const mm = await fetchJson(urlOf(root, rel));
+    if (!isObj(mm) || !isObj(mm.files)) throw new Error(`Mode B story ${advId}: invalid model manifest for ${modelId}`);
+    const prefabPaths = Object.keys(mm.files).filter((p) => p.endsWith(".prefab.json"));
+    const extraPath = typeof mm.prefab === "string" && mm.files[mm.prefab] ? mm.prefab : null;
+    if (extraPath && !prefabPaths.includes(extraPath)) prefabPaths.push(extraPath);
+
+    for (const prefabPath of prefabPaths) {
+      const entry = mm.files[prefabPath];
+      const prefab = await decodeJsonDescriptor(entry, root);
+      const { clips, ids, objs } = prefabParts(prefab);
+      const motionIndex = isObj(entry.motionIndex) ? entry.motionIndex
+        : isObj(prefab.motionIndex) ? prefab.motionIndex
+        : isObj(mm.motionIndex) ? mm.motionIndex : null;
+      const modelScopedNeeded = Array.isArray(mm.neededMotions)
+        ? mm.neededMotions.filter((n) => typeof n === "string" && n)
+        : null;
+      const effectiveNeeded = modelScopedNeeded ?? neededMotions.filter((name) => {
+        if (!motionIndex) return true;
+        return Object.prototype.hasOwnProperty.call(motionIndex, name) || clips.some((c) => c?.clip === name);
+      });
+
+      const assembledClips = new Map(clips.filter(isObj).map((c) => [c.clip, c]));
+      const assembledIds = new Set(ids);
+      const assembledFadeNames = new Set(objs.filter(isObj).map((f) => f.m_Name).filter(Boolean));
+
+      for (const name of effectiveNeeded) {
+        const packDesc = motionIndex && Object.prototype.hasOwnProperty.call(motionIndex, name) ? motionIndex[name] : null;
+        if (packDesc && !assembledClips.has(name)) {
+          const packUrl = urlOf(root, packDesc.asset || packDesc.url || packDesc);
+          const pack = await fetchPoolJson(packUrl);
+          if (!isObj(pack)) throw new Error(`Mode B story ${advId}/${modelId}: motion pack for ${name} is not an object`);
+          const clip = isObj(pack.clip) ? pack.clip : null;
+          if (clip && typeof clip.clip === "string") assembledClips.set(clip.clip, clip);
+          if (isObj(pack.fade)) {
+            if (pack.fade.m_Name) assembledFadeNames.add(pack.fade.m_Name);
+            const fid = pack.instanceId ?? pack.fade.instanceId;
+            if (fid !== undefined) assembledIds.add(fid);
+          }
+        }
+        const hasClip = assembledClips.has(name);
+        const isLoopFadeOnly = !hasClip && name.startsWith("misc_") && assembledFadeNames.has(`${name}.fade`);
+        if (!hasClip && !isLoopFadeOnly) {
+          throw new Error(`Mode B story ${advId}/${modelId}: neededMotions "${name}" is missing from assembled prefab _motionList`);
+        }
+        unionCovered.add(name);
+      }
+
+      for (const [name, clip] of assembledClips) {
+        const iid = clipInstanceId(clip);
+        if (iid !== null && iid !== undefined && iid !== -1 && !assembledIds.has(iid)) {
+          throw new Error(`Mode B story ${advId}/${modelId}: clip ${name} has no fade motion for instance id ${iid}`);
+        }
+      }
+    }
+  }
+
+  // Episode-wide neededMotions (union across characters) must be covered by at least one model's prefab/index.
+  const missingGlobal = neededMotions.filter((name) => !unionCovered.has(name));
+  if (missingGlobal.length) {
+    throw new Error(`Mode B story ${advId}: neededMotions not covered by any model prefab: ${missingGlobal.join(", ")}`);
+  }
+}
+
 // A manifest file entry: a plain asset, or the parts of a large JSON file (`{parts: [[key, asset], ...]}`), rebuilt as
 // the player's AssetStore.fromManifest does.
 async function decodeEntry(entry, root) {
@@ -210,12 +401,16 @@ function wantedFiles(story, manifest) {
 }
 
 async function auditStory({ site, entry, title }) {
+  // Pool thin manifests live under meta/manifests/<region>/ while their relative asset paths are pool-root relative,
+  // so decode them against site.root (the pool root) rather than resolving relative to the meta file URL.
   const manifestUrl = urlOf(site.root, entry.manifest);
-  const { manifest } = await fetchStoryManifest(manifestUrl, { fetch: fetchResponse });
-  if (Number.isSafeInteger(manifest.advId) && manifest.advId !== entry.advId) {
-    throw new Error(`the manifest names story ${manifest.advId}, the index ${entry.advId}`);
+  const manifest = site.pool
+    ? await fetchJson(manifestUrl)
+    : (await fetchStoryManifest(manifestUrl, { fetch: fetchResponse })).manifest;
+  if (!isObj(manifest) || (Number.isSafeInteger(manifest.advId) && manifest.advId !== entry.advId)) {
+    throw new Error(`the manifest names story ${manifest?.advId}, the index ${entry.advId}`);
   }
-  const language = manifest.language || entry.language;
+  const language = manifest.language || entry.language || "ja";
   const group = manifest.languages?.[language];
   if (!group) throw new Error(`no language ${language} in the manifest (${Object.keys(manifest.languages || {}).join(", ")})`);
   const files = { ...manifest.files, ...group.files };
@@ -241,6 +436,20 @@ async function auditStory({ site, entry, title }) {
   const story = JSON.parse(storyText);
   const wanted = wantedFiles(story, manifest);
   await Promise.all([...wanted].map(readText));
+
+  // Mode B closure gate: S3 motion-prefab coverage and Overlay ui/simple + host closure. Runs automatically for
+  // manifests carrying neededMotions; full checks for all models/Overlay hosts run with --verify-mode-b-closure.
+  const neededMotionsRaw = manifest.neededMotions ?? manifest.mediaMap?.neededMotions ?? manifest.s3?.neededMotions;
+  const neededMotions = Array.isArray(neededMotionsRaw)
+    ? [...new Set(neededMotionsRaw.filter((n) => typeof n === "string" && n))]
+    : [];
+  const playbackMode = manifest.playbackMode ?? manifest.story?.playbackMode ?? story.playbackMode ?? entry.playbackMode;
+  if (verifyModeBClosure && playbackMode === 1) {
+    await verifyOverlayModeBClosure({ files, manifest, text, readText, advId: entry.advId });
+  }
+  if (neededMotions.length || verifyModeBClosure) {
+    await verifyS3MotionModeBClosure({ manifest, root: site.root, neededMotions, advId: entry.advId });
+  }
 
   // An Overlay episode with a home spot host loads its spot scene, room mesh and room shaders; the first Spine skeleton
   // is read for its format even without a Spine runtime (the runtime is absent in the audit, so no atlas is loaded).
@@ -313,14 +522,20 @@ async function auditStory({ site, entry, title }) {
 
 const selected = [];
 for (const site of sites) {
-  const index = await fetchJson(urlOf(site.root, "stories.json"));
+  const indexFile = site.pool ? `meta/pool-ready-${site.server}.json` : "stories.json";
+  const index = await fetchJson(urlOf(site.root, indexFile));
   const entries = Array.isArray(index.stories) ? index.stories : [];
-  for (const entry of entries) {
-    if (!Number.isSafeInteger(entry.advId) || typeof entry.manifest !== "string") continue;
-    if (mode === "adv" && entry.playbackMode !== 0) continue;
-    if (mode === "overlay" && entry.playbackMode !== 1) continue;
+  for (const rawEntry of entries) {
+    if (!Number.isSafeInteger(rawEntry.advId) || rawEntry.advId <= 0) continue;
+    const entry = site.pool
+      ? { ...rawEntry, manifest: `meta/manifests/${site.server}/${rawEntry.advId}.json` }
+      : rawEntry;
+    if (typeof entry.manifest !== "string") continue;
+    const playbackMode = site.pool ? (entry.playbackMode ?? 0) : entry.playbackMode;
+    if (mode === "adv" && playbackMode !== 0) continue;
+    if (mode === "overlay" && playbackMode !== 1) continue;
     if (onlyIds.size && !onlyIds.has(entry.advId)) continue;
-    const title = entry.titles?.[entry.language] || entry.titles?.ja || `ADV ${entry.advId}`;
+    const title = entry.titles?.[entry.language] || entry.titles?.ja || entry.title || `ADV ${entry.advId}`;
     selected.push({ site, entry, title });
   }
 }

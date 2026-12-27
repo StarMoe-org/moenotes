@@ -1,6 +1,19 @@
-import { describe, expect, mock, test } from "bun:test";
-import { createMusicDataLoader, fetchMusicReplayResource, MUSIC_DATA_CACHE_TTL_MS, MUSIC_DATA_FORMAT } from "../src/lib/chart-data/client";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  createMusicDataLoader,
+  createMusicFactsLoader,
+  createMusicMetricsLoader,
+  fetchMusicReplayResource,
+  MUSIC_DATA_CACHE_TTL_MS,
+  MUSIC_DATA_FORMAT,
+  MUSIC_FACTS_FORMAT,
+  MUSIC_MASTER_FORMAT,
+  MUSIC_METRICS_FORMAT,
+  MusicDataError,
+  parseMusicMaster,
+} from "../src/lib/chart-data/client";
 import type { AssetCacheEntry } from "../src/lib/cache/asset-cache";
+import { assetConfig } from "../src/config/assets";
 
 const SOURCE_A = "https://a.invalid/music-data/music-data.json";
 const SOURCE_B = "https://b.invalid/music-data/music-data.json";
@@ -273,5 +286,300 @@ describe("replay runtime resources", () => {
       await expect(fetchMusicReplayResource(url)).rejects.toThrow("HTTP 404");
       expect(urls).toHaveLength(1);
     } finally { globalThis.fetch = saved; }
+  });
+});
+
+// ---------------------------------------------------------------- M5 compact dual-read loaders
+
+const sha256Of = async (text: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+
+function compactFixtures() {
+  const facts = {
+    format: MUSIC_FACTS_FORMAT, power: 300000, plainKind: 0,
+    bonus: [[[250, 190, 160, 100, 100]]],
+    provenance: { deck: { name: "ournotes-deck" }, exporter: { name: "nnnotes", version: "0.2.7" } },
+    songs: [[100001, 120000, [1], 1, 0, [1, 2, 3], "j1", [[
+      10000100, 3, 29, 29, 700, [600, 30, 40, 28, 2], [180, 175, 180], [[0, 180]],
+      5000, 95000, 96000, 97000, [10000], [[8000, 16000]],
+      [2, 3, 40, null, null, 1, 0],
+      [[450000, 10], 460000, [0.1, 0.2], [[1000, 1000, 200, 200, 50, 40, [0, 0]]], null],
+      [380000, [0.1, 0.2]],
+    ]]]],
+  };
+  const master = {
+    format: MUSIC_MASTER_FORMAT,
+    songs: [{ id: 100001, title: { en: "Song 1" }, ruby: null, phonetic: null, lyricist: null, composer: null, arranger: null, bandName: null, scoreRanks: [] }],
+    bands: [{ id: 1, name: { en: "Band 1" }, mainColor: "#123456" }],
+    characters: [],
+    gekisouCatalog: { skills: [], supportSkills: [], members: [], snaps: [] },
+  };
+  const metrics = { format: MUSIC_METRICS_FORMAT, songs: [[100001, [1, 2, 3], [[10000100, 3, 120000, 180, 175, 180, 700, 7.3, 0.5, 4.1, 24.0, 40, 0.5, 12.3]]]] };
+  const legacy = { format: MUSIC_DATA_FORMAT, songs: [{ id: 1, charts: [] }], provenance: { region: "tw", master: { version: "legacy-mv" }, deck: { commit: "legacy-dc" } } };
+  return { facts, master, metrics, legacy };
+}
+
+/** In-memory static server for compact dual-read tests with URL call log and optional per-URL body overrides. */
+async function compactEnv(site = "https://data.example.invalid/music/zh-cn") {
+  const { facts, master, metrics, legacy } = compactFixtures();
+  const bodies: Record<string, string> = { facts: JSON.stringify(facts), master: JSON.stringify(master), metrics: JSON.stringify(metrics), legacy: JSON.stringify(legacy) };
+  const encode = (s: string) => new TextEncoder().encode(s);
+  const realShared = `${new URL("../", `${site}/`).href.replace(/\/$/, "")}/shared`;
+  const urls = {
+    build: `${site}/build.json`,
+    facts: `${realShared}/music-facts-test.json`,
+    master: `${realShared}/music-master-test.json`,
+    metrics: `${realShared}/music-metrics-test.json`,
+    legacy: `${site}/music-data.json`,
+  };
+  const buildDoc: Record<string, unknown> = {
+    format: "moenotes.music-data-build/1", file: "music-data.json",
+    replay: { format: "nnnotes.replay-manifest/1", manifestUrl: "replay/abc/manifest.json", sha256: "b".repeat(64), charts: 1 },
+    provenance: { region: "tw", client: { versionName: "1.3.1" }, masterVersion: "mv-1", deckCommit: "dc-1" },
+    facts: { file: "../shared/music-facts-test.json" },
+    master: { file: "../shared/music-master-test.json" },
+    metrics: { file: "../shared/music-metrics-test.json" },
+  };
+
+  const files = new Map<string, string>([
+    [urls.legacy, bodies.legacy!],
+    [urls.facts, bodies.facts!],
+    [urls.master, bodies.master!],
+    [urls.metrics, bodies.metrics!],
+  ]);
+  // Set real byte/sha integrity in pointers by default.
+  for (const [key, ptrName] of [["facts", "facts"], ["master", "master"], ["metrics", "metrics"]] as const) {
+    const text = files.get(urls[key as keyof typeof urls])!;
+    (buildDoc[ptrName] as Record<string, unknown>).sha256 = await sha256Of(text);
+    (buildDoc[ptrName] as Record<string, unknown>).bytes = encode(text).byteLength;
+  }
+  files.set(urls.build, JSON.stringify(buildDoc));
+
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const overrides: Record<string, (callIndexForUrl: number) => Response | Promise<Response>> = {};
+  const counts = new Map<string, number>();
+  const fetch = mock(async (rawUrl: string, init: RequestInit) => {
+    calls.push({ url: rawUrl, init });
+    const baseCount = (counts.get(rawUrl) ?? 0);
+    counts.set(rawUrl, baseCount + 1);
+    // Count retries with _read= against base URL too.
+    const u = new URL(rawUrl);
+    u.searchParams.delete("_read");
+    const cleanUrl = u.href;
+    const idx = (counts.get(`clean:${cleanUrl}`) ?? 0);
+    counts.set(`clean:${cleanUrl}`, idx + 1);
+    if (overrides[cleanUrl]) return overrides[cleanUrl](idx);
+    const body = files.get(cleanUrl);
+    if (body === undefined) return new Response("missing", { status: 404 });
+    return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+  });
+  const get = mock(async (_key: string) => null as AssetCacheEntry | null);
+  const set = mock(async (_entry: AssetCacheEntry) => undefined);
+  const del = mock(async (_key: string) => undefined);
+  const deps = { fetch, get, set, delete: del, now: () => 10_000, bypass: () => false };
+  return { urls, files, buildDoc, overrides, deps, fetch, get, set, calls };
+}
+
+afterEach(() => {
+  delete process.env.PUBLIC_MUSIC_DATA_CONTRACT;
+});
+
+describe("music compact dual-read loaders (M5)", () => {
+  test("validateMusicData allows MUSIC_FACTS_FORMAT via legacy loader", async () => {
+    const deps = { fetch: async () => new Response(JSON.stringify({ format: MUSIC_FACTS_FORMAT, songs: [] })), get: async () => null, set: async () => {}, delete: async () => {}, now: () => 0, bypass: () => false };
+    const load = createMusicDataLoader(deps);
+    expect((await load("https://a.invalid/music-facts.json")).format).toBe(MUSIC_FACTS_FORMAT);
+  });
+
+  test("createMusicFactsLoader happy path assembles atomically with isolated cache namespaces and memoized identity", async () => {
+    const env = await compactEnv();
+    const loadView = createMusicFactsLoader(env.deps);
+    const first = await loadView(undefined, "https://data.example.invalid/music/zh-cn");
+    expect(first.format).toBe(MUSIC_FACTS_FORMAT);
+    expect(first.provenance).toMatchObject({ region: "tw", master: { version: "mv-1" }, deck: { commit: "dc-1" } });
+    expect(first.replay?.manifestUrl).toBe("https://data.example.invalid/music/zh-cn/replay/abc/manifest.json");
+    expect(first.songs?.[0]?.title?.en).toBe("Song 1");
+    expect(first.songs?.[0]?.charts?.[0]?.deck?.expectation?.weights?.[0]).toEqual([[0.1, 0], [0.2, 0]]);
+    const again = await loadView(undefined, "https://data.example.invalid/music/zh-cn");
+    expect(again).toBe(first);
+
+    const getKeys = env.get.mock.calls.map(([k]) => k);
+    expect(getKeys.some((k) => k.startsWith(`chart-data:${MUSIC_FACTS_FORMAT}:`))).toBe(true);
+    expect(getKeys.some((k) => k.startsWith(`chart-data:${MUSIC_MASTER_FORMAT}:`))).toBe(true);
+    expect(getKeys.some((k) => k.startsWith(`chart-data:${MUSIC_DATA_FORMAT}:`))).toBe(false);
+    // Legacy music-data.json was never fetched.
+    expect(env.calls.map((c) => c.url)).not.toContain(env.urls.legacy);
+  });
+
+  test("shared facts/master URLs are fetched once across concurrent readers of two language sites, and build.json dedups with metrics loader", async () => {
+    const envA = await compactEnv("https://data.example.invalid/music/zh-cn");
+    const envB = await compactEnv("https://data.example.invalid/music/en-us");
+    // Both sites share the exact same shared compact URLs under ../shared/.
+    expect(envB.urls.facts).toBe(envA.urls.facts);
+    expect(envB.urls.master).toBe(envA.urls.master);
+    envB.files.clear();
+    envB.files.set(envA.urls.build, JSON.stringify({ ...envB.buildDoc, facts: { file: envA.urls.facts }, master: { file: envA.urls.master }, metrics: { file: envA.urls.metrics } }));
+    envB.files.set(envB.urls.build, JSON.stringify({ ...envB.buildDoc, facts: { file: envA.urls.facts }, master: { file: envA.urls.master }, metrics: { file: envA.urls.metrics } }));
+    envB.files.set(envA.urls.facts, JSON.stringify(compactFixtures().facts));
+    envB.files.set(envA.urls.master, JSON.stringify(compactFixtures().master));
+    envB.files.set(envA.urls.metrics, JSON.stringify(compactFixtures().metrics));
+
+    const calls: string[] = [];
+    const allFiles = new Map<string, string>([
+      ...envA.files, ...envB.files,
+    ]);
+    const fetch = mock(async (url: string, _init: RequestInit) => {
+      calls.push(url);
+      const body = allFiles.get(url);
+      return body !== undefined ? new Response(body) : new Response("missing", { status: 404 });
+    });
+    const deps = { ...envA.deps, fetch };
+    const buildCache = { inFlight: new Map(), cached: new Map() };
+    const viewLoader = createMusicFactsLoader({ ...deps, buildCache });
+    const metricsLoader = createMusicMetricsLoader({ ...deps, buildCache });
+
+    const [a, b, m] = await Promise.all([
+      viewLoader(undefined, "https://data.example.invalid/music/zh-cn"),
+      viewLoader(undefined, "https://data.example.invalid/music/en-us"),
+      metricsLoader(undefined, "https://data.example.invalid/music/zh-cn"),
+    ]);
+    // Per-site build.json differs (relative replay base), so assembled views differ by manifestUrl, but shared downloads happen once.
+    expect(a.format).toBe(MUSIC_FACTS_FORMAT);
+    expect(b.format).toBe(MUSIC_FACTS_FORMAT);
+    expect(await viewLoader(undefined, "https://data.example.invalid/music/zh-cn")).toBe(a); // memoized per (facts, master, build)
+    expect(m.format).toBe(MUSIC_METRICS_FORMAT);
+    expect(calls.filter((u) => u === envA.urls.facts)).toHaveLength(1);
+    expect(calls.filter((u) => u === envA.urls.master)).toHaveLength(1);
+    expect(calls.filter((u) => u === envA.urls.build)).toHaveLength(1); // shared buildCache + in-flight dedup
+    expect(calls.filter((u) => u === envA.urls.metrics)).toHaveLength(1);
+  });
+
+  test("build.json 404, missing facts/master pointers or missing snapshot provenance fall back cleanly to legacy music-data.json", async () => {
+    for (const mode of ["build-404", "no-facts", "no-master", "no-provenance", "no-master-version"] as const) {
+      const env = await compactEnv();
+      const site = "https://data.example.invalid/music/zh-cn";
+      if (mode === "build-404") {
+        env.files.delete(env.urls.build);
+      } else {
+        const b = structuredClone(env.buildDoc) as Record<string, any>;
+        if (mode === "no-facts") delete b.facts;
+        if (mode === "no-master") delete b.master;
+        if (mode === "no-provenance") delete b.provenance;
+        if (mode === "no-master-version") delete b.provenance.masterVersion;
+        env.files.set(env.urls.build, JSON.stringify(b));
+      }
+      const loadView = createMusicFactsLoader(env.deps);
+      const data = await loadView(undefined, site);
+      expect(data.format).toBe(MUSIC_DATA_FORMAT);
+      expect(env.calls.map((c) => c.url)).toContain(env.urls.legacy);
+      expect(env.calls.map((c) => c.url)).not.toContain(env.urls.facts);
+    }
+  });
+
+  test("compact facts 404 falls back to legacy; corrupt compact retries once past edge cache then throws MusicDataError without mixing legacy", async () => {
+    // 404 on compact facts URL -> clean legacy fallback.
+    const env404 = await compactEnv();
+    env404.files.delete(env404.urls.facts);
+    const legacyData = await createMusicFactsLoader(env404.deps)(undefined, "https://data.example.invalid/music/zh-cn");
+    expect(legacyData.format).toBe(MUSIC_DATA_FORMAT);
+
+    // Corrupt first response (200 but broken facts), clean second response via pastEdgeCache -> succeeds on retry.
+    const envRetry = await compactEnv();
+    const goodFacts = envRetry.files.get(envRetry.urls.facts)!;
+    envRetry.overrides[envRetry.urls.facts] = (idx) => new Response(idx === 0 ? JSON.stringify({ format: MUSIC_FACTS_FORMAT, power: 300000, plainKind: -5, bonus: [], songs: [] }) : goodFacts);
+    const recovered = await createMusicFactsLoader(envRetry.deps)(undefined, "https://data.example.invalid/music/zh-cn");
+    expect(recovered.format).toBe(MUSIC_FACTS_FORMAT);
+    const factsRequests = envRetry.calls.map((c) => c.url).filter((u) => u === envRetry.urls.facts || u.startsWith(`${envRetry.urls.facts}?`));
+    expect(factsRequests).toHaveLength(2);
+    expect(factsRequests[1]).toContain("_read=");
+
+    // Corrupt on both attempts -> MusicDataError, legacy music-data.json NOT fetched (no half-new/half-old mixing).
+    const envBad = await compactEnv();
+    envBad.overrides[envBad.urls.facts] = () => new Response("{broken json", { status: 200 });
+    const loadBad = createMusicFactsLoader(envBad.deps);
+    await expect(loadBad(undefined, "https://data.example.invalid/music/zh-cn")).rejects.toThrow(MusicDataError);
+    const badRequests = envBad.calls.map((c) => c.url).filter((u) => u === envBad.urls.facts || u.startsWith(`${envBad.urls.facts}?`));
+    expect(badRequests).toHaveLength(2);
+    expect(envBad.calls.map((c) => c.url)).not.toContain(envBad.urls.legacy);
+  });
+
+  test("pointer sha256/bytes mismatch is treated as corruption (retried past edge, then fails)", async () => {
+    const env = await compactEnv();
+    env.overrides[env.urls.facts] = () => new Response(JSON.stringify({ ...compactFixtures().facts, plainKind: 3 }), { status: 200 });
+    await expect(createMusicFactsLoader(env.deps)(undefined, "https://data.example.invalid/music/zh-cn")).rejects.toThrow(MusicDataError);
+    const factsRequests = env.calls.map((c) => c.url).filter((u) => u.includes("music-facts-test.json"));
+    expect(factsRequests).toHaveLength(2);
+  });
+
+  test("PUBLIC_MUSIC_DATA_CONTRACT=legacy forces legacy music-data.json for both facts and metrics loaders", async () => {
+    process.env.PUBLIC_MUSIC_DATA_CONTRACT = "legacy";
+    const env = await compactEnv();
+    const site = "https://data.example.invalid/music/zh-cn";
+    const factsView = await createMusicFactsLoader(env.deps)(undefined, site);
+    expect(factsView.format).toBe(MUSIC_DATA_FORMAT);
+    const metricsView = await createMusicMetricsLoader(env.deps)(undefined, site);
+    expect(metricsView.format).toBe(MUSIC_DATA_FORMAT);
+    const requested = env.calls.map((c) => c.url);
+    expect(requested.length).toBe(2);
+    expect(requested.every((u) => u === env.urls.legacy)).toBe(true); // never touches build.json
+  });
+
+  test("createMusicMetricsLoader reads build.json metrics pointer with metrics namespace, and falls back cleanly without pointer", async () => {
+    const env = await compactEnv();
+    const site = "https://data.example.invalid/music/zh-cn";
+    const loadMetrics = createMusicMetricsLoader(env.deps);
+    const m = await loadMetrics(undefined, site);
+    expect(m.format).toBe(MUSIC_METRICS_FORMAT);
+    expect(env.get.mock.calls.some(([k]) => k.startsWith(`chart-data:${MUSIC_METRICS_FORMAT}:`))).toBe(true);
+
+    const envNoPtr = await compactEnv();
+    const b = { ...envNoPtr.buildDoc } as Record<string, unknown>;
+    delete b.metrics;
+    envNoPtr.files.set(envNoPtr.urls.build, JSON.stringify(b));
+    const fallback = await createMusicMetricsLoader(envNoPtr.deps)(undefined, site);
+    expect(fallback.format).toBe(MUSIC_DATA_FORMAT);
+
+    // Corrupt metrics twice -> MusicDataError, no legacy fallback mixing.
+    const envBad = await compactEnv();
+    envBad.overrides[envBad.urls.metrics] = () => new Response(JSON.stringify({ format: "wrong/1", songs: [] }));
+    await expect(createMusicMetricsLoader(envBad.deps)(undefined, site)).rejects.toThrow(MusicDataError);
+    expect(envBad.calls.map((c) => c.url)).not.toContain(envBad.urls.legacy);
+  });
+
+  test("isReleaseResource and redirect:no-follow (error) are enforced under releaseRoot, and replay manifest outside release is rejected", async () => {
+    const releaseRoot = "https://cdn.example.invalid/versions/v1";
+    const previous = assetConfig.releaseRoot;
+    Object.assign(assetConfig, { releaseRoot });
+    try {
+      const site = `${releaseRoot}/music/zh-cn`;
+      const env = await compactEnv(site);
+      const data = await createMusicFactsLoader(env.deps)(undefined, site);
+      expect(data.format).toBe(MUSIC_FACTS_FORMAT);
+      for (const call of env.calls) {
+        expect(call.init.redirect).toBe("error");
+        if (call.url === env.urls.build) expect(call.init.cache).toBe("no-cache");
+      }
+
+      // Pointer outside releaseRoot must be refused before fetching it.
+      const envOutside = await compactEnv(site);
+      const b = structuredClone(envOutside.buildDoc) as Record<string, any>;
+      b.facts = { file: "https://evil.example.invalid/facts.json" };
+      envOutside.files.set(envOutside.urls.build, JSON.stringify(b));
+      await expect(createMusicFactsLoader(envOutside.deps)(undefined, site)).rejects.toThrow(/outside the configured release/);
+      expect(envOutside.calls.map((c) => c.url).some((u) => u.includes("evil.example.invalid"))).toBe(false);
+
+      // Replay manifest URL outside releaseRoot is refused too.
+      const envReplay = await compactEnv(site);
+      const rb = structuredClone(envReplay.buildDoc) as Record<string, any>;
+      rb.replay = { ...rb.replay, manifestUrl: "https://evil.example.invalid/replay/manifest.json" };
+      envReplay.files.set(envReplay.urls.build, JSON.stringify(rb));
+      await expect(createMusicFactsLoader(envReplay.deps)(undefined, site)).rejects.toThrow(/outside the configured release/);
+    } finally {
+      Object.assign(assetConfig, { releaseRoot: previous });
+    }
+  });
+
+  test("parseMusicMaster is exported and validates music-master sidecars", () => {
+    expect(parseMusicMaster(compactFixtures().master).format).toBe(MUSIC_MASTER_FORMAT);
   });
 });

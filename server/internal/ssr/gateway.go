@@ -245,8 +245,6 @@ func isBypassCacheRequest(r *http.Request) bool {
 
 func readOnlyEndpointTTL(p string) (time.Duration, bool) {
 	switch {
-	case p == "/api/v1/story-site/index":
-		return 30 * time.Second, true
 	case p == "/search-index.json",
 		p == "/band-item-upgrades.json",
 		p == "/character-voices.json",

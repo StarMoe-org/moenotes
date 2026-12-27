@@ -1,4 +1,4 @@
-import { assetConfig, deckEngine } from "@/config/assets";
+import { assetConfig, deckEngine, isReleaseResource, musicDataSiteFor } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
 import { createMusicDataLoader, MusicDataError } from "@/lib/chart-data/client";
@@ -132,12 +132,17 @@ export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-interface Transport { fetch: NonNullable<DeckRuntimeSourceOptions["fetch"]>; signal: AbortSignal | undefined }
+interface Transport {
+  fetch: NonNullable<DeckRuntimeSourceOptions["fetch"]>;
+  signal: AbortSignal | undefined;
+  /** Cache the resolved build.json document briefly (production default fetch only; custom test/build fetchers coalesce in-flight). */
+  cacheResolvedBuild?: boolean;
+}
 
 async function download(url: string, transport: Transport, init: RequestInit = {}): Promise<ArrayBuffer> {
   const { signal } = transport;
   let response: Response;
-  try { response = await transport.fetch(url, { ...init, credentials: "omit", ...(signal ? { signal } : {}) }); }
+  try { response = await transport.fetch(url, { ...init, credentials: "omit", ...(assetConfig.releaseRoot ? { redirect: "error" } : {}), ...(signal ? { signal } : {}) }); }
   catch (error) { if (signal?.aborted) throw error; throw new DeckRuntimeSourceError("network", `${url}: ${message(error)}`); }
   if (!response.ok) throw new DeckRuntimeSourceError("network", `${url}: HTTP ${response.status}`, response.status);
   try { return await response.arrayBuffer(); }
@@ -169,7 +174,9 @@ function replayReference(value: unknown, label: string): { manifestUrl: string; 
 function fileEntry(value: unknown, base: string | undefined, label: string): DeckRuntimeFile {
   if (!record(value) || typeof value.url !== "string" || !value.url || typeof value.sha256 !== "string" || !HEX64.test(value.sha256)
     || !Number.isSafeInteger(value.bytes) || (value.bytes as number) < 1) throw new DeckRuntimeSourceError("format", `${label}: invalid file entry`);
-  return { url: new URL(value.url, base).href, sha256: value.sha256, bytes: value.bytes as number };
+  const url = new URL(value.url, base).href;
+  if (base && isReleaseResource(base) && !isReleaseResource(url)) throw new DeckRuntimeSourceError("format", `${label}: outside the configured release`);
+  return { url, sha256: value.sha256, bytes: value.bytes as number };
 }
 
 function engineModel(value: unknown, label: string): DeckEngineModel {
@@ -211,27 +218,99 @@ async function overrideEngine(override: string | DeckEngineOverride, transport: 
   return { model: descriptor.model === undefined ? null : engineModel(descriptor.model, "engine override"), js, wasm, build };
 }
 
+// Coalesce build.json downloads without binding the shared HTTP request to one caller's AbortSignal:
+// React Strict Mode mount 1 aborting must not cancel build.json into a red (cancelled) request before mount 2.
+// Production callers (default fetch) also share a short TTL cache so tab switches/remounts don't re-download build.json.
+const BUILD_DOCUMENT_TTL_MS = 5 * 60_000;
+const BUILD_MISSING_TTL_MS = 60_000;
+const buildDownloadCache = new WeakMap<
+  NonNullable<DeckRuntimeSourceOptions["fetch"]>,
+  Map<string, { expiresAt: number; promise: Promise<ArrayBuffer | null> }>
+>();
+
+function loadBuildDocument(buildUrl: string, transport: Transport): Promise<ArrayBuffer | null> {
+  let byUrl = buildDownloadCache.get(transport.fetch);
+  if (!byUrl) {
+    byUrl = new Map();
+    buildDownloadCache.set(transport.fetch, byUrl);
+  }
+  const existing = byUrl.get(buildUrl);
+  if (existing && (!transport.cacheResolvedBuild || existing.expiresAt > Date.now())) return existing.promise;
+  const sharedTransport: Transport = { fetch: transport.fetch, signal: undefined };
+  const promise = (async () => {
+    try {
+      return await download(buildUrl, sharedTransport, { cache: "no-cache", headers: { Accept: "application/json" } });
+    } catch (error) {
+      if (error instanceof DeckRuntimeSourceError && error.status === 404) return null;
+      throw error;
+    }
+  })();
+  const entry = { expiresAt: 0, promise };
+  byUrl.set(buildUrl, entry);
+  promise.then(
+    (value) => {
+      if (byUrl.get(buildUrl) !== entry) return;
+      if (!transport.cacheResolvedBuild) byUrl.delete(buildUrl);
+      else entry.expiresAt = Date.now() + (value === null ? BUILD_MISSING_TTL_MS : BUILD_DOCUMENT_TTL_MS);
+    },
+    () => {
+      if (byUrl.get(buildUrl) === entry) byUrl.delete(buildUrl);
+    },
+  );
+  return promise;
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    // Keep the shared download's eventual rejection handled even after this caller has already aborted.
+    void promise.catch(() => undefined);
+    return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => { cleanup(); reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then((value) => { cleanup(); resolve(value); }, (error: unknown) => { cleanup(); reject(error); });
+  });
+}
+
 /** `build.json` is uploaded last, so its `replay` names a complete manifest; older files carry it in `music-data.json` only. */
 async function replayPointer(site: URL, transport: Transport, loadMusicData: NonNullable<DeckRuntimeSourceOptions["loadMusicData"]>) {
   const buildUrl = new URL("build.json", site).href;
-  let build: ArrayBuffer | null = null;
-  try { build = await download(buildUrl, transport, { cache: "no-cache", headers: { Accept: "application/json" } }); }
-  catch (error) { if (!(error instanceof DeckRuntimeSourceError && error.status === 404)) throw error; }
+  const build = await raceWithSignal(loadBuildDocument(buildUrl, transport), transport.signal);
   if (build) {
     const value = parseJson(build, "build.json");
     if (!record(value)) throw new DeckRuntimeSourceError("format", "build.json: not an object");
     if (value.replay !== undefined && value.replay !== null) return { kind: "build" as const, url: buildUrl, reference: replayReference(value.replay, "build.json") };
   }
   const musicDataUrl = new URL("music-data.json", site).href;
-  let data: MusicData;
+  let data: MusicData | null = null;
   try { data = await loadMusicData(musicDataUrl, transport.signal); }
   catch (error) {
     if (transport.signal?.aborted) throw error;
-    const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
-    throw new DeckRuntimeSourceError(network ? "network" : "format", `${musicDataUrl}: ${message(error)}`);
+    // A missing music-data.json (compact-only standalone site) falls through to music-facts.json.
+    if (!(error instanceof MusicDataError && /HTTP 404\b/.test(error.message))) {
+      const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
+      throw new DeckRuntimeSourceError(network ? "network" : "format", `${musicDataUrl}: ${message(error)}`);
+    }
   }
-  if (data.replay === undefined || data.replay === null) return null;
-  return { kind: "music-data" as const, url: musicDataUrl, reference: replayReference(data.replay, "music-data.json") };
+  if (data && data.replay !== undefined && data.replay !== null) {
+    return { kind: "music-data" as const, url: musicDataUrl, reference: replayReference(data.replay, "music-data.json") };
+  }
+  const factsUrl = new URL("music-facts.json", site).href;
+  let factsData: MusicData | null = null;
+  try { factsData = await loadMusicData(factsUrl, transport.signal); }
+  catch (error) {
+    if (transport.signal?.aborted) throw error;
+    if (error instanceof MusicDataError && /HTTP 404\b/.test(error.message)) return null;
+    const network = error instanceof TypeError || error instanceof MusicDataError && /HTTP \d+/.test(error.message);
+    throw new DeckRuntimeSourceError(network ? "network" : "format", `${factsUrl}: ${message(error)}`);
+  }
+  if (factsData && factsData.replay !== undefined && factsData.replay !== null) {
+    return { kind: "music-data" as const, url: factsUrl, reference: replayReference(factsData.replay, "music-facts.json") };
+  }
+  return null;
 }
 
 /**
@@ -244,14 +323,21 @@ export async function resolveDeckRuntime(server: GameServer, options: DeckRuntim
   const override = options.engineOverride === undefined ? assetConfig.deck.recommendEngine : options.engineOverride;
   const sites = options.sites ?? (override === "ournotes-deck"
     ? { intl: `${LOCAL_DECK_ROOT}/intl`, jp: `${LOCAL_DECK_ROOT}/jp` }
-    : { intl: assetConfig.musicDataSite, jp: assetConfig.musicDataSiteJp });
-  const transport: Transport = { fetch: options.fetch ?? ((url, init) => getNativeFetch()(url, init)), signal: options.signal };
+    : { intl: musicDataSiteFor(server), jp: assetConfig.musicDataSiteJp });
+  const transport: Transport = {
+    fetch: options.fetch ?? getNativeFetch(),
+    signal: options.signal,
+    cacheResolvedBuild: options.fetch === undefined,
+  };
   try {
     const site = new URL(`${sites[deckServer].replace(/\/+$/, "")}/`, pageBase());
     const pointer = await replayPointer(site, transport, options.loadMusicData ?? sharedMusicData);
     if (!pointer) throw new DeckRuntimeUnavailable("no-replay", `${site.href}: neither build.json nor music-data.json names a replay manifest`);
     const manifestUrl = new URL(pointer.reference.manifestUrl, pointer.url).href;
-    const manifest = parseJson(await verified(manifestUrl, pointer.reference, transport), "replay manifest");
+    if (isReleaseResource(pointer.url) && !isReleaseResource(manifestUrl)) throw new DeckRuntimeSourceError("format", "Replay manifest is outside the configured release");
+    // Decouple the shared manifest download from one caller's abort too; the caller still leaves early via raceWithSignal.
+    const sharedTransport: Transport = { fetch: transport.fetch, signal: undefined };
+    const manifest = parseJson(await raceWithSignal(verified(manifestUrl, pointer.reference, sharedTransport), transport.signal), "replay manifest");
     if (!record(manifest) || manifest.format !== REPLAY_MANIFEST_FORMAT) throw new DeckRuntimeSourceError("format", `${manifestUrl}: unsupported manifest format`);
     if (manifest.deckData === undefined) throw new DeckRuntimeUnavailable("no-deck-data", `${manifestUrl}: no deckData`);
     if (!record(manifest.deckData) || manifest.deckData.format !== DECK_DATA_FORMAT) throw new DeckRuntimeSourceError("format", `${manifestUrl}: deckData of an unsupported format`);

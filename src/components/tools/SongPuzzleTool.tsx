@@ -63,9 +63,9 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
   const { showSpoiler, now } = useSpoilerSetting();
   const [retry, setRetry] = useState(0);
 
-  const loadIndex = useCallback(() => {
+  const loadIndex = useCallback((force = false) => {
     setIndexError(null);
-    fetchPuzzleIndex()
+    fetchPuzzleIndex(force ? { force: true } : undefined)
       .then((items) => {
         setPuzzleIndex(items);
         setIndexLoaded(true);
@@ -249,7 +249,7 @@ export default function SongPuzzleTool({ locale, songs: allSongs }: Props) {
     return (
       <div className="paper flex flex-col items-center justify-center gap-2 p-4 text-center" role="alert">
         <p className="text-sm text-muted">{indexError}</p>
-        <Button variant="contained" onClick={loadIndex}>
+        <Button variant="contained" onClick={() => loadIndex(true)}>
           {t(locale, "songPuzzle.retry")}
         </Button>
       </div>

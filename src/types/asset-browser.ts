@@ -64,6 +64,13 @@ export interface BundleContent {
   path_id: string | null;
   bundle_id: string;
   bundle_key: string;
+  published?: {
+    url: string;
+    bytes: number;
+    media_type: string;
+    sha256: string;
+    dependencies: string[];
+  };
 }
 
 export interface BundleContentPage extends AssetBrowserPage {

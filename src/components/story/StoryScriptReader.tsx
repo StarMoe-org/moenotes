@@ -4,6 +4,18 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import type { ParsedStoryScript, StoryLine, StoryVideo } from "@/lib/story/parser";
+import {
+  createStoryAudioPackResolver,
+  type StoryAudioPackProgress,
+  type StoryAudioPackResolver,
+} from "@/lib/story/audio-pack";
+import StoryAudioPackProgressBar from "./StoryAudioPackProgressBar";
+import { isDirectStoryPoolEnabled } from "@/lib/story/pool-direct";
+import {
+  isStoryPoolReaderMediaActive,
+  loadStoryPoolReaderImages,
+  storyReaderPreloadVoiceUrls,
+} from "@/lib/story/pool-media";
 import type { RawStoryCharacter } from "@/lib/story/data";
 import type { RawText } from "@/lib/cards/data";
 import { getCharacterFaceIconUrl } from "@/lib/cards/assets";
@@ -117,15 +129,19 @@ function cueLineAt(lines: StoryLine[], clipLines: number[], time: number): numbe
   });
 }
 
-export default function StoryScriptReader({ locale, script: neutralScript, characters, texts, layer, renderHeader }: {
+export default function StoryScriptReader({ locale, script: neutralScript, characters, texts, layer, renderHeader, advId, region }: {
   locale: AppLocale;
   script: ParsedStoryScript;
   characters: RawStoryCharacter[];
   texts: RawText[];
   layer: "page" | "modal";
   renderHeader?: (controls: ReactNode) => ReactNode;
+  advId?: number;
+  region?: string;
 }) {
   const { server } = useContentServerScope();
+  const poolRegion = (region ?? server) === "jp" ? "jp" : "tw";
+  const poolMediaActive = isStoryPoolReaderMediaActive(advId);
   const script = useMemo(() => moveReleaseUrls(neutralScript, server), [neutralScript, server]);
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -133,6 +149,8 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showBackgrounds, setShowBackgrounds] = useState(false);
   const [drivingClip, setDrivingClip] = useState<number | null>(null);
+  const [poolImageUrls, setPoolImageUrls] = useState<Record<string, string>>({});
+  const [packDownload, setPackDownload] = useState<StoryAudioPackProgress | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRefs = useRef(new Map<number, HTMLVideoElement>());
@@ -142,6 +160,11 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const isPlayingRef = useRef(false);
   const scriptRef = useRef<ParsedStoryScript>(script);
   const drivingClipRef = useRef<number | null>(null);
+  const audioPackResolverRef = useRef<StoryAudioPackResolver | null>(null);
+  const packDownloadRef = useRef(false);
+  const autoplayAbortRef = useRef<AbortController | null>(null);
+  const voiceAbortRef = useRef<AbortController | null>(null);
+  const playSeqRef = useRef(0);
 
   const blocks = useMemo(() => buildBlocks(script), [script]);
   const lineBackgrounds = useMemo(() => backgroundsOfLines(script), [script]);
@@ -186,12 +209,69 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       isPlayingRef.current = false;
       activeLineIndexRef.current = null;
       drivingClipRef.current = null;
+      playSeqRef.current += 1;
+      autoplayAbortRef.current?.abort();
+      autoplayAbortRef.current = null;
+      voiceAbortRef.current?.abort();
+      voiceAbortRef.current = null;
       if (audioRef.current) {
         audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
       }
       for (const video of videos.values()) video.pause();
     };
   }, []);
+
+  useEffect(() => {
+    audioPackResolverRef.current?.dispose();
+    audioPackResolverRef.current = null;
+    if (!advId || !isDirectStoryPoolEnabled()) return;
+    const resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
+    audioPackResolverRef.current = resolver;
+    return () => {
+      playSeqRef.current += 1;
+      voiceAbortRef.current?.abort();
+      voiceAbortRef.current = null;
+      autoplayAbortRef.current?.abort();
+      autoplayAbortRef.current = null;
+      packDownloadRef.current = false;
+      setPackDownload(null);
+      if (audioPackResolverRef.current === resolver) audioPackResolverRef.current = null;
+      resolver.dispose();
+    };
+  }, [advId, poolRegion, script.scriptName]);
+
+  // Resolve stills/backgrounds/chat icons from the pool media map BEFORE rendering <img> so the releaseRoot webp
+  // URLs (`Adv/Still`, `Adv/Stage`, `Adv/Chat/Icon` are 404 on storage-next/current) are never requested.
+  // Packed small textures (whose loose assets were pruned) are sliced from verified MNPK/1 packs and revoked on cleanup.
+  useEffect(() => {
+    setPoolImageUrls({});
+    if (!poolMediaActive || !advId) return;
+    const urls = [...new Set([
+      ...script.timeline.flatMap((entry) =>
+        entry.kind === "background" || entry.kind === "still" ? [entry.url] : []),
+      ...script.lines.flatMap((line) => line.chat?.iconUrl ? [line.chat.iconUrl] : []),
+    ])];
+    if (urls.length === 0) return;
+    let cancelled = false;
+    let disposeImages: (() => void) | null = null;
+    loadStoryPoolReaderImages(advId, poolRegion, urls).then(
+      (result) => {
+        if (cancelled) {
+          result.dispose();
+          return;
+        }
+        disposeImages = result.dispose;
+        setPoolImageUrls(result.urls);
+      },
+      () => { if (!cancelled) setPoolImageUrls({}); },
+    );
+    return () => {
+      cancelled = true;
+      disposeImages?.();
+      disposeImages = null;
+    };
+  }, [advId, poolMediaActive, poolRegion, script]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -213,13 +293,93 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     videoRefs.current.get(videoId)?.pause();
   };
 
+  const updateAutoplayMode = (next: boolean) => {
+    isAutoplayModeRef.current = next;
+    setIsAutoplayMode(next);
+  };
+
+  const clearVoiceRequest = () => {
+    playSeqRef.current += 1;
+    voiceAbortRef.current?.abort();
+    voiceAbortRef.current = null;
+  };
+
+  const cancelPackPreparation = () => {
+    autoplayAbortRef.current?.abort();
+    autoplayAbortRef.current = null;
+    packDownloadRef.current = false;
+    setPackDownload(null);
+  };
+
   const finishPlayback = () => {
+    clearVoiceRequest();
     setIsPlaying(false);
     isPlayingRef.current = false;
-    setIsAutoplayMode(false);
-    isAutoplayModeRef.current = false;
+    updateAutoplayMode(false);
     setActiveLineIndex(null);
     activeLineIndexRef.current = null;
+  };
+
+  const stopAutoplay = () => {
+    cancelPackPreparation();
+    clearVoiceRequest();
+    isPlayingRef.current = false;
+    activeLineIndexRef.current = null;
+    updateAutoplayMode(false);
+    setIsPlaying(false);
+    setActiveLineIndex(null);
+    stopClip();
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+  };
+
+  const startAutoplay = async () => {
+    const startIndex = activeLineIndexRef.current ?? 0;
+    updateAutoplayMode(true);
+    if (!poolMediaActive || !advId) {
+      playLine(startIndex);
+      return;
+    }
+    let resolver = audioPackResolverRef.current;
+    if (!resolver) {
+      resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
+      audioPackResolverRef.current = resolver;
+    }
+    cancelPackPreparation();
+    clearVoiceRequest();
+    if (audioRef.current) audioRef.current.pause();
+    stopClip();
+
+    const controller = new AbortController();
+    autoplayAbortRef.current = controller;
+    packDownloadRef.current = true;
+    setPackDownload({ loadedBytes: 0, totalBytes: 0 });
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+
+    try {
+      // Fetches the episode's story audio pack(s) with real streaming wire-byte progress.
+      // Missing/unavailable packs resolve gracefully so playback falls back to loose per-line voices.
+      await resolver.ensureAudioPacks({
+        signal: controller.signal,
+        onProgress: (next) => {
+          if (controller.signal.aborted || autoplayAbortRef.current !== controller) return;
+          setPackDownload(next);
+        },
+      });
+    } catch {
+      // Aborted, cancelled, unmounted or story switched: never start stale playback.
+      return;
+    }
+    if (controller.signal.aborted || autoplayAbortRef.current !== controller || !isAutoplayModeRef.current) return;
+    autoplayAbortRef.current = null;
+    packDownloadRef.current = false;
+    setPackDownload(null);
+    playLine(startIndex);
   };
 
   const advanceLine = () => {
@@ -285,6 +445,13 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const playLine = (index: number) => {
+    clearVoiceRequest();
+    const seq = playSeqRef.current;
+    const voiceController = new AbortController();
+    voiceAbortRef.current = voiceController;
+    // Stop any currently sounding voice immediately rather than waiting for URL resolution.
+    if (audioRef.current) audioRef.current.pause();
+
     activeLineIndexRef.current = index;
     setActiveLineIndex(index);
     const line = scriptRef.current.lines[index];
@@ -299,19 +466,51 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
 
     if (line.voiceUrls[0]) {
       const audio = audioRef.current;
-      if (audio) {
-        audio.src = line.voiceUrls[0];
+      const fallbackUrl = line.voiceUrls[0];
+      const isCurrent = () => Boolean(
+        audio && audioRef.current === audio && playSeqRef.current === seq
+        && !voiceController.signal.aborted && activeLineIndexRef.current === index,
+      );
+      const startAudio = (url: string) => {
+        if (!isCurrent() || !audio) return;
+        if (!url) {
+          isPlayingRef.current = false;
+          setIsPlaying(false);
+          if (isAutoplayModeRef.current) {
+            setTimeout(() => {
+              if (isAutoplayModeRef.current && activeLineIndexRef.current === index) advanceLine();
+            }, 0);
+          } else {
+            activeLineIndexRef.current = null;
+            setActiveLineIndex(null);
+          }
+          return;
+        }
+        audio.src = url;
         audio.load();
         audio.play()
           .then(() => {
+            if (!isCurrent()) return;
             isPlayingRef.current = true;
             setIsPlaying(true);
           })
           .catch((err) => {
+            if (!isCurrent()) return;
             console.error("Playback failed", err);
             isPlayingRef.current = false;
             setIsPlaying(false);
           });
+      };
+      const voiceCue = line.voiceCues?.[0];
+      const resolver = audioPackResolverRef.current;
+      if (voiceCue && resolver && poolMediaActive) {
+        void resolver.resolveVoiceUrl(voiceCue, fallbackUrl, voiceController.signal)
+          .then((url) => startAudio(url))
+          .catch(() => startAudio(""));
+      } else if (poolMediaActive && /\/Cri\/Sound\//.test(fallbackUrl)) {
+        startAudio("");
+      } else {
+        startAudio(fallbackUrl);
       }
     } else {
       isPlayingRef.current = true;
@@ -320,8 +519,15 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const handleTogglePlay = (index: number) => {
+    // Clicking a single dialogue line while Auto-Play pack download is running cancels the preparation
+    // and plays just that single line directly (without waiting on or triggering any .pack fetch).
+    if (packDownloadRef.current) {
+      cancelPackPreparation();
+      updateAutoplayMode(false);
+    }
     if (activeLineIndexRef.current === index) {
       if (isPlayingRef.current) {
+        clearVoiceRequest();
         const audio = audioRef.current;
         const line = scriptRef.current.lines[index];
         if (audio && line?.voiceUrls[0]) {
@@ -344,6 +550,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const pausePlayback = () => {
+    clearVoiceRequest();
     isPlayingRef.current = false;
     setIsPlaying(false);
     if (audioRef.current) audioRef.current.pause();
@@ -351,6 +558,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const handleTogglePlayState = () => {
+    if (packDownloadRef.current) return;
     if (isPlayingRef.current) {
       pausePlayback();
     } else {
@@ -391,6 +599,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     },
     onPlay: (videoId: number) => {
       if (drivingClipRef.current === videoId) return;
+      clearVoiceRequest();
       audioRef.current?.pause();
       if (!isAutoplayModeRef.current) return;
       stopClip();
@@ -424,22 +633,15 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     },
   };
 
-  const getNextPreloadUrls = (currentIndex: number | null): string[] => {
-    if (currentIndex === null) return [];
-    const urls: string[] = [];
-    for (let i = currentIndex + 1; i < script.lines.length; i++) {
-      const line = script.lines[i];
-      if (line && line.voiceUrls[0]) {
-        urls.push(line.voiceUrls[0]);
-        if (urls.length >= 3) break;
-      }
-    }
-    return urls;
-  };
+  const preloadVoiceUrls = storyReaderPreloadVoiceUrls(script, activeLineIndex, poolMediaActive);
+  const resolveReaderImage = (url: string | undefined): string | undefined =>
+    (url ? (poolMediaActive ? poolImageUrls[url] : url) : undefined);
 
-  const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null;
-  const immersiveBackground = immersive ? lineBackgrounds[activeLineIndex] : undefined;
-  const nextBackground = immersive ? lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && url !== immersiveBackground) : undefined;
+  const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null && packDownload === null;
+  const immersiveBackground = immersive ? resolveReaderImage(lineBackgrounds[activeLineIndex]) : undefined;
+  const nextBackground = immersive
+    ? resolveReaderImage(lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && resolveReaderImage(url) !== immersiveBackground))
+    : undefined;
 
   const toggleBackgrounds = () => {
     setShowBackgrounds((shown) => {
@@ -453,8 +655,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       <button
         type="button"
         onClick={() => {
-          setIsAutoplayMode(true);
-          playLine(activeLineIndex ?? 0);
+          void startAutoplay();
         }}
         className="button button-primary"
       >
@@ -496,12 +697,14 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       onEnded={handleAudioEnded}
     />
 
-    <div className="hidden" aria-hidden="true">
-      {getNextPreloadUrls(activeLineIndex).map((url) => (
-        <audio key={url} src={url} preload="auto" />
-      ))}
-      {nextBackground && <img src={nextBackground} alt="" />}
-    </div>
+    {(preloadVoiceUrls.length > 0 || nextBackground) && (
+      <div className="hidden" aria-hidden="true">
+        {preloadVoiceUrls.map((url) => (
+          <audio key={url} src={url} preload="auto" />
+        ))}
+        {nextBackground && <img src={nextBackground} alt="" />}
+      </div>
+    )}
 
     {immersiveBackground && (
       <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
@@ -519,7 +722,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         case "background":
           return <SceneBackground
             key={`bg-${blockIndex}`}
-            url={block.url}
+            url={resolveReaderImage(block.url) ?? ""}
             label={block.name ?? t(locale, "story.ui.scene", { n: block.scene })}
             expanded={showBackgrounds}
             line={block.telop}
@@ -528,7 +731,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         case "blank":
           return null;
         case "still":
-          return <SceneStill key={`still-${blockIndex}`} url={block.url} caption={block.caption} />;
+          return <SceneStill key={`still-${blockIndex}`} url={resolveReaderImage(block.url) ?? ""} caption={block.caption} />;
         case "video":
           return <ClipBlock
             key={`video-${blockIndex}`}
@@ -540,7 +743,14 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
           />;
         case "chat":
           return <ChatBlock key={`chat-${blockIndex}`} title={block.title} locale={locale}>
-            {block.lines.map((index) => <ChatBubble key={index} {...lineProps(index)} />)}
+            {block.lines.map((index) => {
+              const line = script.lines[index]!;
+              return <ChatBubble
+                key={index}
+                {...lineProps(index)}
+                chatIconUrl={poolMediaActive ? resolveReaderImage(line.chat?.iconUrl) : line.chat?.iconUrl}
+              />;
+            })}
           </ChatBlock>;
         default:
           return script.lines[block.line]?.kind === "telop"
@@ -549,7 +759,19 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       }
     })}</div>
 
-    {isAutoplayMode && activeLineIndex !== null && (
+    {packDownload !== null && (
+      <StoryAudioPackProgressBar
+        locale={locale}
+        layer={layer}
+        progress={packDownload}
+        onCancel={() => {
+          cancelPackPreparation();
+          updateAutoplayMode(false);
+        }}
+      />
+    )}
+
+    {isAutoplayMode && activeLineIndex !== null && packDownload === null && (
       <div
         className={`fixed inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] mx-auto max-w-[480px] overflow-hidden rounded-[2px] bg-paper shadow-floating ${layer === "modal" ? "z-[60]" : "z-[33]"}`}
         role="group"
@@ -629,16 +851,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
 
             <button
               type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                setActiveLineIndex(null);
-                setIsAutoplayMode(false);
-                stopClip();
-                if (audioRef.current) {
-                  audioRef.current.pause();
-                  audioRef.current.src = "";
-                }
-              }}
+              onClick={stopAutoplay}
               className="icon-button"
               aria-label={t(locale, "actions.close")}
             >
@@ -722,6 +935,9 @@ function SceneBackground({ url, label, expanded, line, isActive }: { url: string
   const [opened, setOpened] = useState(false);
   const [failed, onError, ref] = useImageFailed(url);
   const id = line === undefined ? undefined : `story-line-${line}`;
+  if (!url) {
+    return <div id={id} className="py-1" aria-hidden="true"><span className="block h-px bg-divider/60" /></div>;
+  }
   if (!failed && (expanded || opened)) {
     return <figure id={id} className={`relative overflow-hidden bg-track ${isActive ? "outline-2 outline-primary" : ""}`}>
       <img
@@ -771,7 +987,7 @@ function TelopLine({ index, line, isActive, onToggle }: LineViewProps) {
 
 function SceneStill({ url, caption }: { url: string; caption: string | undefined }) {
   const [failed, onError, ref] = useImageFailed(url);
-  if (failed) return null;
+  if (!url || failed) return null;
   return <figure className="min-w-0 overflow-hidden">
     <img ref={ref} src={url} alt={caption ?? ""} width={1920} height={1080} loading="lazy" decoding="async" onError={onError} className="h-auto w-full bg-track" />
     {caption && <figcaption className="whitespace-pre-line border-t border-divider p-2 text-sm sm:px-4 leading-6 text-muted">{caption}</figcaption>}
@@ -918,10 +1134,10 @@ function ChatBlock({ title, locale, children }: { title: string; locale: AppLoca
   </section>;
 }
 
-function ChatBubble({ index, line, characterId, isActive, onToggle }: LineViewProps) {
+function ChatBubble({ index, line, characterId, isActive, onToggle, chatIconUrl }: LineViewProps & { chatIconUrl?: string | undefined }) {
   const outgoing = line.chat?.outgoing ?? false;
   const assetUrl = useAssetUrl();
-  const avatar = assetUrl(line.chat?.iconUrl ?? (characterId ? getCharacterFaceIconUrl(characterId) : undefined)) || undefined;
+  const avatar = assetUrl(chatIconUrl || (characterId ? getCharacterFaceIconUrl(characterId) : undefined)) || undefined;
   return (
     <li id={`story-line-${index}`}>
       <button

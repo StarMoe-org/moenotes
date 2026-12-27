@@ -1,6 +1,8 @@
 import { assetConfig } from "@/config/assets";
 import { cacheConfig } from "@/config/cache";
 import type { AssetCacheStats } from "@/lib/cache/asset-cache";
+import { ByteLruCache } from "@/lib/cache/byte-lru";
+import { verifyCasBodyForRequest, type CasAssetInfo, parseCasAssetRel } from "@/lib/cache/cas-bytes";
 import { getNativeFetch, isAssetCacheBypassed } from "@/lib/cache/cached-fetch";
 import { pastEdgeCache } from "@/lib/cache/edge-retry";
 import {
@@ -13,33 +15,39 @@ import {
 } from "@/lib/cache/indexed-db";
 
 /**
- * The player sites' content-addressed files (`assets/<sha256>.<ext>` of the story site, and of the chart site that
- * publishes the charts and the Live2D models), kept in IndexedDB. A chart or a Live2D model is tens of MB and a story
- * with its models up to a few hundred, more than the browser's HTTP cache keeps for long, and a file of a given name
- * never changes (a song's difficulties share almost all their files): a kept file is served without asking the server
- * again, until the budget evicts the least recently used. The players reach it through the fetch function they are
- * given (createPlayerFileFetch); manifests and every other request pass through to the network and the HTTP cache.
+ * The player sites' content-addressed files (`assets/<sha256>.<ext>[.gz]` of the story site, chart site and shared
+ * story pool), kept in memory (bounded global LRU) and IndexedDB (`moenotes-cache`).
+ *
+ * Storage keys are content-addressed (`cas:assets/<name>`) for canonical site `assets/` files, so the exact same CAS
+ * file is stored once and shared between the story player, the Live2D viewer and chart preview regardless of which
+ * site origin served it. Legacy URL-keyed records remain readable without migration.
+ *
+ * Byte safety:
+ *  - A record served to the exact same URL it was fetched from is checked by size against its stored info and the
+ *    manifest's `stored`/`size` hints when known.
+ *  - A record served cross-source (another site's URL for the same CAS filename, or pack-layer cache-only lookup) is
+ *    strictly verified against the filename's SHA-256 and manifest `size`/`stored` by `cas-bytes.ts`. Gzip variants with
+ *    mismatched `stored` wire lengths are decoded once, SHA-256 verified, and served uncompressed (accepted directly
+ *    by `ournotes-player`'s AssetStore). Any mismatch returns null -> caller falls back to its authoritative source.
+ *
+ * Manifests and mutable metadata never enter this store; they pass through to HTTP cache / network with edge retry.
  */
 
-/**
- * What a file is: a Live2D model's (the viewer's or a story's), a story's backgrounds, voices, music and sound effects,
- * or the rest of a story, or a chart's. The manifests say it (see classifyManifestFiles); a file no manifest named is
- * its player's kind. The settings group the kinds into fewer categories (`PLAYER_KIND_CATEGORIES`, usage.ts).
- */
 export type PlayerFileKind = "live2d" | "background" | "voice" | "sound" | "story" | "chart";
 export const PLAYER_FILE_KINDS: readonly PlayerFileKind[] = ["live2d", "background", "voice", "sound", "story", "chart"];
 
 export interface PlayerFileInfo {
-  /** The file's URL without query or hash. */
+  /** Storage key: `cas:assets/<file>` for shared CAS blobs or the URL without query/hash for legacy/other entries. */
   key: string;
   kind: PlayerFileKind;
   size: number;
   contentType: string;
   cachedAt: number;
   lastAccessedAt: number;
+  /** Exact URL (without query/hash) this blob was originally fetched from; used for cross-source checks. */
+  sourceUrl?: string;
 }
 
-/** Info as the store may hold it: files kept before kinds existed name the tool that loaded them instead. */
 type StoredPlayerFileInfo = Omit<PlayerFileInfo, "kind"> & { kind?: PlayerFileKind; source?: string };
 
 interface PlayerFileRecord {
@@ -49,68 +57,333 @@ interface PlayerFileRecord {
 
 type EvictionCandidate = Pick<PlayerFileInfo, "key" | "size" | "lastAccessedAt">;
 
-/** A story file's kind by its path in the story manifest: the first match, else "story". */
 const STORY_FILE_KINDS: ReadonlyArray<readonly [RegExp, PlayerFileKind]> = [
-  // manifest format /1: the models' files among the story's
   [/^live2d\//, "live2d"],
-  // an episode's voices, the characters' system voices, a spot talk's voices
   [/^audio\/(?:adv_voice_|VoiceSystem_|spot_)/, "voice"],
-  // music, sound effects and their cue sheets
   [/^audio\//, "sound"],
-  // backgrounds and still pictures, and the 3D room of spot talks
   [/^textures\/adv_(?:bkg|still)_/, "background"],
   [/^host\/spot\//, "background"],
 ];
-/** The kind of a file kept before kinds existed, by the tool that loaded it. */
 const LEGACY_KINDS: Readonly<Record<string, PlayerFileKind>> = { story: "story", live2d: "live2d", chart: "chart" };
 
 const CONTENT_ADDRESSED_NAME = /^[0-9a-f]{64}(?:\.[a-z0-9]+)+$/;
+const CAS_STORAGE_PREFIX = "cas:assets/";
+const MAX_TRACKED_ASSETS = 24_000;
+const PLAYER_MEM_MAX_BYTES = 96 * 1024 * 1024;
+const PLAYER_MEM_MAX_ENTRIES = 4_096;
 const PRUNE_DELAY_MS = 5_000;
 const TOUCH_DELAY_MS = 2_000;
 
-/** The kinds the manifests fetched so far give their files, by file key. */
+/** The kinds the manifests fetched so far give their files, by URL or CAS storage key. */
 const manifestKinds = new Map<string, PlayerFileKind>();
-/** Files read since the last flush, with the kind to correct theirs to (null: only their last use). */
+/** Expected uncompressed size by CAS filename (`<sha256>.<ext>[.gz]`). SHA-256 fixes uncompressed content length. */
+const expectedSizeByCasFile = new Map<string, number>();
+/** Expected gzip wire length (`stored`) by exact URL (without hash): wire gzip length is producer-specific. */
+const expectedStoredByUrl = new Map<string, number>();
+
+interface MemoryPlayerEntry {
+  blob: Blob;
+  info: PlayerFileInfo;
+}
+
+interface PlayerFileCacheScope {
+  memory: ByteLruCache<MemoryPlayerEntry>;
+  inFlight: Map<string, Promise<PlayerFetchFlightResult>>;
+}
+
+const defaultScope: PlayerFileCacheScope = {
+  memory: new ByteLruCache(PLAYER_MEM_MAX_BYTES, PLAYER_MEM_MAX_ENTRIES),
+  inFlight: new Map(),
+};
+const scopedStores = new WeakMap<object, PlayerFileCacheScope>();
+const allScopes = new Set<PlayerFileCacheScope>([defaultScope]);
+
+function getScope(cacheScope?: object, network?: typeof fetch): PlayerFileCacheScope {
+  const key = cacheScope ?? network;
+  if (!key) return defaultScope;
+  const existing = scopedStores.get(key);
+  if (existing) return existing;
+  const created: PlayerFileCacheScope = {
+    memory: new ByteLruCache(PLAYER_MEM_MAX_BYTES, PLAYER_MEM_MAX_ENTRIES),
+    inFlight: new Map(),
+  };
+  scopedStores.set(key, created);
+  allScopes.add(created);
+  return created;
+}
+
 const pendingTouches = new Map<string, PlayerFileKind | null>();
 let touchTimer: ReturnType<typeof setTimeout> | null = null;
 let pruneTimer: ReturnType<typeof setTimeout> | null = null;
 let pruning: Promise<void> | null = null;
+const pendingWrites = new Set<Promise<void>>();
 
-/**
- * A fetch function for a player (the `fetch` option of ournotes-player): GET requests of the sites' content-addressed
- * files are answered from the cache, and fetched once and kept when missing; anything else goes to the network as is.
- * The manifests it fetches tell the kinds of the files they list; `fallback` is the kind of a file none of them named.
- */
+/** Shared memory/in-flight scope used by all production player fetchers (story, Live2D viewer, charts). */
+export const sharedPlayerFileCacheScope: object = Object.freeze({});
+
 export interface PlayerFileFetchOptions {
-  /** The network side; the page's native fetch by default (the file cache wraps it). Tests pass their own. */
+  /** The network side; the page's native fetch by default. Tests pass their own (gets an isolated memory scope). */
   network?: typeof globalThis.fetch;
+  /** Explicit shared scope object so wrappers with different network hooks still share one memory cache. */
+  cacheScope?: object;
 }
 
+function trackWrite(task: Promise<void>): void {
+  pendingWrites.add(task);
+  void task.finally(() => pendingWrites.delete(task)).catch(() => undefined);
+}
+
+/** Clears volatile in-memory player file caches (and pending coalesced reads), leaving IndexedDB intact. */
+export function resetPlayerFileMemoryCaches(): void {
+  for (const scope of allScopes) {
+    scope.memory.clear();
+    scope.inFlight.clear();
+  }
+  manifestKinds.clear();
+  expectedSizeByCasFile.clear();
+  expectedStoredByUrl.clear();
+}
+
+/** @internal test/inspection helper: current memory-cache byte totals across scopes. */
+export function getPlayerFileMemoryStats(): { entries: number; bytes: number } {
+  let entries = 0;
+  let bytes = 0;
+  for (const scope of allScopes) {
+    entries += scope.memory.size;
+    bytes += scope.memory.bytes;
+  }
+  return { entries, bytes };
+}
+
+/**
+ * A fetch function for a player: GET requests of content-addressed `assets/` files are answered from the shared
+ * memory LRU or IndexedDB cache and otherwise fetched once (coalesced) and kept. Everything else passes through.
+ */
 export function createPlayerFileFetch(fallback: PlayerFileKind, options: PlayerFileFetchOptions = {}): typeof globalThis.fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const scope = getScope(options.cacheScope, options.network);
+  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const network = options.network ?? getNativeFetch();
-    const key = getCacheablePlayerFileKey(input, init);
-    if (!key) {
+    const urlKey = getPlayerFileKey(requestUrl(input));
+    const key = getCacheableRequestKey(input, init, urlKey);
+    if (!key || !urlKey) {
       const response = await fetchWithRetry(network, input, init);
-      return learnFromManifest(requestUrl(input), response, () => network(pastEdgeCache(requestUrl(input)), retryInit(input, init)));
+      return learnFromManifestResponse(requestUrl(input), response, () => network(pastEdgeCache(requestUrl(input)), retryInit(input, init)));
     }
 
-    const learned = manifestKinds.get(key);
-    const cached = await readPlayerFile(key, learned);
-    if (cached) return cached;
+    const signal = callerSignal(input, init);
+    if (signal?.aborted) throw abortReason(signal);
 
-    const { response, blob } = await readWithRetry(network, input, init);
-    if (!blob) return response;
-    const contentType = normalizeContentType(response.headers.get("content-type") ?? blob.type);
-    // An error page some proxy answered with 200 is not the file.
-    if (contentType === "text/html") return fileResponse(blob, contentType, "miss");
-    const now = Date.now();
-    void writePlayerFile({ key, kind: learned ?? fallback, size: blob.size, contentType, cachedAt: now, lastAccessedAt: now }, blob);
-    return fileResponse(blob, contentType, "miss");
+    const rel = relFromPlayerAssetUrl(urlKey);
+    const learned = manifestKinds.get(urlKey) ?? manifestKinds.get(key);
+
+    // 1. Volatile global/per-scope memory cache (survives component unmount and story switches).
+    const memEntry = scope.memory.get(key);
+    if (memEntry) {
+      const served = await serveEntryForUrl(memEntry.info, memEntry.blob, urlKey, rel);
+      if (served) {
+        if (learned && learned !== memEntry.info.kind) memEntry.info.kind = learned;
+        queueTouch(key, learned ?? null);
+        return fileResponse(served.body, served.contentType, "hit");
+      }
+    }
+
+    // 2. Persistent IndexedDB under the shared content key, or the exact URL key for legacy/unshared records.
+    const idbHit = await readPlayerEntryFromIdb(key);
+    if (idbHit) {
+      const served = await serveEntryForUrl(idbHit.info, idbHit.blob, urlKey, rel);
+      if (served) {
+        scope.memory.set(key, { blob: idbHit.blob, info: idbHit.info }, idbHit.blob.size);
+        queueTouch(key, learned && learned !== idbHit.info.kind ? learned : null);
+        return fileResponse(served.body, served.contentType, "hit");
+      }
+    }
+    if (key !== urlKey) {
+      const legacyHit = await readPlayerEntryFromIdb(urlKey);
+      if (legacyHit) {
+        const served = await serveEntryForUrl(legacyHit.info, legacyHit.blob, urlKey, rel);
+        if (served) {
+          scope.memory.set(urlKey, { blob: legacyHit.blob, info: legacyHit.info }, legacyHit.blob.size);
+          queueTouch(urlKey, learned && learned !== legacyHit.info.kind ? learned : null);
+          return fileResponse(served.body, served.contentType, "hit");
+        }
+      }
+    }
+
+    // 3. Coalesced network load shared across concurrent readers of this URL.
+    const loadPromise = getOrLoadPlayerFile(scope, network, input, init, urlKey, key, learned ?? fallback);
+    const shared = signal ? await raceWithCallerSignal(loadPromise, signal) : await loadPromise;
+    return sharedToResponse(shared);
   }) as typeof globalThis.fetch;
 }
 
-/** The cache key of `url` (its URL without query or hash) when it is a content-addressed file of a player site. */
+type PlayerFetchFlightResult =
+  | { ok: true; blob: Blob; contentType: string }
+  | { ok: false; status: number; statusText: string; headers: Record<string, string>; bytes: Uint8Array };
+
+function getOrLoadPlayerFile(
+  scope: PlayerFileCacheScope,
+  network: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  urlKey: string,
+  storageKey: string,
+  kind: PlayerFileKind,
+): Promise<PlayerFetchFlightResult> {
+  const existing = scope.inFlight.get(urlKey);
+  if (existing) return existing;
+
+  // The shared network task runs on its own signal so one caller's abort / Strict Mode unmount never poisons others.
+  const sharedController = new AbortController();
+  const task = (async (): Promise<PlayerFetchFlightResult> => {
+    const { response, blob } = await readWithRetry(network, input, init, sharedController.signal);
+    if (!blob) {
+      const bytes = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
+      const headers: Record<string, string> = {};
+      response.headers.forEach((value, name) => {
+        if (name.toLowerCase() !== "content-encoding") headers[name] = value;
+      });
+      return { ok: false, status: response.status, statusText: response.statusText, headers, bytes };
+    }
+    const contentType = normalizeContentType(response.headers.get("content-type") ?? blob.type);
+    if (contentType === "text/html") return { ok: true, blob, contentType };
+
+    const info: PlayerFileInfo = {
+      key: storageKey,
+      kind,
+      size: blob.size,
+      contentType,
+      cachedAt: Date.now(),
+      lastAccessedAt: Date.now(),
+      sourceUrl: urlKey,
+    };
+    // Populate memory synchronously before returning so immediate re-reads hit without waiting on IDB writes.
+    scope.memory.set(storageKey, { blob, info }, blob.size);
+    trackWrite(writePlayerFile(info, blob));
+    return { ok: true, blob, contentType };
+  })().finally(() => {
+    if (scope.inFlight.get(urlKey) === task) scope.inFlight.delete(urlKey);
+  });
+
+  // Never allow an unhandled rejection when every caller aborted before the shared flight rejected.
+  void task.catch(() => undefined);
+  scope.inFlight.set(urlKey, task);
+  return task;
+}
+
+function sharedToResponse(result: PlayerFetchFlightResult): Response {
+  if (result.ok) return fileResponse(result.blob, result.contentType, "miss");
+  const copy = new Uint8Array(result.bytes.byteLength);
+  copy.set(result.bytes);
+  return new Response(copy, { status: result.status, statusText: result.statusText, headers: result.headers });
+}
+
+/**
+ * Cache-only lookup by CAS asset relative path (`assets/<sha>.<ext>[.gz]`) and requesting site URL. Never hits the
+ * network. Used by MNPK pack fetchers to serve already-cached blobs before downloading a whole cold pack.
+ */
+export async function readCachedPlayerFile(rel: string, url: string): Promise<{ blob: Blob; contentType: string } | null> {
+  try {
+    const info = parseCasAssetRel(rel);
+    if (!info || isAssetCacheBypassed()) return null;
+    const urlKey = getPlayerFileKey(url);
+    if (!urlKey) return null;
+    const key = `${CAS_STORAGE_PREFIX}${info.filename}`;
+
+    for (const scope of allScopes) {
+      const memEntry = scope.memory.get(key);
+      if (memEntry) {
+        const served = await serveEntryForUrl(memEntry.info, memEntry.blob, urlKey, rel);
+        if (served) return { blob: await asBlob(served.body, served.contentType), contentType: served.contentType };
+      }
+      const urlMem = scope.memory.get(urlKey);
+      if (urlMem) {
+        const served = await serveEntryForUrl(urlMem.info, urlMem.blob, urlKey, rel);
+        if (served) return { blob: await asBlob(served.body, served.contentType), contentType: served.contentType };
+      }
+    }
+
+    const idbEntry = await readPlayerEntryFromIdb(key);
+    if (idbEntry) {
+      const served = await serveEntryForUrl(idbEntry.info, idbEntry.blob, urlKey, rel);
+      if (served) {
+        defaultScope.memory.set(key, { blob: idbEntry.blob, info: idbEntry.info }, idbEntry.blob.size);
+        return { blob: await asBlob(served.body, served.contentType), contentType: served.contentType };
+      }
+    }
+    if (key !== urlKey) {
+      const legacy = await readPlayerEntryFromIdb(urlKey);
+      if (legacy) {
+        const served = await serveEntryForUrl(legacy.info, legacy.blob, urlKey, rel);
+        if (served) return { blob: await asBlob(served.body, served.contentType), contentType: served.contentType };
+      }
+    }
+  } catch {
+    // Cache-only lookups must never throw.
+  }
+  return null;
+}
+
+/** Expected manifest sizes for a CAS URL: uncompressed `size` (global per sha) and wire `stored` (exact URL). */
+export function getPlayerAssetSpec(url: string): { size?: number; stored?: number } {
+  const bare = bareUrl(url);
+  if (!bare) return {};
+  let filename: string | undefined;
+  try {
+    const pathname = new URL(bare).pathname;
+    const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+    if (CONTENT_ADDRESSED_NAME.test(name)) filename = name;
+  } catch {
+    return {};
+  }
+  if (!filename) return {};
+  const size = expectedSizeByCasFile.get(filename);
+  const stored = expectedStoredByUrl.get(bare);
+  return { ...(size !== undefined ? { size } : {}), ...(stored !== undefined ? { stored } : {}) };
+}
+
+/** Records expected sizes and file kinds from an already-parsed player model/story manifest. */
+export function learnPlayerManifestAssets(manifestUrl: string, manifest: unknown, base = pageBase()): void {
+  try {
+    const kinds = classifyManifestFiles(manifestUrl, manifest, base);
+    for (const [key, kind] of kinds) putBoundedMap(manifestKinds, key, kind, MAX_TRACKED_ASSETS);
+    if (!isRecord(manifest) || !isRecord(manifest.files)) return;
+
+    const url = new URL(manifestUrl, base);
+    const story = typeof manifest.format === "string" && manifest.format.startsWith("ournotes.story-manifest/");
+    const root = new URL(story && typeof manifest.root === "string" ? manifest.root : "../", url);
+    const isModelManifest = !story && /\/models\/[^/]+\.json$/.test(url.pathname);
+    if (!story && !isModelManifest) return;
+
+    const lists: Array<{ files: Record<string, unknown>; storyPaths: boolean }> = [{ files: manifest.files, storyPaths: story }];
+    if (story && isRecord(manifest.languages)) {
+      for (const group of Object.values(manifest.languages)) {
+        if (isRecord(group) && isRecord(group.files)) lists.push({ files: group.files, storyPaths: true });
+      }
+    }
+    for (const list of lists) {
+      for (const [logicalPath, desc] of Object.entries(list.files)) {
+        const kind = list.storyPaths ? storyFileKind(logicalPath) : "live2d";
+        for (const item of descriptorBlobSpecs(desc)) {
+          if (!parseCasAssetRel(item.rel)) continue;
+          const absUrl = new URL(item.rel, root).href;
+          const storageKey = `${CAS_STORAGE_PREFIX}${item.rel.slice("assets/".length)}`;
+          putBoundedMap(manifestKinds, storageKey, kind, MAX_TRACKED_ASSETS);
+          putBoundedMap(manifestKinds, bareUrl(absUrl) ?? absUrl, kind, MAX_TRACKED_ASSETS);
+          if (item.size !== undefined) {
+            const file = item.rel.slice("assets/".length);
+            putBoundedMap(expectedSizeByCasFile, file, item.size, MAX_TRACKED_ASSETS);
+          }
+          const absBare = bareUrl(absUrl);
+          if (item.stored !== undefined && absBare) putBoundedMap(expectedStoredByUrl, absBare, item.stored, MAX_TRACKED_ASSETS);
+        }
+      }
+    }
+  } catch {
+    // Manifest hints only improve caching/verification; malformed manifests still flow to the player untouched.
+  }
+}
+
+/** The cache key of `url` (URL without query/hash) when it is a content-addressed file of a player site. */
 export function getPlayerFileKey(url: string, base = pageBase()): string | null {
   let parsed: URL;
   try {
@@ -122,17 +395,10 @@ export function getPlayerFileKey(url: string, base = pageBase()): string | null 
   const href = `${parsed.origin}${parsed.pathname}`;
   const root = siteAssetRoots(base).find((prefix) => href.startsWith(prefix));
   if (root && CONTENT_ADDRESSED_NAME.test(href.slice(root.length))) return href;
-  // Story playback uses a same-origin, release-gated resource proxy; its files stay story-scoped in the URL.
-  const storyProxyAsset = parsed.pathname.match(/^\/api\/v1\/story-site\/(?:tw|jp)\/stories\/\d+\/assets\/([^/]+)$/)?.[1];
   const live2DProxyAsset = parsed.pathname.match(/^\/api\/v1\/live2d\/(?:tw|jp|kr|en)\/(?:chart|story)\/models\/[a-z0-9_]+\/assets\/([^/]+)$/)?.[1];
-  return [storyProxyAsset, live2DProxyAsset].some((name) => Boolean(name && CONTENT_ADDRESSED_NAME.test(name))) ? href : null;
+  return live2DProxyAsset && CONTENT_ADDRESSED_NAME.test(live2DProxyAsset) ? href : null;
 }
 
-/**
- * The kind of every file a player site's manifest lists, by file key: a model manifest's (`models/<id>.json`) are
- * "live2d", a story manifest's go by their paths (storyFileKind, every language's files included). None for a chart's
- * or any other JSON, whose files keep their player's kind.
- */
 export function classifyManifestFiles(manifestUrl: string, manifest: unknown, base = pageBase()): Map<string, PlayerFileKind> {
   const kinds = new Map<string, PlayerFileKind>();
   if (!isRecord(manifest) || !isRecord(manifest.files)) return kinds;
@@ -145,7 +411,6 @@ export function classifyManifestFiles(manifestUrl: string, manifest: unknown, ba
   const story = typeof manifest.format === "string" && manifest.format.startsWith("ournotes.story-manifest/");
   if (!story && !/\/models\/[^/]+\.json$/.test(url.pathname)) return kinds;
 
-  // Asset paths are relative to the site root: a story manifest names it, a model manifest sits one level below it.
   let root: URL;
   try {
     root = new URL(story && typeof manifest.root === "string" ? manifest.root : "../", url);
@@ -175,13 +440,12 @@ export function classifyManifestFiles(manifestUrl: string, manifest: unknown, ba
   return kinds;
 }
 
-/** A story file's kind by its path in the story manifest. */
 export function storyFileKind(path: string): PlayerFileKind {
   return STORY_FILE_KINDS.find(([pattern]) => pattern.test(path))?.[1] ?? "story";
 }
 
-/** Cached bytes and file count by kind. */
 export async function getPlayerFileUsage(): Promise<Record<PlayerFileKind, AssetCacheStats>> {
+  await Promise.allSettled([...pendingWrites]);
   const usage = Object.fromEntries(PLAYER_FILE_KINDS.map((kind) => [kind, { entries: 0, bytes: 0 }])) as Record<PlayerFileKind, AssetCacheStats>;
   for (const info of await readAllPlayerFileInfo()) {
     const bucket = usage[info.kind];
@@ -192,7 +456,6 @@ export async function getPlayerFileUsage(): Promise<Record<PlayerFileKind, Asset
   return usage;
 }
 
-/** The store's budget: `cacheConfig.playerFiles.maxBytes`, less when the browser grants the site a small quota. */
 export async function getPlayerFileBudget(): Promise<number> {
   const { maxBytes, quotaShare } = cacheConfig.playerFiles;
   try {
@@ -204,11 +467,12 @@ export async function getPlayerFileBudget(): Promise<number> {
   return maxBytes;
 }
 
-/** Removes the files of the given kinds, or every player file. */
 export async function clearPlayerFiles(kinds?: readonly PlayerFileKind[]): Promise<void> {
+  resetPlayerFileMemoryCaches();
   if (!isIndexedDbCacheAvailable()) return;
   try {
     if (kinds) {
+      await Promise.allSettled([...pendingWrites]);
       await deletePlayerFiles((await readAllPlayerFileInfo()).filter((info) => kinds.includes(info.kind)).map((info) => info.key));
       return;
     }
@@ -222,7 +486,6 @@ export async function clearPlayerFiles(kinds?: readonly PlayerFileKind[]): Promi
   }
 }
 
-/** Evicts the least recently used files once the store is over `budget`. */
 export function prunePlayerFiles(budget?: number): Promise<void> {
   pruning ??= (async () => {
     try {
@@ -238,10 +501,6 @@ export function prunePlayerFiles(budget?: number): Promise<void> {
   return pruning;
 }
 
-/**
- * The files to evict, least recently used first, when `files` exceed `budget`: down to `target` of it, so that the
- * next few downloads do not start another eviction. None while the store is within budget.
- */
 export function selectPlayerFilesToEvict(
   files: readonly EvictionCandidate[],
   budget: number,
@@ -259,27 +518,127 @@ export function selectPlayerFilesToEvict(
   return evicted;
 }
 
-function getCacheablePlayerFileKey(input: RequestInfo | URL, init?: RequestInit): string | null {
-  if (!isIndexedDbCacheAvailable() || isAssetCacheBypassed()) return null;
+/* ------------------------- Internal cache helpers ------------------------- */
+
+async function serveEntryForUrl(
+  info: PlayerFileInfo,
+  blob: Blob,
+  urlKey: string,
+  rel: string | null,
+): Promise<{ body: Blob | Uint8Array; contentType: string } | null> {
+  const isCrossSource = Boolean(rel) && info.sourceUrl !== urlKey && info.key.startsWith(CAS_STORAGE_PREFIX);
+  if (!isCrossSource) {
+    // Exact URL immutable cache entry (already checked against its recorded info.size on read).
+    return { body: blob, contentType: info.contentType };
+  }
+  if (!rel) return null;
+  const casInfo = parseCasAssetRel(rel);
+  if (!casInfo) return null;
+  const expectedSize = expectedSizeByCasFile.get(casInfo.filename);
+  const expectedStored = expectedStoredByUrl.get(urlKey);
+  const verified = await verifyCasBodyForRequest({
+    body: blob,
+    rel,
+    ...(expectedSize !== undefined ? { expectedSize } : {}),
+    ...(expectedStored !== undefined ? { expectedStored } : {}),
+  });
+  if (!verified) return null;
+  return {
+    body: verified.body,
+    contentType: verified.decoded ? verified.contentType : (info.contentType || verified.contentType),
+  };
+}
+
+async function asBlob(body: Blob | Uint8Array, contentType: string): Promise<Blob> {
+  if (body instanceof Blob) return body;
+  return new Blob([body.slice().buffer as ArrayBuffer], { type: contentType });
+}
+
+function getCacheableRequestKey(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  urlKey: string | null,
+): string | null {
+  if (isAssetCacheBypassed()) return null;
   const request = input instanceof Request ? input : null;
   if ((init?.method ?? request?.method ?? "GET").toUpperCase() !== "GET") return null;
   const mode = init?.cache ?? request?.cache;
   if (mode === "no-store" || mode === "reload") return null;
   if (new Headers(init?.headers ?? request?.headers).has("range")) return null;
-  return getPlayerFileKey(requestUrl(input));
+  if (!urlKey) return null;
+  const rel = relFromPlayerAssetUrl(urlKey);
+  const casInfo = rel ? parseCasAssetRel(rel) : null;
+  return casInfo ? `${CAS_STORAGE_PREFIX}${casInfo.filename}` : urlKey;
 }
 
-/**
- * Reads the kinds of the files a player site's manifest lists (a story's or a model's) from `response`, before the
- * player asks for them, and hands it on. Any other response is handed on unread.
- */
-async function learnFromManifest(url: string, response: Response, again?: () => Promise<Response>): Promise<Response> {
+function relFromPlayerAssetUrl(url: string): string | null {
+  try {
+    const pathname = new URL(url).pathname;
+    const match = /(?:^|\/)assets\/([^/]+)$/.exec(pathname);
+    if (!match?.[1]) return null;
+    const rel = `assets/${match[1]}`;
+    return parseCasAssetRel(rel) ? rel : null;
+  } catch {
+    return null;
+  }
+}
+
+function descriptorBlobSpecs(desc: unknown): Array<{ rel: string; size?: number; stored?: number }> {
+  if (!isRecord(desc)) return [];
+  const out: Array<{ rel: string; size?: number; stored?: number }> = [];
+  if (typeof desc.asset === "string") {
+    out.push({
+      rel: desc.asset,
+      ...(isSafeNonnegativeInt(desc.size) ? { size: desc.size } : {}),
+      ...(isSafeNonnegativeInt(desc.stored) ? { stored: desc.stored } : {}),
+    });
+  } else if (Array.isArray(desc.parts)) {
+    for (const part of desc.parts) {
+      if (!Array.isArray(part) || typeof part[1] !== "string") continue;
+      out.push({
+        rel: part[1],
+        ...(isSafeNonnegativeInt(part[2]) ? { size: part[2] } : {}),
+        ...(isSafeNonnegativeInt(part[3]) ? { stored: part[3] } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function putBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  if (map.has(key)) map.delete(key);
+  while (map.size >= max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
+async function readPlayerEntryFromIdb(key: string): Promise<{ blob: Blob; info: PlayerFileInfo } | null> {
+  if (!isIndexedDbCacheAvailable()) return null;
+  try {
+    const db = await openCacheDb();
+    const transaction = db.transaction([STORE_PLAYER_FILES, STORE_PLAYER_FILE_INFO], "readonly");
+    const [record, stored] = await Promise.all([
+      requestToPromise<PlayerFileRecord | undefined>(transaction.objectStore(STORE_PLAYER_FILES).get(key)),
+      requestToPromise<StoredPlayerFileInfo | undefined>(transaction.objectStore(STORE_PLAYER_FILE_INFO).get(key)),
+    ]);
+    if (!record || !stored || !(record.blob instanceof Blob)) return null;
+    const info = normalizeInfo(stored);
+    if (record.blob.size !== info.size || info.size < 0) return null;
+    return { blob: record.blob, info: { ...info, key } };
+  } catch {
+    return null;
+  }
+}
+
+async function learnFromManifestResponse(url: string, response: Response, again?: () => Promise<Response>): Promise<Response> {
   if (!response.ok || response.type === "opaque" || !isPlayerSiteManifestUrl(url)) return response;
   let text: string;
   try {
     text = await response.text();
   } catch {
-    // The edge cut the body short: the manifest is read once more past the cache, as its files are.
     let retried: Response | null = null;
     if (again) {
       try { retried = await again(); }
@@ -290,7 +649,7 @@ async function learnFromManifest(url: string, response: Response, again?: () => 
     try { text = await retried.text(); } catch { return retried; }
   }
   try {
-    for (const [key, kind] of classifyManifestFiles(url, JSON.parse(text))) manifestKinds.set(key, kind);
+    learnPlayerManifestAssets(url, JSON.parse(text));
   } catch {
     // Not JSON: the player reports what it cannot read.
   }
@@ -307,29 +666,8 @@ function isPlayerSiteManifestUrl(url: string): boolean {
   }
 }
 
-/** A kept file, or null. `kind` is what a manifest says the file is: a kept file of another kind is corrected. */
-async function readPlayerFile(key: string, kind: PlayerFileKind | undefined): Promise<Response | null> {
-  try {
-    const db = await openCacheDb();
-    const transaction = db.transaction([STORE_PLAYER_FILES, STORE_PLAYER_FILE_INFO], "readonly");
-    const [record, stored] = await Promise.all([
-      requestToPromise<PlayerFileRecord | undefined>(transaction.objectStore(STORE_PLAYER_FILES).get(key)),
-      requestToPromise<StoredPlayerFileInfo | undefined>(transaction.objectStore(STORE_PLAYER_FILE_INFO).get(key)),
-    ]);
-    if (!record || !stored) return null;
-    const info = normalizeInfo(stored);
-    // Read here, so that a body the browser can no longer read goes back to the network rather than into the player.
-    const body = await record.blob.arrayBuffer();
-    if (body.byteLength !== info.size) return null;
-    const reclassify = kind !== undefined && (kind !== info.kind || stored.kind === undefined);
-    if (reclassify || Date.now() - info.lastAccessedAt >= cacheConfig.playerFiles.touchIntervalMs) queueTouch(key, reclassify ? kind : null);
-    return fileResponse(body, info.contentType, "hit");
-  } catch {
-    return null;
-  }
-}
-
 async function writePlayerFile(info: PlayerFileInfo, blob: Blob): Promise<void> {
+  if (!isIndexedDbCacheAvailable()) return;
   try {
     const db = await openCacheDb();
     const transaction = db.transaction([STORE_PLAYER_FILES, STORE_PLAYER_FILE_INFO], "readwrite");
@@ -338,7 +676,6 @@ async function writePlayerFile(info: PlayerFileInfo, blob: Blob): Promise<void> 
     await waitForTransaction(transaction);
     schedulePrune();
   } catch (error) {
-    // The site's quota ran out before the budget did (other data of the site, a small grant): make room for later files.
     if (error instanceof DOMException && error.name === "QuotaExceededError") {
       const total = (await readAllPlayerFileInfo()).reduce((sum, file) => sum + file.size, 0);
       void prunePlayerFiles(Math.floor(total * 0.75));
@@ -376,7 +713,6 @@ function normalizeInfo(stored: StoredPlayerFileInfo): PlayerFileInfo {
 }
 
 function schedulePrune(): void {
-  // After the last write of a load, so that a story's hundreds of files start one eviction.
   if (pruneTimer) clearTimeout(pruneTimer);
   pruneTimer = setTimeout(() => {
     pruneTimer = null;
@@ -392,11 +728,10 @@ function queueTouch(key: string, kind: PlayerFileKind | null): void {
   }, TOUCH_DELAY_MS);
 }
 
-/** Writes the last use (and a corrected kind) of the files read since the previous flush, in one transaction. */
 async function flushTouches(): Promise<void> {
   const touches = [...pendingTouches];
   pendingTouches.clear();
-  if (touches.length === 0) return;
+  if (touches.length === 0 || !isIndexedDbCacheAvailable()) return;
   const now = Date.now();
   try {
     const db = await openCacheDb();
@@ -413,35 +748,32 @@ async function flushTouches(): Promise<void> {
     }
     await waitForTransaction(transaction);
   } catch {
-    // Access times only order the eviction; a kind left uncorrected is corrected at the next read.
+    // Access times only order the eviction.
   }
 }
 
-/**
- * The player sites' CDN keeps one copy per compression variant and streams a large file without a length: a copy
- * without CORS headers, a body the edge cut short, or a 5xx rejects only when it is read. A chart loads six files at
- * once and gives the whole chart up on the first failure (ournotes-player), so a file is read once more past the CDN
- * cache — the origin sends the headers and the whole body — before the player is told it failed.
- */
+type NetworkReadResult = { response: Response; blob: Blob | null };
+
 async function readWithRetry(
-  network: typeof globalThis.fetch,
+  network: typeof fetch,
   input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<{ response: Response; blob: Blob | null }> {
+  init: RequestInit | undefined,
+  sharedSignal: AbortSignal,
+): Promise<NetworkReadResult> {
+  const taskInit = withSignal(init, sharedSignal);
   try {
-    const read = await readNetwork(network, input, init);
+    const read = await readNetwork(network, input, taskInit);
     if (!isEdgeFailure(read.response)) return read;
-    if (!retryable(input, init)) return read;
-    // The edge's answer, not the file's: drop the body before the origin is asked again.
+    if (!retryable(input, taskInit)) return read;
     void read.response.body?.cancel().catch(() => undefined);
   } catch (error) {
-    if (wasAborted(input, init, error) || !retryable(input, init)) throw error;
+    // Preserve caller-abort detection via original input signal so aborted requests never retry.
+    if (wasAborted(input, init, error) || !retryable(input, taskInit)) throw error;
   }
-  return await readNetwork(network, pastEdgeCache(requestUrl(input)), retryInit(input, init));
+  return await readNetwork(network, pastEdgeCache(requestUrl(input)), withSignal(retryInit(input, taskInit), sharedSignal));
 }
 
-/** A response the player reads as is (a manifest, an error page) gets the same second attempt, body untouched. */
-async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function fetchWithRetry(network: typeof fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
     const response = await network(input, init);
     if (!isEdgeFailure(response)) return response;
@@ -453,17 +785,13 @@ async function fetchWithRetry(network: typeof globalThis.fetch, input: RequestIn
   return await network(pastEdgeCache(requestUrl(input)), retryInit(input, init));
 }
 
-/** One network read, body included: a body the edge cut short rejects here rather than in the player. */
-async function readNetwork(network: typeof globalThis.fetch, input: RequestInfo | URL, init?: RequestInit): Promise<{ response: Response; blob: Blob | null }> {
+async function readNetwork(network: typeof fetch, input: RequestInfo | URL, init?: RequestInit): Promise<NetworkReadResult> {
   const response = await network(input, init);
   if (response.status !== 200 || response.type === "opaque") return { response, blob: null };
-  // Read as bytes: some browsers fail a Blob read of a large body (TypeError: Failed to fetch) while the same
-  // bytes as an ArrayBuffer arrive whole. A chart's files are tens of megabytes.
   const bytes = await response.arrayBuffer();
   return { response, blob: new Blob([bytes], { type: response.headers.get("content-type") ?? "" }) };
 }
 
-/** A 5xx is the edge's answer, not the file's: the origin may still serve the same address. */
 function isEdgeFailure(response: Response): boolean {
   return response.status >= 500;
 }
@@ -472,27 +800,66 @@ function wasAborted(input: RequestInfo | URL, init: RequestInit | undefined, err
   return init?.signal?.aborted === true || (input instanceof Request && input.signal.aborted) || isAbort(error);
 }
 
-/** A request with a body cannot be replayed at another address; the player's reads are GETs. */
 function retryable(input: RequestInfo | URL, init?: RequestInit): boolean {
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   return (method === "GET" || method === "HEAD") && !init?.body;
 }
 
-/** The retry keeps a Request's own method, headers and signal: its caller expects an abort to stop both attempts. */
 function retryInit(input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined {
   if (!(input instanceof Request)) return init;
-  return { ...init, method: input.method, headers: init?.headers ?? input.headers, credentials: init?.credentials ?? input.credentials,
-    mode: init?.mode ?? input.mode, cache: init?.cache ?? input.cache, redirect: init?.redirect ?? input.redirect,
-    integrity: init?.integrity ?? input.integrity, signal: init?.signal ?? input.signal };
+  return {
+    ...init,
+    method: input.method,
+    headers: init?.headers ?? input.headers,
+    credentials: init?.credentials ?? input.credentials,
+    mode: init?.mode ?? input.mode,
+    cache: init?.cache ?? input.cache,
+    redirect: init?.redirect ?? input.redirect,
+    integrity: init?.integrity ?? input.integrity,
+    signal: init?.signal ?? input.signal,
+  };
+}
+
+function withSignal(init: RequestInit | undefined, signal: AbortSignal): RequestInit {
+  return { ...(init ?? {}), signal };
 }
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-function fileResponse(body: Blob | ArrayBuffer, contentType: string, cacheState: "hit" | "miss"): Response {
-  const size = body instanceof Blob ? body.size : body.byteLength;
-  return new Response(body, {
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+function callerSignal(input: RequestInfo | URL, init?: RequestInit): AbortSignal | null {
+  return init?.signal ?? (input instanceof Request ? input.signal : null);
+}
+
+function raceWithCallerSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      // Let a shared read that fails synchronously from this same abort report its own cause first.
+      timer = setTimeout(() => reject(abortReason(signal)), 0);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    promise.then(
+      (value) => { cleanup(); resolve(value); },
+      (error: unknown) => { cleanup(); reject(error); },
+    );
+  });
+}
+
+function fileResponse(body: Blob | Uint8Array, contentType: string, cacheState: "hit" | "miss"): Response {
+  const blob = body instanceof Blob ? body : new Blob([body.slice().buffer as ArrayBuffer], { type: contentType });
+  const size = blob.size;
+  return new Response(blob, {
     status: 200,
     headers: {
       "content-type": contentType || "application/octet-stream",
@@ -502,12 +869,17 @@ function fileResponse(body: Blob | ArrayBuffer, contentType: string, cacheState:
   });
 }
 
-/** The site roots (`<site>/`) of the story sites and the chart site. */
 function siteRoots(base: string | undefined): string[] {
   const roots: string[] = [];
-  for (const site of [assetConfig.storySite, assetConfig.storySiteJp, assetConfig.chartSite]) {
+  const sites = [
+    assetConfig.storySite,
+    assetConfig.storySiteJp,
+    assetConfig.chartSite,
+    ...(assetConfig.storyPoolCdn ? [assetConfig.storyPoolCdn] : []),
+  ];
+  for (const site of sites) {
     try {
-      roots.push(new URL(`${site}/`, base).href);
+      roots.push(new URL(site.endsWith("/") ? site : `${site}/`, base).href);
     } catch {
       // A site root that is not a URL has no files to keep.
     }
@@ -519,7 +891,6 @@ function siteAssetRoots(base: string | undefined): string[] {
   return siteRoots(base).map((root) => `${root}assets/`);
 }
 
-/** The assets a manifest's file entry lists: `{asset}`, or `{parts: [[key, asset, …], …]}` for a split JSON file. */
 function listedAssets(file: unknown): string[] {
   if (!isRecord(file)) return [];
   if (typeof file.asset === "string") return [file.asset];
@@ -527,8 +898,21 @@ function listedAssets(file: unknown): string[] {
   return file.parts.flatMap((part: unknown) => (Array.isArray(part) && typeof part[1] === "string" ? [part[1]] : []));
 }
 
+function isSafeNonnegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function bareUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return null;
+  }
 }
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -542,3 +926,5 @@ function pageBase(): string | undefined {
 function normalizeContentType(contentType: string): string {
   return contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
+
+export type { CasAssetInfo };

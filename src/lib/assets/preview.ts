@@ -1,4 +1,5 @@
 import type { AppLocale } from "@/config/locales";
+import type { BundleContent } from "@/types/asset-browser";
 import { PRIMARY_SERVER, type GameServer } from "@/config/servers";
 import { releaseFileUrl, serverAssetUrl } from "./release";
 import { getAssetUrl } from "./url";
@@ -13,10 +14,16 @@ const ADDRESSABLE_ROOT = "Assets/AddressableResources/";
  * of `server`, the browsed region's.
  */
 export function getAssetBrowserPreview(
-  filePath: string,
+  file: string | BundleContent,
   locale: AppLocale,
   server: GameServer = PRIMARY_SERVER,
-): { type: "image" | "audio" | "video"; url: string } | null {
+): { type: "image" | "audio" | "video" | "data"; url: string } | null {
+  if (typeof file !== "string" && file.published) {
+    const { media_type, url } = file.published;
+    const kind = media_type.split("/")[0];
+    return { type: kind === "image" || kind === "audio" || kind === "video" ? kind : "data", url };
+  }
+  const filePath = typeof file === "string" ? file : file.path;
   if (!filePath) return null;
   let relPath = filePath.replace(/\\/g, "/").replace(/^\/+/, "");
   if (relPath.startsWith(ADDRESSABLE_ROOT)) relPath = relPath.slice(ADDRESSABLE_ROOT.length);

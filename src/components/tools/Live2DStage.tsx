@@ -6,7 +6,7 @@ import type { AssetStore, ModelPlayer } from "ournotes-player/live2d";
 import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
-import { loadCubismCore, loadLive2DModelAssets } from "@/lib/live2d/client";
+import { getLive2DModelAssetBase, getLive2DModelMotionFetch, loadCubismCore, loadLive2DModelAssets } from "@/lib/live2d/client";
 import { IDENTITY_VIEW, MAX_ZOOM, attachLive2DView, clampView, toNdc, zoomAbout, type Live2DView } from "@/lib/live2d/view";
 import { formatBytes } from "@/lib/format/bytes";
 
@@ -58,7 +58,13 @@ export default function Live2DStage({ locale, manifestUrl, onReady }: Live2DStag
         if (!assets || controller.signal.aborted) return null;
         const { ModelPlayer } = await import("ournotes-player/live2d");
         if (controller.signal.aborted) return null;
-        return ModelPlayer.create(host, { assets, signal: controller.signal, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
+        return ModelPlayer.create(host, {
+          assets,
+          signal: controller.signal,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+          motionBase: getLive2DModelAssetBase(manifestUrl),
+          motionFetch: getLive2DModelMotionFetch(),
+        });
       })
       .then((created) => {
         if (!created) return;

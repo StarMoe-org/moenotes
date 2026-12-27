@@ -113,7 +113,7 @@ function StoryDetailView({ locale, advId, initialTitle, initialScript, initialCh
 
   return <div className="mx-auto max-w-4xl">
     {initialScript
-      ? <StoryScriptReader locale={locale} script={initialScript} characters={initialCharacters} texts={initialTexts} layer="page" renderHeader={header} />
+      ? <StoryScriptReader locale={locale} script={initialScript} characters={initialCharacters} texts={initialTexts} layer="page" renderHeader={header} advId={story?.advId ?? advId} />
       : <>
         {header(null)}
         <div className="p-4 text-center text-muted">{t(locale, "story.ui.scriptUnavailable")}</div>

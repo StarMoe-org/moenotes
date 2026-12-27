@@ -33,7 +33,7 @@ const dash = "—";
 
 export default function SongMetaTable({ locale, servers, initialSongs }: Props) {
   const { server, items: songs } = useServerList(locale, servers, initialSongs);
-  const { index: metrics, status } = useChartMetrics();
+  const { index: metrics, status } = useChartMetrics(locale, server);
   const assetUrl = useServerAssetUrl(server);
   const titleOf = useSongTitle();
   const [mode, setMode] = useState<SongMetaMode>("normal");

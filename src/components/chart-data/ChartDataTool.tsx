@@ -7,14 +7,17 @@ import { Icon as ViewIcon } from "@/components/shared/icons";
 import CollectionToolbar from "@/components/shared/CollectionToolbar";
 import SiriusLoader from "@/components/shared/SiriusLoader";
 import type { AppLocale } from "@/config/locales";
-import { assetConfig } from "@/config/assets";
+import { assetConfig, musicDataSiteFor } from "@/config/assets";
+import { GAME_SERVERS } from "@/config/servers";
+import { serverAssetUrl } from "@/lib/assets/release";
+import { useContentServer } from "@/lib/servers/use-content-server";
 import { t } from "@/i18n";
 import type { ChartDataGuide } from "@/i18n/guides/chart-data";
 import { localizePath } from "@/i18n/routing";
 import Modal from "@/components/shared/Modal";
 import { replaceUrl } from "@/lib/browser/history";
 import { chartRows } from "@/lib/chart-data/catalog";
-import { fetchMusicData } from "@/lib/chart-data/client";
+import { fetchMusicFactsView } from "@/lib/chart-data/client";
 import { DIFFICULTIES, perMinute, scoreRate } from "@/lib/chart-data/ranking";
 import { inPool, parseChartDataQuery, playScenario, serializeChartDataQuery, VIEWS, type ChartDataState, type QueryContext, type View } from "@/lib/chart-data/query";
 import { scenarioSupport } from "@/lib/chart-data/scenario";
@@ -49,6 +52,12 @@ const BackgroundRankView = memo(RankView, (_, next) => detailOpen(next.ctx));
 const BackgroundChartsView = memo(ChartsView, (_, next) => detailOpen(next.ctx));
 
 export default function ChartDataTool({ locale, guide }: Props) {
+  const server = useContentServer(locale, GAME_SERVERS);
+  const musicSite = musicDataSiteFor(server, locale);
+  return <ChartDataView key={musicSite} locale={locale} guide={guide} musicSite={musicSite} server={server} />;
+}
+
+function ChartDataView({ locale, guide, musicSite, server }: Props & { musicSite: string; server: typeof GAME_SERVERS[number] }) {
   const tr = useCallback((key: string, values?: Record<string, string | number>) => t(locale, `chartData.${key}`, values), [locale]);
   const forceJapaneseTitles = useForceJapaneseTitles();
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -73,11 +82,11 @@ export default function ChartDataTool({ locale, guide }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     setLoad({ status: "loading" });
-    fetchMusicData(controller.signal)
+    fetchMusicFactsView(controller.signal, musicSite)
       .then((data) => setLoad(data.songs?.some((song) => song.charts?.length) ? { status: "ready", data } : { status: "error" }))
       .catch(() => { if (!controller.signal.aborted) setLoad({ status: "error" }); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, musicSite]);
 
   const data = load.status === "ready" ? load.data : null;
   const currentSnapCatalogue = useMemo(() => isCurrentSnapCatalogue(snapCatalogue, data) ? snapCatalogue : null, [snapCatalogue, data]);
@@ -133,8 +142,8 @@ export default function ChartDataTool({ locale, guide }: Props) {
   const snapSource = useMemo<SnapRankingSource | null>(() => {
     const region = data?.provenance?.region, masterVersion = data?.provenance?.master?.version, modelCommit = data?.provenance?.deck?.commit;
     return data?.replay && region && masterVersion && modelCommit && (snapRequested || snapActive)
-      ? { site: assetConfig.musicDataSite, reference: data.replay, expected: { region, masterVersion, modelCommit } } : null;
-  }, [data, snapRequested, snapActive]);
+      ? { site: musicSite, reference: data.replay, expected: { region, masterVersion, modelCommit } } : null;
+  }, [data, musicSite, snapRequested, snapActive]);
   const { scoreIds: snapScoreIds, analysis: snapAnalysis } = useMemo(() => snapMeasurementPlan(rows, snapActive ? current : null), [rows, snapActive, current]);
   const lengthSource = state?.len;
   const lengthOf = useCallback<ChartDataContext["lengthOf"]>((row) => lengthSource === "chart" ? row.chartMs ?? row.bgmMs : row.bgmMs ?? row.chartMs, [lengthSource]);
@@ -145,6 +154,7 @@ export default function ChartDataTool({ locale, guide }: Props) {
       locale,
       tr,
       data,
+      musicSite,
       rows,
       byScore,
       bands,
@@ -156,7 +166,11 @@ export default function ChartDataTool({ locale, guide }: Props) {
       title: (r) => localizeDataSongTitle(r.title, locale, forceJapaneseTitles) || String(r.musicId),
       bandName: (r) => localizeDataText(r.bandName, locale) || localizeDataText(bandOf(r)?.name, locale),
       bandColor: (r) => bandOf(r)?.mainColor ?? "var(--muted)",
-      jacketUrl: (r) => (r.song.jacket ? getMusicJacketUrl(r.song.jacket) : null),
+      jacketUrl: (r) => {
+        if (!r.song.jacket) return null;
+        const url = getMusicJacketUrl(r.song.jacket);
+        return assetConfig.releaseRoot ? serverAssetUrl(url, server) : url;
+      },
       songHref: (r) => localizePath(`${getRoutePathById("music")}/${r.musicId}`, locale),
       previewHref: (r) => (isMusicDifficulty(r.difficulty) ? getChartPreviewHref(locale, { musicId: r.musicId, difficulty: r.difficulty }) : getChartPreviewHref(locale)),
       lengthOf,
@@ -167,7 +181,7 @@ export default function ChartDataTool({ locale, guide }: Props) {
       pool,
       snap: snapEvaluation ? { active: snapActive, profile: snapEvaluation.profile, measurement: snapDisplayedMeasurement(snapEvaluation, snapSource, snapMeasurement, snapAnalysis), source: snapSource, analysis: snapAnalysis } : undefined,
     };
-  }, [data, current, rows, byScore, bands, skills, lengthOf, pool, locale, forceJapaneseTitles, tr, hasStats, support, update, snapEvaluation, snapActive, snapMeasurement, snapSource, snapAnalysis]);
+  }, [data, musicSite, server, current, rows, byScore, bands, skills, lengthOf, pool, locale, forceJapaneseTitles, tr, hasStats, support, update, snapEvaluation, snapActive, snapMeasurement, snapSource, snapAnalysis]);
 
   const detail = ctx && current?.chart ? ctx.byScore.get(current.chart) ?? null : null;
 

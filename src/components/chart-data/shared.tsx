@@ -20,6 +20,7 @@ export interface ChartDataContext {
   /** `t(locale, "chartData.<key>")`. */
   tr: (key: string, values?: Record<string, string | number>) => string;
   data: MusicData;
+  musicSite?: string;
   /** Every chart, with the figures of the current scenario. */
   rows: ChartRow[];
   byScore: ReadonlyMap<number, ChartRow>;
