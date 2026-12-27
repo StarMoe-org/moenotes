@@ -2,6 +2,7 @@ import type { AssetStore } from "ournotes-player/live2d";
 import { assetConfig } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { createPlayerFileFetch } from "@/lib/cache/player-files";
+import { createChartPackFetchForModel } from "@/lib/music/chart-pack-client";
 import {
   getLive2DModelManifestUrl,
   getLive2DModelsIndexUrl,
@@ -151,7 +152,12 @@ export function getLive2DModelAssetBase(manifestUrl: string, pageUrl?: string): 
 export async function loadLive2DModelAssets(manifestUrl: string, signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<AssetStore> {
   const { AssetStore } = await import("ournotes-player/live2d");
   const base = getLive2DModelAssetBase(manifestUrl);
-  return AssetStore.fromManifest(manifestUrl, { signal, onProgress, fetch: modelFileFetch, base });
+  const packSession = await createChartPackFetchForModel(manifestUrl, modelFileFetch, { signal });
+  try {
+    return await AssetStore.fromManifest(manifestUrl, { signal, onProgress, fetch: packSession.fetch, base });
+  } finally {
+    packSession.dispose();
+  }
 }
 
 let core: Promise<void> | null = null;

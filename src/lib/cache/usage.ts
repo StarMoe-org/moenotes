@@ -2,6 +2,7 @@ import { deleteAssetCacheEntries, listAssetCacheEntries, type AssetCacheStats } 
 import { clearImageCache, getImageCacheUsage, isImageCacheAvailable } from "@/lib/cache/images";
 import { CACHE_OBJECT_STORES, isIndexedDbCacheAvailable, openCacheDb, waitForTransaction } from "@/lib/cache/indexed-db";
 import { PLAYER_FILE_KINDS, clearPlayerFiles, getPlayerFileUsage, type PlayerFileKind } from "@/lib/cache/player-files";
+import { clearMnpkPackCache } from "@/lib/packs/mnpk";
 
 /**
  * What the settings' Data tab lists, by what the files are rather than by where they are kept: Live2D models (the
@@ -62,7 +63,7 @@ export async function clearCacheCategory(category: CacheCategory): Promise<void>
 
 /** Every store of the cache database and the image cache; the settings are kept elsewhere and stay. */
 export async function clearAllCaches(): Promise<void> {
-  await Promise.all([clearCacheDatabase(), clearImageCache()]);
+  await Promise.all([clearCacheDatabase(), clearImageCache(), clearMnpkPackCache()]);
 }
 
 async function clearCacheDatabase(): Promise<void> {
