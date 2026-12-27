@@ -11,13 +11,22 @@ import {
   storyPlayerFetch,
 } from "@/lib/story/player-client";
 import {
+  fetchPoolDescriptorJson,
   resolveDirectAssemblyStorySource,
   StoryAssemblyUnavailableError,
 } from "@/lib/story/assembly/client";
+import { getNativeFetch } from "@/lib/cache/cached-fetch";
+import { createPlayerFileFetch } from "@/lib/cache/player-files";
+import {
+  canonicalByteUnitKey,
+  planInitialStoryBytes,
+  type StoryLoadProgress,
+} from "./load-progress";
 import { DEFAULT_ADV_FIELD_MAP, parseAdvFieldMap } from "@/lib/story/assembly/field-map";
 import { createStoryPackFetch, isValidStoryMediaMapPacks } from "@/lib/story/assembly/pack";
 import type {
   AdvFieldMap,
+  PoolFileDescriptor,
   StoryMediaMap,
   StoryScriptTableName,
 } from "@/lib/story/assembly/types";
@@ -206,6 +215,7 @@ export function isValidDirectMediaMap(raw: unknown, expectedAdvId: number): raw 
   }
   if (!isRecord(templates.fontsByLang) || !Object.values(templates.fontsByLang).every(isValidDescriptor)) return false;
   if (raw.packs !== undefined && !isValidStoryMediaMapPacks(raw.packs)) return false;
+  if (raw.episodeFile !== undefined && !isValidDescriptor(raw.episodeFile)) return false;
   if (raw.languageFilesByLang !== undefined) {
     if (!isRecord(raw.languageFilesByLang)) return false;
     for (const [lang, files] of Object.entries(raw.languageFilesByLang)) {
@@ -505,14 +515,40 @@ export interface ResolveDirectStoryOptions {
   externalVideo?: boolean;
   useWorker?: boolean;
   workerFactory?: () => Worker;
-  /** Byte progress for pack downloads known once the media map arrives (monotonic within this resolver). */
+  /** Initial player language (used to pre-size the disjoint pack + loose byte plan). */
+  language?: string;
+  /** Unified byte tracker across pack downloads, loose fetches and player initialization. */
+  progressTracker?: StoryLoadProgress;
+  /** Legacy pack-stage byte progress callback (ignored when `progressTracker` is supplied). */
   onProgress?: (loaded: number, total: number) => void;
+}
+
+async function resolveFrozenEpisodeDocument(
+  storyPoolCdn: string,
+  mediaMap: StoryMediaMap,
+  poolRequest: typeof fetch,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown> | undefined> {
+  // Self-contained Stage 2 path: only consume the frozen episode descriptor carried by the media map
+  // (`backfill-episode-files` populates it). Never read Stage 1 `meta/manifests/` or fall back to a thin manifest.
+  const descriptor = mediaMap.episodeFile;
+  if (!descriptor) return undefined;
+  try {
+    const doc = await fetchPoolDescriptorJson(descriptor, storyPoolCdn, poolRequest, signal);
+    if (!Array.isArray(doc.commands) || !isRecord(doc.text) || !isRecord(doc.master)) return undefined;
+    return doc;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return undefined;
+  }
 }
 
 /**
  * Resolve a story directly via Stage 2 assembly (media map + adv-field-map + static release Story TextAsset tables)
  * with ZERO backend proxy requests. Fail-closed: missing releaseRoot, missing/invalid media maps, and pool containment
- * violations all throw without any fallback to meta/manifests/ or a backend proxy.
+ * violations all throw without any fallback to meta/manifests/ or a backend proxy. When the media map carries the
+ * frozen `episodeFile` descriptor, its `episode.json` is reused verbatim (consistent with subsetted fonts) and live
+ * release script tables are not fetched; otherwise Stage 2 assembles the episode from releaseRoot tables.
  */
 export async function resolveDirectStorySource(options: ResolveDirectStoryOptions): Promise<DirectStorySession> {
   const { advId, signal } = options;
@@ -531,7 +567,11 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
   }
 
   const metadataRequest = options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch;
-  const playerRequest = options.playerFetch ?? options.baseFetch ?? storyPlayerFetch;
+  const tracker = options.progressTracker;
+  const defaultPlayerRequest = tracker
+    ? createPlayerFileFetch("story", { network: tracker.wrapNetworkFetch(getNativeFetch()) })
+    : storyPlayerFetch;
+  const playerRequest = options.playerFetch ?? options.baseFetch ?? defaultPlayerRequest;
   const externalVideo = options.externalVideo ?? STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO;
   const mediaMap = await getMediaMap(region, advId, storyPoolCdn, metadataRequest, signal);
   const advFieldMap = options.advFieldMap
@@ -552,26 +592,17 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
     packPathByUrl.set(new URL(path, storyPoolCdn).href, path);
   }
   let lastReportedLoaded = 0;
-  const reportPackProgress = (forceComplete = false) => {
-    if (!options.onProgress || signal?.aborted) return;
+  const reportLegacyPackProgress = () => {
+    if (tracker || !options.onProgress || signal?.aborted) return;
     if (packTotalBytes > 0) {
       let sum = 0;
-      for (const [path, size] of packSizes) {
-        sum += Math.min(size, packLoadedByPath.get(path) ?? 0);
-      }
-      if (forceComplete) sum = packTotalBytes;
+      for (const [path, size] of packSizes) sum += Math.min(size, packLoadedByPath.get(path) ?? 0);
       const monotonic = Math.max(lastReportedLoaded, Math.min(packTotalBytes, sum));
       lastReportedLoaded = monotonic;
       options.onProgress(monotonic, packTotalBytes);
-      return;
-    }
-    // Without packs, still surface a small non-zero stage once assembly completes so the bar stays visible.
-    if (forceComplete && lastReportedLoaded === 0) {
-      lastReportedLoaded = 1;
-      options.onProgress(1, 1);
     }
   };
-  if (packTotalBytes > 0) reportPackProgress();
+  if (packTotalBytes > 0 && !tracker) reportLegacyPackProgress();
 
   const packFetch = hasPacks
     ? createStoryPackFetch({
@@ -581,21 +612,30 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
         ...(options.metadataFetch || options.baseFetch
           ? { networkFetch: options.metadataFetch ?? options.baseFetch! }
           : {}),
-        ...(options.onProgress
+        ...(tracker || options.onProgress
           ? {
-              onPackProgress: (packUrl: string, loadedBytes: number) => {
+              onPackProgress: (packUrl: string, loadedBytes: number, expectedSize: number) => {
+                if (tracker) {
+                  tracker.updatePackProgress(packUrl, loadedBytes, expectedSize);
+                  return;
+                }
                 const path = packPathByUrl.get(packUrl) ?? packUrl;
                 const size = packSizes.get(path);
                 packLoadedByPath.set(path, size ? Math.min(size, loadedBytes) : loadedBytes);
-                reportPackProgress();
+                reportLegacyPackProgress();
               },
             }
           : {}),
       })
     : null;
-  if (packFetch) void packFetch.warmup(signal).catch(() => undefined);
+  // No eager full-pack warmup: StoryPlayer requests drive only the packs this story/language actually needs,
+  // so background downloads never outlive the loading bar or fetch unneeded languages' blobs.
+
+  const rawPoolFetch = packFetch ?? playerRequest;
+  const poolFetch = tracker ? tracker.wrapPlayerFetch(rawPoolFetch) : rawPoolFetch;
 
   try {
+    const frozenEpisode = await resolveFrozenEpisodeDocument(storyPoolCdn, mediaMap, poolFetch, signal);
     const session = await resolveDirectAssemblyStorySource({
       advId,
       server: region,
@@ -604,34 +644,53 @@ export async function resolveDirectStorySource(options: ResolveDirectStoryOption
       releaseRoot,
       advFieldMap,
       ...(signal ? { signal } : {}),
-      // Templates and pool metadata go straight to pool CDN; script tables go straight to static releaseRoot.
-      ...(packFetch
-        ? { baseFetch: packFetch, playerFetch: packFetch }
-        : {
-            ...(options.baseFetch ? { baseFetch: options.baseFetch } : { baseFetch: playerRequest }),
-            playerFetch: playerRequest,
-          }),
+      baseFetch: poolFetch,
+      playerFetch: poolFetch,
+      ...(frozenEpisode ? { episodeDocument: frozenEpisode } : {}),
       tableFetch: options.tableFetch ?? options.metadataFetch ?? options.baseFetch ?? defaultNetworkFetch,
       ...(options.scriptTableUrls ? { scriptTableUrls: options.scriptTableUrls } : {}),
       externalVideo,
       ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
       ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
     });
-    reportPackProgress(true);
+
+    if (tracker) {
+      const rootPathname = new URL(storyPoolCdn).pathname;
+      const virtualSrc = canonicalByteUnitKey(session.src);
+      tracker.setVirtualChecker((url) => {
+        const key = canonicalByteUnitKey(url);
+        if (key === virtualSrc) return true;
+        try {
+          const u = new URL(key);
+          if (!u.pathname.startsWith(rootPathname)) return false;
+          return session.virtualAssets?.has(u.pathname.slice(rootPathname.length)) ?? false;
+        } catch {
+          return false;
+        }
+      });
+      const plan = planInitialStoryBytes({
+        manifest: session.manifest as unknown as JsonRecord,
+        language: options.language ?? "ja",
+        poolRoot: storyPoolCdn,
+        packItems: mediaMap.packs?.items ?? [],
+        isVirtualAsset: (rel) => session.virtualAssets?.has(rel) ?? false,
+      });
+      tracker.applyPlan(plan);
+    }
+
+    const disposeSession = session.dispose;
     return {
       src: session.src,
       fetch: session.fetch,
       manifest: session.manifest as unknown as JsonRecord,
       mode: "stage2",
-      dispose: packFetch
-        ? () => {
-            try {
-              session.dispose();
-            } finally {
-              packFetch.dispose();
-            }
-          }
-        : session.dispose,
+      dispose: () => {
+        try {
+          disposeSession();
+        } finally {
+          packFetch?.dispose();
+        }
+      },
     };
   } catch (error) {
     packFetch?.dispose();

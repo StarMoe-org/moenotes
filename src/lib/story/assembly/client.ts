@@ -54,7 +54,7 @@ async function decodePoolBytes(asset: string, wire: Uint8Array): Promise<Uint8Ar
   return wire;
 }
 
-async function fetchPoolDescriptorJson(
+export async function fetchPoolDescriptorJson(
   descriptor: PoolFileDescriptor,
   assetBase: string,
   templateRequest: typeof fetch,
@@ -145,6 +145,7 @@ interface RunAssemblySessionParams {
   useWorker?: boolean;
   workerFactory?: () => Worker;
   externalVideo?: boolean;
+  episodeDocument?: Record<string, unknown>;
 }
 
 async function runAssemblySession(params: RunAssemblySessionParams): Promise<StoryAssemblySession> {
@@ -153,45 +154,48 @@ async function runAssemblySession(params: RunAssemblySessionParams): Promise<Sto
   const templateRequest = params.baseFetch ?? defaultRequestFetch;
   const advFieldMap = params.advFieldMap ?? DEFAULT_ADV_FIELD_MAP;
 
-  const scriptName = mediaMap.asset.split("/").filter(Boolean).at(-1) ?? mediaMap.asset;
-  const locale: AppLocale = params.server === "jp" ? "ja-JP" : DEFAULT_LOCALE;
-  const scriptTableUrls = params.scriptTableUrls;
+  let tables: ScriptTablesBundle | undefined;
+  if (!params.episodeDocument) {
+    const scriptName = mediaMap.asset.split("/").filter(Boolean).at(-1) ?? mediaMap.asset;
+    const locale: AppLocale = params.server === "jp" ? "ja-JP" : DEFAULT_LOCALE;
+    const scriptTableUrls = params.scriptTableUrls;
 
-  const tableUrl = (table: StoryScriptTableName): string => {
-    const custom = scriptTableUrls?.[table];
-    if (typeof custom === "string" && custom) return custom;
-    if (params.tableUrlResolver) return params.tableUrlResolver(table, scriptName);
-    return getStoryScriptTableUrl(scriptName, table as StoryScriptTable, locale);
-  };
+    const tableUrl = (table: StoryScriptTableName): string => {
+      const custom = scriptTableUrls?.[table];
+      if (typeof custom === "string" && custom) return custom;
+      if (params.tableUrlResolver) return params.tableUrlResolver(table, scriptName);
+      return getStoryScriptTableUrl(scriptName, table as StoryScriptTable, locale);
+    };
 
-  const fetchTable = async (table: StoryScriptTableName, optional: boolean): Promise<Record<string, unknown>[]> => {
-    const url = tableUrl(table);
-    if (!url) {
-      if (optional) return [];
-      throw new StoryAssemblyUnavailableError(`Missing script table URL for ${table}`);
-    }
-    const response = await tableRequest(url, { signal: signal ?? null, headers: { Accept: "application/json" } });
-    if (!response.ok) {
-      if (optional && response.status === 404) return [];
-      throw new StoryAssemblyUnavailableError(`Script table ${table} returned HTTP ${response.status}`, response.status);
-    }
-    return extractTableRows(await response.json());
-  };
+    const fetchTable = async (table: StoryScriptTableName, optional: boolean): Promise<Record<string, unknown>[]> => {
+      const url = tableUrl(table);
+      if (!url) {
+        if (optional) return [];
+        throw new StoryAssemblyUnavailableError(`Missing script table URL for ${table}`);
+      }
+      const response = await tableRequest(url, { signal: signal ?? null, headers: { Accept: "application/json" } });
+      if (!response.ok) {
+        if (optional && response.status === 404) return [];
+        throw new StoryAssemblyUnavailableError(`Script table ${table} returned HTTP ${response.status}`, response.status);
+      }
+      return extractTableRows(await response.json());
+    };
 
-  const [episodeRows, textRows, soundRows, cueSheetRows, videoRows] = await Promise.all([
-    fetchTable("Episode", false),
-    fetchTable("Text", false),
-    fetchTable("Sound", false),
-    fetchTable("SoundCueSheet", false),
-    fetchTable("Video", true),
-  ]);
-  const tables: ScriptTablesBundle = {
-    episode: episodeRows,
-    text: textRows,
-    sound: soundRows,
-    soundCueSheet: cueSheetRows,
-    video: videoRows,
-  };
+    const [episodeRows, textRows, soundRows, cueSheetRows, videoRows] = await Promise.all([
+      fetchTable("Episode", false),
+      fetchTable("Text", false),
+      fetchTable("Sound", false),
+      fetchTable("SoundCueSheet", false),
+      fetchTable("Video", true),
+    ]);
+    tables = {
+      episode: episodeRows,
+      text: textRows,
+      sound: soundRows,
+      soundCueSheet: cueSheetRows,
+      video: videoRows,
+    };
+  }
 
   if (!mediaMap.baseTemplates.sceneBase || !mediaMap.baseTemplates.uiBase) {
     throw new StoryAssemblyUnavailableError("mediaMap baseTemplates lack sceneBase/uiBase");
@@ -209,7 +213,8 @@ async function runAssemblySession(params: RunAssemblySessionParams): Promise<Sto
   for (const [name, doc] of stagePairs) stageDocs[name] = doc;
 
   const input: AssembleStoryInput = {
-    tables,
+    ...(tables ? { tables } : {}),
+    ...(params.episodeDocument ? { episodeDocument: params.episodeDocument } : {}),
     mediaMap,
     advFieldMap,
     sceneBase,
@@ -277,6 +282,8 @@ export interface ResolveDirectAssemblyOptions {
   useWorker?: boolean;
   workerFactory?: () => Worker;
   externalVideo?: boolean;
+  /** Pool's frozen Stage 1 episode document (skips live release script-table fetch when present). */
+  episodeDocument?: Record<string, unknown>;
 }
 
 /** Static release path for one Story TextAsset table (matches updater/site.py routes). */
@@ -327,5 +334,6 @@ export async function resolveDirectAssemblyStorySource(
     ...(options.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
     ...(options.workerFactory ? { workerFactory: options.workerFactory } : {}),
     externalVideo: options.externalVideo ?? STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO,
+    ...(options.episodeDocument ? { episodeDocument: options.episodeDocument } : {}),
   });
 }

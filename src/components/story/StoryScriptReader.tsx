@@ -4,7 +4,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import type { ParsedStoryScript, StoryLine, StoryVideo } from "@/lib/story/parser";
-import { createStoryAudioPackResolver, type StoryAudioPackResolver } from "@/lib/story/audio-pack";
+import {
+  createStoryAudioPackResolver,
+  type StoryAudioPackProgress,
+  type StoryAudioPackResolver,
+} from "@/lib/story/audio-pack";
+import StoryAudioPackProgressBar from "./StoryAudioPackProgressBar";
 import { isDirectStoryPoolEnabled } from "@/lib/story/pool-direct";
 import {
   isStoryPoolReaderMediaActive,
@@ -145,6 +150,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const [showBackgrounds, setShowBackgrounds] = useState(false);
   const [drivingClip, setDrivingClip] = useState<number | null>(null);
   const [poolImageUrls, setPoolImageUrls] = useState<Record<string, string>>({});
+  const [packDownload, setPackDownload] = useState<StoryAudioPackProgress | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRefs = useRef(new Map<number, HTMLVideoElement>());
@@ -155,6 +161,10 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const scriptRef = useRef<ParsedStoryScript>(script);
   const drivingClipRef = useRef<number | null>(null);
   const audioPackResolverRef = useRef<StoryAudioPackResolver | null>(null);
+  const packDownloadRef = useRef(false);
+  const autoplayAbortRef = useRef<AbortController | null>(null);
+  const voiceAbortRef = useRef<AbortController | null>(null);
+  const playSeqRef = useRef(0);
 
   const blocks = useMemo(() => buildBlocks(script), [script]);
   const lineBackgrounds = useMemo(() => backgroundsOfLines(script), [script]);
@@ -199,8 +209,14 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       isPlayingRef.current = false;
       activeLineIndexRef.current = null;
       drivingClipRef.current = null;
+      playSeqRef.current += 1;
+      autoplayAbortRef.current?.abort();
+      autoplayAbortRef.current = null;
+      voiceAbortRef.current?.abort();
+      voiceAbortRef.current = null;
       if (audioRef.current) {
         audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
       }
       for (const video of videos.values()) video.pause();
     };
@@ -213,6 +229,13 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     const resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
     audioPackResolverRef.current = resolver;
     return () => {
+      playSeqRef.current += 1;
+      voiceAbortRef.current?.abort();
+      voiceAbortRef.current = null;
+      autoplayAbortRef.current?.abort();
+      autoplayAbortRef.current = null;
+      packDownloadRef.current = false;
+      setPackDownload(null);
       if (audioPackResolverRef.current === resolver) audioPackResolverRef.current = null;
       resolver.dispose();
     };
@@ -270,13 +293,93 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     videoRefs.current.get(videoId)?.pause();
   };
 
+  const updateAutoplayMode = (next: boolean) => {
+    isAutoplayModeRef.current = next;
+    setIsAutoplayMode(next);
+  };
+
+  const clearVoiceRequest = () => {
+    playSeqRef.current += 1;
+    voiceAbortRef.current?.abort();
+    voiceAbortRef.current = null;
+  };
+
+  const cancelPackPreparation = () => {
+    autoplayAbortRef.current?.abort();
+    autoplayAbortRef.current = null;
+    packDownloadRef.current = false;
+    setPackDownload(null);
+  };
+
   const finishPlayback = () => {
+    clearVoiceRequest();
     setIsPlaying(false);
     isPlayingRef.current = false;
-    setIsAutoplayMode(false);
-    isAutoplayModeRef.current = false;
+    updateAutoplayMode(false);
     setActiveLineIndex(null);
     activeLineIndexRef.current = null;
+  };
+
+  const stopAutoplay = () => {
+    cancelPackPreparation();
+    clearVoiceRequest();
+    isPlayingRef.current = false;
+    activeLineIndexRef.current = null;
+    updateAutoplayMode(false);
+    setIsPlaying(false);
+    setActiveLineIndex(null);
+    stopClip();
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+  };
+
+  const startAutoplay = async () => {
+    const startIndex = activeLineIndexRef.current ?? 0;
+    updateAutoplayMode(true);
+    if (!poolMediaActive || !advId) {
+      playLine(startIndex);
+      return;
+    }
+    let resolver = audioPackResolverRef.current;
+    if (!resolver) {
+      resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
+      audioPackResolverRef.current = resolver;
+    }
+    cancelPackPreparation();
+    clearVoiceRequest();
+    if (audioRef.current) audioRef.current.pause();
+    stopClip();
+
+    const controller = new AbortController();
+    autoplayAbortRef.current = controller;
+    packDownloadRef.current = true;
+    setPackDownload({ loadedBytes: 0, totalBytes: 0 });
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+
+    try {
+      // Fetches the episode's story audio pack(s) with real streaming wire-byte progress.
+      // Missing/unavailable packs resolve gracefully so playback falls back to loose per-line voices.
+      await resolver.ensureAudioPacks({
+        signal: controller.signal,
+        onProgress: (next) => {
+          if (controller.signal.aborted || autoplayAbortRef.current !== controller) return;
+          setPackDownload(next);
+        },
+      });
+    } catch {
+      // Aborted, cancelled, unmounted or story switched: never start stale playback.
+      return;
+    }
+    if (controller.signal.aborted || autoplayAbortRef.current !== controller || !isAutoplayModeRef.current) return;
+    autoplayAbortRef.current = null;
+    packDownloadRef.current = false;
+    setPackDownload(null);
+    playLine(startIndex);
   };
 
   const advanceLine = () => {
@@ -342,6 +445,13 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const playLine = (index: number) => {
+    clearVoiceRequest();
+    const seq = playSeqRef.current;
+    const voiceController = new AbortController();
+    voiceAbortRef.current = voiceController;
+    // Stop any currently sounding voice immediately rather than waiting for URL resolution.
+    if (audioRef.current) audioRef.current.pause();
+
     activeLineIndexRef.current = index;
     setActiveLineIndex(index);
     const line = scriptRef.current.lines[index];
@@ -357,8 +467,12 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     if (line.voiceUrls[0]) {
       const audio = audioRef.current;
       const fallbackUrl = line.voiceUrls[0];
+      const isCurrent = () => Boolean(
+        audio && audioRef.current === audio && playSeqRef.current === seq
+        && !voiceController.signal.aborted && activeLineIndexRef.current === index,
+      );
       const startAudio = (url: string) => {
-        if (!audio || audioRef.current !== audio || activeLineIndexRef.current !== index) return;
+        if (!isCurrent() || !audio) return;
         if (!url) {
           isPlayingRef.current = false;
           setIsPlaying(false);
@@ -366,6 +480,9 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
             setTimeout(() => {
               if (isAutoplayModeRef.current && activeLineIndexRef.current === index) advanceLine();
             }, 0);
+          } else {
+            activeLineIndexRef.current = null;
+            setActiveLineIndex(null);
           }
           return;
         }
@@ -373,13 +490,13 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
         audio.load();
         audio.play()
           .then(() => {
-            if (activeLineIndexRef.current !== index) return;
+            if (!isCurrent()) return;
             isPlayingRef.current = true;
             setIsPlaying(true);
           })
           .catch((err) => {
+            if (!isCurrent()) return;
             console.error("Playback failed", err);
-            if (activeLineIndexRef.current !== index) return;
             isPlayingRef.current = false;
             setIsPlaying(false);
           });
@@ -387,7 +504,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       const voiceCue = line.voiceCues?.[0];
       const resolver = audioPackResolverRef.current;
       if (voiceCue && resolver && poolMediaActive) {
-        void resolver.resolveVoiceUrl(voiceCue, fallbackUrl)
+        void resolver.resolveVoiceUrl(voiceCue, fallbackUrl, voiceController.signal)
           .then((url) => startAudio(url))
           .catch(() => startAudio(""));
       } else if (poolMediaActive && /\/Cri\/Sound\//.test(fallbackUrl)) {
@@ -402,8 +519,15 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const handleTogglePlay = (index: number) => {
+    // Clicking a single dialogue line while Auto-Play pack download is running cancels the preparation
+    // and plays just that single line directly (without waiting on or triggering any .pack fetch).
+    if (packDownloadRef.current) {
+      cancelPackPreparation();
+      updateAutoplayMode(false);
+    }
     if (activeLineIndexRef.current === index) {
       if (isPlayingRef.current) {
+        clearVoiceRequest();
         const audio = audioRef.current;
         const line = scriptRef.current.lines[index];
         if (audio && line?.voiceUrls[0]) {
@@ -426,6 +550,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const pausePlayback = () => {
+    clearVoiceRequest();
     isPlayingRef.current = false;
     setIsPlaying(false);
     if (audioRef.current) audioRef.current.pause();
@@ -433,6 +558,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   };
 
   const handleTogglePlayState = () => {
+    if (packDownloadRef.current) return;
     if (isPlayingRef.current) {
       pausePlayback();
     } else {
@@ -473,6 +599,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
     },
     onPlay: (videoId: number) => {
       if (drivingClipRef.current === videoId) return;
+      clearVoiceRequest();
       audioRef.current?.pause();
       if (!isAutoplayModeRef.current) return;
       stopClip();
@@ -510,7 +637,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   const resolveReaderImage = (url: string | undefined): string | undefined =>
     (url ? (poolMediaActive ? poolImageUrls[url] : url) : undefined);
 
-  const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null;
+  const immersive = layer === "page" && isAutoplayMode && activeLineIndex !== null && packDownload === null;
   const immersiveBackground = immersive ? resolveReaderImage(lineBackgrounds[activeLineIndex]) : undefined;
   const nextBackground = immersive
     ? resolveReaderImage(lineBackgrounds.slice(activeLineIndex + 1).find((url) => url && resolveReaderImage(url) !== immersiveBackground))
@@ -528,8 +655,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       <button
         type="button"
         onClick={() => {
-          setIsAutoplayMode(true);
-          playLine(activeLineIndex ?? 0);
+          void startAutoplay();
         }}
         className="button button-primary"
       >
@@ -633,7 +759,19 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
       }
     })}</div>
 
-    {isAutoplayMode && activeLineIndex !== null && (
+    {packDownload !== null && (
+      <StoryAudioPackProgressBar
+        locale={locale}
+        layer={layer}
+        progress={packDownload}
+        onCancel={() => {
+          cancelPackPreparation();
+          updateAutoplayMode(false);
+        }}
+      />
+    )}
+
+    {isAutoplayMode && activeLineIndex !== null && packDownload === null && (
       <div
         className={`fixed inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] mx-auto max-w-[480px] overflow-hidden rounded-[2px] bg-paper shadow-floating ${layer === "modal" ? "z-[60]" : "z-[33]"}`}
         role="group"
@@ -713,16 +851,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
 
             <button
               type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                setActiveLineIndex(null);
-                setIsAutoplayMode(false);
-                stopClip();
-                if (audioRef.current) {
-                  audioRef.current.pause();
-                  audioRef.current.src = "";
-                }
-              }}
+              onClick={stopAutoplay}
               className="icon-button"
               aria-label={t(locale, "actions.close")}
             >

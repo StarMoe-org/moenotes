@@ -355,13 +355,15 @@ describe("Wave 2 Task 2: streaming pack progress and monotonic Stage 2 progress"
       onProgress: (loaded, total) => events.push([loaded, total]),
     });
     try {
-      expect(events.length).toBeGreaterThanOrEqual(2);
+      // Resolver no longer fakes 100% of all story packs before the player runs: without eager warmup only
+      // the packs needed for assembly load here, so progress stays strictly below uniqueTotal and monotonic.
+      expect(events.length).toBeGreaterThanOrEqual(1);
       expect(events[0]).toEqual([0, uniqueTotal]);
       for (const [loaded, total] of events) expect(total).toBe(uniqueTotal);
       for (let i = 1; i < events.length; i += 1) {
         expect(events[i]![0]).toBeGreaterThanOrEqual(events[i - 1]![0]);
       }
-      expect(events.at(-1)).toEqual([uniqueTotal, uniqueTotal]);
+      expect(events.at(-1)![0]).toBeLessThan(uniqueTotal);
 
       const zhFiles = (session.manifest.languages as Record<string, { files: Record<string, unknown> }>)["zh-Hans"]!.files;
       expect(zhFiles["ui/fonts/ui_atlas.png"]).toEqual(desc("c", "png", 321));

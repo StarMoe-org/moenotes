@@ -1,7 +1,7 @@
 "use client";
 
 import SiriusLoader, { SiriusIcon } from "@/components/shared/SiriusLoader";
-import { useCallback, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import type { StoryPlayer } from "ournotes-player/story";
 import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
@@ -162,10 +162,15 @@ function StoryView({ locale, entry, language, onLanguage, previous, next, onChoo
   const [startLanguage, setStartLanguage] = useState(() => storyLanguageFor(locale, entry.site, language));
   const [shown, setShown] = useState<StoryLanguage>(startLanguage);
   const [switching, setSwitching] = useState(false);
+  const aliveRef = useRef(true);
+  useEffect(() => () => {
+    aliveRef.current = false;
+  }, []);
   const languages = useMemo(() => STORY_LANGUAGES.filter((code) => entry.site.languages.includes(code)), [entry.site.languages]);
 
   const pickLanguage = (code: StoryLanguage) => {
     if (code === shown || switching) return;
+    const previous = shown;
     onLanguage(code);
     setShown(code);
     if (!player || player.disposed) {
@@ -173,7 +178,15 @@ function StoryView({ locale, entry, language, onLanguage, previous, next, onChoo
       return;
     }
     setSwitching(true);
-    player.setLanguage(code).catch(() => undefined).finally(() => setSwitching(false));
+    player.setLanguage(code).catch(() => {
+      // Roll back header state when the player could not switch (e.g. aborted or failed language store load).
+      if (aliveRef.current) {
+        setShown(previous);
+        onLanguage(previous);
+      }
+    }).finally(() => {
+      if (aliveRef.current) setSwitching(false);
+    });
   };
 
   return (

@@ -71,7 +71,7 @@ export function isStoryPoolReaderMediaActive(advId: number | undefined | null): 
   return Boolean(advId && Number.isSafeInteger(advId) && advId > 0 && isDirectStoryPoolEnabled());
 }
 
-/** Hidden `<audio preload="auto">` tags are only for legacy release URLs; pool mode uses one story pack on first play. */
+/** Hidden `<audio preload="auto">` tags are only for legacy release URLs; pool mode resolves loose/packed pool voices on demand. */
 export function storyReaderPreloadVoiceUrls(
   script: Pick<ParsedStoryScript, "lines">,
   currentIndex: number | null,

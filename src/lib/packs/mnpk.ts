@@ -787,6 +787,7 @@ export function createMnpkPackFetch(options: CreateMnpkPackFetchOptions): MnpkPa
         headers: {
           "content-type": mime,
           "content-length": String(length),
+          "x-moenotes-pack": packUrl,
         },
       });
     } catch (error) {

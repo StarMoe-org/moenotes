@@ -93,6 +93,8 @@ export interface StoryMediaMap {
   packs?: StoryMediaMapPacks;
   /** Per-language pool files (`ui/fonts/*.png`, `ui/simple/fonts/*.png`, `text.json`, ...) restored into language file groups. */
   languageFilesByLang?: Partial<Record<StoryLanguageCode, Record<string, PoolFileDescriptor>>>;
+  /** Frozen Stage 1 `episode.json` descriptor matching the pool's font subsets and language closure. */
+  episodeFile?: PoolFileDescriptor;
 }
 
 export type ScriptTableRows = Record<string, unknown>[] | { _allData?: Record<string, unknown>[]; allData?: Record<string, unknown>[] };
@@ -145,7 +147,10 @@ export interface AssembledStoryBundle {
 }
 
 export interface AssembleStoryInput {
-  tables: ScriptTablesBundle;
+  /** Omitted when `episodeDocument` supplies the pool's frozen runtime episode directly. */
+  tables?: ScriptTablesBundle;
+  /** Frozen runtime `episode.json` from the pool, kept byte-consistent with `fontsByLang`. */
+  episodeDocument?: Record<string, unknown>;
   mediaMap: StoryMediaMap;
   advFieldMap?: AdvFieldMap;
   sceneBase: Record<string, unknown>;

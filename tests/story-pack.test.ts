@@ -695,7 +695,7 @@ describe("StoryAudioPackResolver (non-Live2D script reader reuse)", () => {
     return map;
   }
 
-  test("lazily loads media map, resolves (sheet, cue) to cached object URLs shared with story packs, and revokes on dispose", async () => {
+  test("single click resolves loose pool m4a with zero pack fetches; ensureAudioPacks enables cached blob URLs revoked on dispose", async () => {
     const voiceAsset = `assets/${"7".repeat(64)}.m4a`;
     const voiceBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
     const pack = await buildPack({ [voiceAsset]: voiceBytes }, "story");
@@ -724,11 +724,29 @@ describe("StoryAudioPackResolver (non-Live2D script reader reuse)", () => {
     expect(packCalls).toBe(0);
 
     const fallbackUrl = "https://release.example.test/voice.mp3";
+    // Single-line click: only the tiny media map JSON is consulted, then the loose pool .m4a — never the .pack.
+    const loose1 = await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl);
+    expect(loose1).toBe(`${STORY_POOL_CDN}${voiceAsset}`);
+    expect(metaCalls).toBe(1);
+    expect(packCalls).toBe(0);
+
+    const loose2 = await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl);
+    expect(loose2).toBe(loose1);
+    expect(packCalls).toBe(0);
+
+    // Auto-Play pack preload fetches the pack once and switches subsequent lookups to memory blob slices.
+    const progressSeen: number[] = [];
+    const ensured = await resolver.ensureAudioPacks({
+      onProgress: (p) => progressSeen.push(p.loadedBytes),
+    });
+    expect(ensured).toEqual({ loaded: true, packCount: 1, loadedPackCount: 1 });
+    expect(packCalls).toBe(1);
+    expect(progressSeen.at(-1)).toBe(pack.size);
+
     const url1 = await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl);
     expect(url1.startsWith("blob:")).toBe(true);
     const fetched = await globalThis.fetch(url1);
     expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(voiceBytes);
-    expect(metaCalls).toBe(1);
     expect(packCalls).toBe(1);
 
     const url2 = await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl);
@@ -747,8 +765,8 @@ describe("StoryAudioPackResolver (non-Live2D script reader reuse)", () => {
     try {
       resolver.dispose();
       expect(revoked).toContain(url1);
-      // After dispose, falls back cleanly.
-      expect(await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl)).toBe(fallbackUrl);
+      // After dispose, returns empty string cleanly without any fetch.
+      expect(await resolver.resolveVoiceUrl({ sheet: "voice_vs", cue: "voice_cue_01" }, fallbackUrl)).toBe("");
     } finally {
       spy.mockRestore();
     }

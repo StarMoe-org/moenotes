@@ -47,11 +47,13 @@ export async function buildAssembledStoryBundle(input: AssembleStoryInput): Prom
   const chatStatusByLang = input.chatStatusTextsByLang ?? mediaMap.chatStatusTextsByLang ?? {};
   const language: StoryLanguageCode = isStoryLanguageCode(input.language) ? input.language : "ja";
 
-  const episode = buildEpisodeDocument(input.tables, mediaMap, {
-    ...(input.advFieldMap ? { advFieldMap: input.advFieldMap } : {}),
-    titlesByLang,
-    ...(input.fallbackMasterText ? { fallbackMasterText: input.fallbackMasterText } : {}),
-  });
+  const episode = input.episodeDocument
+    ? structuredClone(input.episodeDocument)
+    : buildEpisodeDocument(input.tables ?? { episode: [], text: [], sound: [], soundCueSheet: [], video: [] }, mediaMap, {
+        ...(input.advFieldMap ? { advFieldMap: input.advFieldMap } : {}),
+        titlesByLang,
+        ...(input.fallbackMasterText ? { fallbackMasterText: input.fallbackMasterText } : {}),
+      });
   const story = buildStoryDocument(episode, mediaMap);
   const scene = buildSceneDocument(input.sceneBase, input.stageDocs ?? {});
 
