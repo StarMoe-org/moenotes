@@ -128,6 +128,29 @@ describe("deck runtime source", () => {
     expect(io.requested()).toEqual([`${SITES.intl}/build.json`, `${site.dir}/manifest.json`]);
     expect(io.fetch.mock.calls[0]![1]).toMatchObject({ cache: "no-cache", credentials: "omit" });
   });
+  test("with a release root, tw, kr and en share assetConfig.musicDataSite (provenance.region tw) while jp uses musicDataSiteJp", async () => {
+    const root = "https://release.example.invalid/current";
+    const saved = { releaseRoot: assetConfig.releaseRoot, musicDataSite: assetConfig.musicDataSite, musicDataSiteJp: assetConfig.musicDataSiteJp };
+    Object.assign(assetConfig, { releaseRoot: root, musicDataSite: `${root}/music/zh-cn`, musicDataSiteJp: `${root}/music/ja-jp` });
+    try {
+      const intl = await publication({ site: `${root}/music/zh-cn` });
+      const jp = await publication({ site: `${root}/music/ja-jp` });
+      const objects = new Map([...intl.objects, ...jp.objects]);
+      for (const server of ["tw", "kr", "en", "jp"] as const) {
+        const line = server === "jp" ? "jp" : "intl";
+        const expected = line === "jp" ? jp : intl;
+        const io = transport(objects);
+        const resolved = await resolveDeckRuntime(server, { engineOverride: null, fetch: io.fetch, loadMusicData: io.loadMusicData });
+        expect(resolved).toMatchObject({
+          status: "available",
+          runtime: { server: line, pointer: { kind: "build", url: `${expected.site}/build.json` }, deckData: { url: `${expected.dir}/deck-data.json` } },
+        });
+        expect(io.requested()).toEqual([`${expected.site}/build.json`, `${expected.dir}/manifest.json`]);
+      }
+    } finally {
+      Object.assign(assetConfig, saved);
+    }
+  });
 
   test("without a replay field in build.json, music-data.json's replay reference names the manifest", async () => {
     const site = await publication({ pointer: "music-data" }), io = transport(site.objects);
