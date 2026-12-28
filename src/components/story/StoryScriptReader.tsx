@@ -10,7 +10,7 @@ import {
   type StoryAudioPackResolver,
 } from "@/lib/story/audio-pack";
 import StoryAudioPackProgressBar from "./StoryAudioPackProgressBar";
-import { isDirectStoryPoolEnabled } from "@/lib/story/pool-direct";
+import { isStoryPoolEnabled } from "@/lib/story/pool-metadata";
 import {
   isStoryPoolReaderMediaActive,
   loadStoryPoolReaderImages,
@@ -225,7 +225,7 @@ export default function StoryScriptReader({ locale, script: neutralScript, chara
   useEffect(() => {
     audioPackResolverRef.current?.dispose();
     audioPackResolverRef.current = null;
-    if (!advId || !isDirectStoryPoolEnabled()) return;
+    if (!advId || !isStoryPoolEnabled()) return;
     const resolver = createStoryAudioPackResolver({ advId, region: poolRegion });
     audioPackResolverRef.current = resolver;
     return () => {

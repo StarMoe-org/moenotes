@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { assetConfig } from "../src/config/assets";
 import { createStoryAudioPackResolver, shouldSuppressReleaseVoiceFallback } from "../src/lib/story/audio-pack";
-import { resetDirectStoryPoolCaches } from "../src/lib/story/pool-direct";
+import { resetStoryPoolMetadataCaches } from "../src/lib/story/pool-metadata";
 import {
   findPoolMediaImageAsset,
   isStoryPoolReaderMediaActive,
@@ -11,8 +11,8 @@ import {
   storyPoolImageAssetName,
   storyReaderPreloadVoiceUrls,
 } from "../src/lib/story/pool-media";
-import { resetStoryPackCaches } from "../src/lib/story/assembly/pack";
-import type { StoryMediaMap } from "../src/lib/story/assembly/types";
+import { resetMnpkPackCaches as resetStoryPackCaches } from "../src/lib/packs/mnpk";
+import type { StoryMediaMap } from "../src/lib/story/pool-metadata";
 import type { ParsedStoryScript } from "../src/lib/story/parser";
 
 const STORY_POOL_CDN = "https://pool-cdn.example.test/pool/story-pool/";
@@ -29,12 +29,12 @@ const savedConfig = {
 
 afterEach(() => {
   Object.assign(assetConfig, savedConfig);
-  resetDirectStoryPoolCaches();
+  resetStoryPoolMetadataCaches();
 });
 
 function mediaMap(commonMediaFiles: Record<string, { asset: string; size?: number }>): StoryMediaMap {
   return {
-    format: "moenotes.story-media-map/1",
+    format: "moenotes.story-media-map/1" as const,
     advId: 10000,
     asset: "adv_script_mygo_001_1_01",
     playbackMode: 0,

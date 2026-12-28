@@ -1,8 +1,6 @@
-import type { AssetStore } from "ournotes-player/live2d";
 import { assetConfig } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { createPlayerFileFetch, sharedPlayerFileCacheScope } from "@/lib/cache/player-files";
-import { createChartPackFetchForModel } from "@/lib/music/chart-pack-client";
 import {
   getLive2DModelManifestUrl,
   getLive2DModelsIndexUrl,
@@ -15,12 +13,6 @@ import {
 
 /** A model's files come from the browser's shared player file cache once downloaded (memory + IndexedDB, cross-site CAS). */
 const modelFileFetch = createPlayerFileFetch("live2d", { cacheScope: sharedPlayerFileCacheScope });
-
-/** Bounded LRU of fully assembled model stores (pure CPU data, safe across ModelPlayer WebGL contexts). */
-const MODEL_STORE_CACHE_MAX = 2;
-const MODEL_STORE_TTL_MS = 5 * 60_000;
-const modelStoreCache = new Map<string, { expiresAt: number; store: AssetStore }>();
-const modelStoreFlights = new Map<string, Promise<AssetStore>>();
 const MODEL_ID = /^[a-z0-9_]+$/;
 
 /** Browser-native fetch looked up per call so test spies work without caching a Strict Mode-aborted promise. */
@@ -154,90 +146,9 @@ export function getLive2DModelAssetBase(manifestUrl: string, pageUrl?: string): 
   return root;
 }
 
-/** Cached fetch used by `ModelPlayer` for on-demand motion packs (`ensureMotion`), resolving under the CDN root. */
-export function getLive2DModelMotionFetch(): typeof fetch {
+/** Shared CAS-cached fetch passed to ModelPlayer; loose model files and motion requests reuse verified bytes. */
+export function getLive2DModelFileFetch(): typeof fetch {
   return modelFileFetch;
-}
-
-/** Clears the in-memory assembled-model LRU and in-flight references (for tests or explicit cache clears). */
-export function clearLive2DModelAssetCache(): void {
-  modelStoreCache.clear();
-  modelStoreFlights.clear();
-}
-
-function touchModelStoreCache(manifestUrl: string, entry: { expiresAt: number; store: AssetStore }): void {
-  modelStoreCache.delete(manifestUrl);
-  modelStoreCache.set(manifestUrl, entry);
-  while (modelStoreCache.size > MODEL_STORE_CACHE_MAX) {
-    const oldest = modelStoreCache.keys().next().value;
-    if (oldest === undefined) break;
-    modelStoreCache.delete(oldest);
-  }
-}
-
-function raceWithCallerSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
-  return new Promise<T>((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener("abort", onAbort);
-    const onAbort = () => {
-      cleanup();
-      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => { cleanup(); resolve(value); },
-      (error: unknown) => { cleanup(); reject(error); },
-    );
-  });
-}
-
-/**
- * One model's files (its manifest and every asset it lists), with byte progress.
- * Recently loaded `AssetStore` instances and in-flight loads are shared in a small bounded LRU across stage remounts
- * and Strict Mode double-mounts: switching back to a model needs zero network and zero pack/IDB reads. A caller's
- * abort rejects only that caller; the shared load still completes and warms the cache.
- */
-export async function loadLive2DModelAssets(manifestUrl: string, signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<AssetStore> {
-  const key = new URL(manifestUrl, typeof window === "undefined" ? undefined : window.location.href).href;
-  if (signal.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-
-  const cached = modelStoreCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    touchModelStoreCache(key, cached);
-    const total = 0;
-    onProgress(total, total);
-    return cached.store;
-  }
-  if (cached) modelStoreCache.delete(key);
-
-  let flight = modelStoreFlights.get(key);
-  if (!flight) {
-    const internal = new AbortController();
-    flight = (async () => {
-      const { AssetStore } = await import("ournotes-player/live2d");
-      const base = getLive2DModelAssetBase(key);
-      const packSession = await createChartPackFetchForModel(key, modelFileFetch, { signal: internal.signal });
-      try {
-        return await AssetStore.fromManifest(key, { signal: internal.signal, onProgress, fetch: packSession.fetch, base });
-      } finally {
-        packSession.dispose();
-      }
-    })().then((store) => {
-      touchModelStoreCache(key, { expiresAt: Date.now() + MODEL_STORE_TTL_MS, store });
-      return store;
-    }).catch((error: unknown) => {
-      modelStoreCache.delete(key);
-      throw error;
-    }).finally(() => {
-      if (modelStoreFlights.get(key) === flight) modelStoreFlights.delete(key);
-    });
-    modelStoreFlights.set(key, flight);
-  }
-
-  const store = await raceWithCallerSignal(flight, signal);
-  // A cache hit from a completed concurrent flight should still advance a fresh stage's progress bar to completion.
-  onProgress(1, 1);
-  return store;
 }
 
 let core: Promise<void> | null = null;

@@ -54,9 +54,14 @@ export interface NativeCardPatch {
 export interface NativeCardFixture { patches: NativeCardPatch[] }
 
 type SerializedRecord = Record<string, unknown>;
+interface SerializedComponent extends SerializedRecord {
+  pathId?: string;
+  fields: SerializedRecord;
+}
 interface SerializedNode extends SerializedRecord {
   path: string;
-  components: SerializedRecord[];
+  id?: string;
+  components: SerializedComponent[];
 }
 
 const MEMBER_CLASSES = new Set(["UIMemberCard", "UIFormationMemberCard"]);
@@ -65,9 +70,11 @@ const record = (value: unknown): SerializedRecord | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as SerializedRecord : undefined;
 const className = (component: SerializedRecord): string => {
+  if (typeof component.script === "string" && component.script) return component.script.split("|").at(-1) || "";
   const value = component.class ?? component.type;
   return typeof value === "string" ? value : "";
 };
+const fieldsOf = (component: SerializedRecord): SerializedRecord => record(component.fields) ?? component;
 function fail(message: string): never { throw new Error(`Native card fixture: ${message}`); }
 
 function nonnegativeInteger(value: number, label: string): number {
@@ -91,29 +98,43 @@ function imageUrl(value: string | undefined, label: string): string {
  * two square item prefabs. A formation member always uses separate character and
  * background assets. This function never substitutes a flattened thumbnail.
  */
-export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureData): NativeCardFixture {
-  const source = record(pack), document = record(source?.document), resources = record(source?.resources);
-  if (!document || !resources || !Array.isArray(document.nodes) || document.nodes.length === 0) {
-    return fail("pack requires nonempty document.nodes and resources");
-  }
-  const nodes: SerializedNode[] = document.nodes.map((value, index) => {
+export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureData, nodeSubset?: readonly unknown[]): NativeCardFixture {
+  const source = record(pack);
+  const rawNodes = nodeSubset ?? (Array.isArray(source?.nodes) ? source.nodes as unknown[] : Array.isArray(record(source?.document)?.nodes) ? record(source?.document)!.nodes as unknown[] : null);
+  if (!rawNodes || rawNodes.length === 0) return fail("pack requires nonempty nodes");
+  const nodes: SerializedNode[] = rawNodes.map((value, index) => {
     const node = record(value);
     if (!node || typeof node.path !== "string" || !node.path || !Array.isArray(node.components)) {
       return fail(`invalid serialized node ${index}`);
     }
-    const components = node.components.map(value => record(value) ?? fail(`invalid component on ${node.path}`));
-    return { ...node, path: node.path, components };
+    const components = node.components.map(value => {
+      const c = record(value) ?? fail(`invalid component on ${node.path}`);
+      return { ...c, fields: fieldsOf(c) } as SerializedComponent;
+    });
+    return { ...node, path: node.path, components } as SerializedNode;
   });
   const paths = new Map<string, SerializedNode[]>(), ids = new Map<string, SerializedNode>();
+  const componentIds = new Map<string, { node: SerializedNode; component: SerializedComponent }>();
   for (const node of nodes) {
     paths.set(node.path, [...paths.get(node.path) ?? [], node]);
-    if (typeof node.nodeId === "string" && node.nodeId) {
-      if (ids.has(node.nodeId)) fail(`duplicate serialized nodeId ${node.nodeId}`);
-      ids.set(node.nodeId, node);
+    const nodeKeys = [node.id, node.pathId, node.nodeId, node.transformId].filter((v): v is string => typeof v === "string" && Boolean(v));
+    for (const key of nodeKeys) ids.set(key, node);
+    for (const c of node.components) {
+      if (typeof c.pathId === "string" && c.pathId) {
+        const prefabId = typeof node.prefabId === "string" ? node.prefabId : "";
+        const file = prefabId.slice(0, prefabId.lastIndexOf(":"));
+        componentIds.set(c.pathId, { node, component: c });
+        if (file) componentIds.set(`${file}:${c.pathId}`, { node, component: c });
+      }
+      if (typeof c.id === "string" && c.id) ids.set(c.id, node);
     }
   }
   const selector = (node: SerializedNode): string => {
     if (typeof node.nodeId === "string" && node.nodeId) return node.nodeId;
+    if (typeof node.id === "string" && node.id) return node.id;
+    if (typeof node.pathId === "string" && node.pathId && typeof node.prefabId === "string") {
+      return `${node.prefabId.slice(0, node.prefabId.lastIndexOf(":"))}:${node.pathId}`;
+    }
     if (paths.get(node.path)?.length !== 1) return fail(`ambiguous node path ${node.path}; nodeId is required`);
     return node.path;
   };
@@ -122,11 +143,23 @@ export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureDa
       if (required) fail(`missing ${label} reference`);
       return undefined;
     }
+    if (typeof reference === "string") {
+      if (ids.has(reference)) return ids.get(reference)!;
+      return componentIds.get(reference)?.node ?? componentIds.get(reference.split(":").at(-1) ?? "")?.node
+        ?? (paths.get(reference)?.length === 1 ? paths.get(reference)![0] : undefined)
+        ?? fail(`unresolved ${label} reference ${reference}`);
+    }
     const ref = record(reference);
+    if (ref?.$ref && typeof (ref.$ref as Record<string, unknown>).pathId === "string") {
+      const rp = ref.$ref as Record<string, unknown>;
+      const full = `${String(rp.file)}:${String(rp.pathId)}`;
+      return componentIds.get(full)?.node ?? ids.get(full) ?? componentIds.get(String(rp.pathId))?.node
+        ?? fail(`unresolved ${label} $ref ${full}`);
+    }
     if (typeof ref?.nodeId === "string" && ref.nodeId) {
       return ids.get(ref.nodeId) ?? fail(`unresolved ${label} nodeId ${ref.nodeId}`);
     }
-    const path = typeof reference === "string" ? reference : ref?.gameObject ?? ref?.transform;
+    const path = ref?.gameObject ?? ref?.transform;
     if (typeof path !== "string") return fail(`invalid ${label} reference`);
     const matching = paths.get(path);
     if (!matching?.length) return fail(`unresolved ${label} path ${path}`);
@@ -140,7 +173,7 @@ export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureDa
   const component = (node: SerializedNode, name: string): SerializedRecord => {
     const matching = node.components.filter(value => className(value) === name);
     if (matching.length !== 1) return fail(`expected one ${name} component on ${node.path}`);
-    return matching[0]!;
+    return fieldsOf(matching[0]!);
   };
   const active = (ref: unknown, enabled: boolean, label: string, required = false): void => {
     const node = resolve(ref, label, required);
@@ -183,45 +216,47 @@ export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureDa
     active(address._loadingGameObject, false, `${label}._loadingGameObject`);
   };
 
-  const catalogs = new Map<string, SerializedRecord>();
-  const collect = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(collect); return; }
-    const item = record(value);
-    if (!item) return;
-    if (typeof item.asset === "string" && typeof item.name === "string"
-      && (record(item._spritesByKey) || record(item._gradientsByKey))) {
-      catalogs.set(`${item.asset}:${item.name}`, item);
+  const resolveCatalog = (catRef: Record<string, unknown> | undefined): SerializedRecord | undefined => {
+    if (!catRef) return undefined;
+    const direct = record(catRef._spritesByKey) ?? record(catRef._gradientsByKey);
+    if (direct) return catRef;
+    const objects = record(source?.objects) as { mono?: (ref: unknown) => Record<string, unknown> | null } | undefined;
+    if (objects && typeof objects.mono === "function" && catRef.$ref) {
+      const m = objects.mono(catRef);
+      if (m) return m;
     }
-    Object.values(item).forEach(collect);
+    const catKey = typeof catRef.asset === "string" ? `${String(catRef.asset)}:${String(catRef.name)}` : undefined;
+    for (const item of data.catalogs ?? []) {
+      const r = record(item);
+      if (r && (catKey && `${String(r.asset)}:${String(r.name)}` === catKey || catRef.name && r.name === catRef.name)) return r;
+    }
+    // Look up inline catalogs collected from pack nodes in case catRef only names asset/name:
+    for (const node of nodes) for (const comp of node.components) {
+      for (const v of Object.values(comp.fields)) {
+        const r = record(v);
+        if (r && typeof r.asset === "string" && typeof r.name === "string" && r.name === catRef.name
+          && (record(r._spritesByKey) || record(r._gradientsByKey))) return r;
+      }
+    }
+    return undefined;
   };
-  collect(document);
-  collect(data.catalogs);
   const key = (ref: unknown, value: number, label: string): void => {
     nonnegativeInteger(value, label);
     const node = show(ref, label), hint = record(ref)?.class;
-    const candidates = node.components.filter(c => typeof c._key === "number"
+    const candidates = node.components.filter(c => typeof fieldsOf(c)._key === "number"
       && (hint === undefined || className(c) === hint));
     if (candidates.length !== 1) fail(`expected one keyed component for ${label} on ${node.path}`);
-    const target = candidates[0]!, catRef = record(target._spriteCatalog ?? target._gradientCatalog);
-    const catalog = catRef && catalogs.get(`${String(catRef.asset)}:${String(catRef.name)}`) || catRef;
-    const mapping = record(target._spriteMap) ?? record(catalog?._spritesByKey) ?? record(catalog?._gradientsByKey);
+    const targetRecord = candidates[0]!, target = targetRecord.fields;
+    const catRef = record(target._spriteCatalog ?? target._gradientCatalog);
+    const catalog = resolveCatalog(catRef);
+    const mapping = record(target._spriteMap) ?? record(target._gradientMap) ?? record(catRef?._spritesByKey) ?? record(catRef?._gradientsByKey) ?? record(catalog?._spritesByKey) ?? record(catalog?._gradientsByKey);
     if (!Array.isArray(mapping?._list)) fail(`missing catalog mapping for ${label}`);
-    const chosen = mapping._list.map(record).find(item => item?.Key === value);
+    const chosen = (mapping._list as unknown[]).map(record).find(item => item?.Key === value);
     if (!chosen || !record(chosen.Value)) fail(`catalog has no ${label} key ${value}`);
-    const spriteRef = record(chosen.Value)?.spriteRef;
-    if (typeof spriteRef === "string") {
-      const sprite = record(record(resources.sprites)?.[spriteRef]);
-      if (!sprite) fail(`missing ${label} Sprite resource ${spriteRef}`);
-      if (typeof sprite.textureRef !== "string" || typeof record(resources.textures)?.[sprite.textureRef] !== "string") {
-        fail(`missing ${label} texture resource ${spriteRef}`);
-      }
+    if (catRef && catalog && !target._spriteMap && !catRef.$ref) {
+      patch(node, className(targetRecord), target._spriteCatalog ? "_spriteCatalog" : "_gradientCatalog", catalog);
     }
-    // A dependency root can retain just an asset/name reference. Inject the exact
-    // exported catalog through applyFixture, rather than inventing its mapping.
-    if (catRef && catalog !== catRef && !record(target._spriteMap)) {
-      patch(node, className(target), target._spriteCatalog ? "_spriteCatalog" : "_gradientCatalog", catalog);
-    }
-    patch(node, className(target), "_key", value);
+    patch(node, className(targetRecord), "_key", value);
   };
 
   const cards = nodes.flatMap(node => node.components
@@ -243,60 +278,64 @@ export function createNativeCardFixture(pack: unknown, data: NativeCardFixtureDa
   }
   for (const { node: cardNode, view, support } of cards) {
     const card = support ? data.support : data.member, label = support ? "support" : "member";
-    active(view._cardRoot, Boolean(card), `${label}._cardRoot`, true);
-    active(view._emptyRoot, !card, `${label}._emptyRoot`, true);
+    active(fieldsOf(view)._cardRoot, Boolean(card), `${label}._cardRoot`, true);
+    active(fieldsOf(view)._emptyRoot, !card, `${label}._emptyRoot`, true);
     for (const field of ["_selected", "_highlightFrame", "_highlightFrameInEmpty", "_batch", "_eventBonusLabel", "_statusGroup", "_trainingGroup"]) {
       active(view[field], false, `${label}.${field}`);
     }
-    active(view._leaderLabel, Boolean(card && !support && data.leader), `${label}._leaderLabel`);
-    active(view._lvGroup, Boolean(card && card.level !== undefined), `${label}._lvGroup`);
-    active(view._cardRankIcon, Boolean(card && card.rank !== undefined), `${label}._cardRankIcon`);
-    active(view._levelText, Boolean(card && card.level !== undefined), `${label}._levelText`);
+    active(fieldsOf(view)._leaderLabel, Boolean(card && !support && data.leader), `${label}._leaderLabel`);
+    active(fieldsOf(view)._lvGroup, Boolean(card && card.level !== undefined), `${label}._lvGroup`);
+    active(fieldsOf(view)._cardRankIcon, Boolean(card && card.rank !== undefined), `${label}._cardRankIcon`);
+    active(fieldsOf(view)._levelText, Boolean(card && card.level !== undefined), `${label}._levelText`);
     if (!card) continue;
     if (!support && className(view) === "UIFormationMemberCard" && data.hideSlotBackdrop) {
       for (const [suffix, sprite] of [["Contents/Background", "WhiteRect"], ["Contents/Line3pxFrame/Outline", "FrameSquare_3px"]]) {
         const visual = resolve(`${cardNode.path}/${suffix}`, "slot backdrop", true)!;
-        if (record(component(visual, "Image").m_Sprite)?.name !== sprite) fail("slot backdrop Sprite differs from its source");
+        const spriteRef = component(visual, "Image").m_Sprite;
+        const objectsApi = record(source?.objects) as { sprite?: (ref: unknown) => { name?: string } | null } | undefined;
+        const spriteName = objectsApi && typeof objectsApi.sprite === "function" ? objectsApi.sprite(spriteRef)?.name : record(spriteRef)?.name;
+        if (spriteName !== sprite) fail("slot backdrop Sprite differs from its source");
         patch(visual, null, "active", false);
       }
     }
-    key(view._frame, card.rarity, `${label}._frame`);
-    key(view._cardTypeIcon, card.cardType, `${label}._cardTypeIcon`);
-    if (card.rank !== undefined) key(view._cardRankIcon, card.rank, `${label}._cardRankIcon`);
+    key(fieldsOf(view)._frame, card.rarity, `${label}._frame`);
+    key(fieldsOf(view)._cardTypeIcon, card.cardType, `${label}._cardTypeIcon`);
+    if (card.rank !== undefined) key(fieldsOf(view)._cardRankIcon, card.rank, `${label}._cardRankIcon`);
     if (card.level !== undefined) {
       nonnegativeInteger(card.level, `${label}.level`);
-      if (view._lvValueText) text(view._lvValueText, String(card.level), `${label}._lvValueText`);
-      else text(view._levelText, `Lv.${card.level}`, `${label}._levelText`);
+      if (fieldsOf(view)._lvValueText) text(fieldsOf(view)._lvValueText, String(card.level), `${label}._lvValueText`);
+      else text(fieldsOf(view)._levelText, `Lv.${card.level}`, `${label}._levelText`);
     }
     if (className(view) === "UIFormationMemberCard") {
       const member = data.member!;
-      active(view._frontContent, true, "member._frontContent", true);
-      active(view._backContent, false, "member._backContent", true);
+      active(fieldsOf(view)._frontContent, true, "member._frontContent", true);
+      active(fieldsOf(view)._backContent, false, "member._backContent", true);
       const front = member.rarity === 4;
-      active(view._frontThumbRoot, front, "member._frontThumbRoot", true);
-      active(view._backThumbRoot, !front, "member._backThumbRoot", true);
-      art(front ? view._frontThumbnailAddrImage : view._backThumbnailAddrImage, member.characterUrl, "member.character", member.characterSpriteKey);
-      art(front ? view._frontBackgroundAddrImage : view._backBackgroundAddrImage, member.backgroundUrl, "member.background", member.backgroundSpriteKey);
-      active(view._bandLogoAddrImage, Boolean(member.bandLogoUrl), "member._bandLogoAddrImage");
-      if (member.bandLogoUrl) art(view._bandLogoAddrImage, member.bandLogoUrl, "member.bandLogo", member.bandLogoSpriteKey);
-      if (Array.isArray(view._invalidBandLabels)) {
-        view._invalidBandLabels.forEach(ref => active(ref, false, "member._invalidBandLabels"));
+      active(fieldsOf(view)._frontThumbRoot, front, "member._frontThumbRoot", true);
+      active(fieldsOf(view)._backThumbRoot, !front, "member._backThumbRoot", true);
+      art(front ? fieldsOf(view)._frontThumbnailAddrImage : fieldsOf(view)._backThumbnailAddrImage, member.characterUrl, "member.character", member.characterSpriteKey);
+      art(front ? fieldsOf(view)._frontBackgroundAddrImage : fieldsOf(view)._backBackgroundAddrImage, member.backgroundUrl, "member.background", member.backgroundSpriteKey);
+      active(fieldsOf(view)._bandLogoAddrImage, Boolean(member.bandLogoUrl), "member._bandLogoAddrImage");
+      if (member.bandLogoUrl) art(fieldsOf(view)._bandLogoAddrImage, member.bandLogoUrl, "member.bandLogo", member.bandLogoSpriteKey);
+      if (Array.isArray(fieldsOf(view)._invalidBandLabels)) {
+        (fieldsOf(view)._invalidBandLabels as unknown[]).forEach((ref: unknown) => active(ref, false, "member._invalidBandLabels"));
       }
     } else {
       // UISupportCardPresenter's native constructor sets EnvelopeParent (4),
       // including square list items whose serialized default is still 0.
-      art(view._thumbnailAddrImage, card.thumbnailUrl, `${label}.thumbnail`, card.thumbnailSpriteKey, support ? 4 : undefined);
-      active(view._bandLogoAddrImage, false, `${label}._bandLogoAddrImage`);
+      art(fieldsOf(view)._thumbnailAddrImage, card.thumbnailUrl, `${label}.thumbnail`, card.thumbnailSpriteKey, support ? 4 : undefined);
+      active(fieldsOf(view)._bandLogoAddrImage, false, `${label}._bandLogoAddrImage`);
     }
   }
   // Type/link bonus glows belong to gameplay context, not the chosen card identity.
-  for (const node of nodes) for (const c of node.components) {
-    if (c._enabledLinkBonus !== undefined) patch(node, className(c), "_enabledLinkBonus", 0);
-    if (c._enabledTypeBonus !== undefined) patch(node, className(c), "_enabledTypeBonus", 0);
-    active(c._linkBonusIcon, false, `${className(c)}._linkBonusIcon`);
+  for (const node of nodes) for (const compRecord of node.components) {
+    const c = compRecord.fields;
+    if (c._enabledLinkBonus !== undefined) patch(node, className(compRecord), "_enabledLinkBonus", 0);
+    if (c._enabledTypeBonus !== undefined) patch(node, className(compRecord), "_enabledTypeBonus", 0);
+    active(c._linkBonusIcon, false, `${className(compRecord)}._linkBonusIcon`);
     const glows = record(c._glowsByCardType);
     if (Array.isArray(glows?._list)) for (const value of glows._list) {
-      active(record(value)?.Value, false, `${className(c)}._glowsByCardType`);
+      active(record(value)?.Value, false, `${className(compRecord)}._glowsByCardType`);
     }
   }
   return { patches };

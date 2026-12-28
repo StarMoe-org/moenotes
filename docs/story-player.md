@@ -1,6 +1,6 @@
 # Story player
 
-`/tools/story-player` plays the game's story episodes (ADV) with [ournotes-player](https://github.com/StarMoe-org/ournotes-player)'s
+`/tools/story-player` plays the game's story episodes (ADV) with [ournotes-player](https://github.com/empty-sekai/ournotes-player)'s
 story player (`ournotes-player/story`): the stage, Live2D characters, camera and effects, the talk window, music, sound
 effects and voices, as the game's story screen shows them. `?story=<advId>` opens one episode (the address follows the
 episode shown). Story pages (`/story/:id`) and the other talks' reader dialog link to it ("Live2D 播放") when the story
@@ -17,21 +17,29 @@ The browser loads story data **directly from static CDN URLs** — there is no `
 proxy fallback, or server-side assembly envelope.
 
 When `assetConfig.storyPoolCdn` (derived from `PUBLIC_ASSET_POOL_CDN` + `/story-pool/`) is configured, the browser
-reads the shared static story pool:
+reads the shared static story pool published by `moenotes-assets`:
 
 ```text
-{storyPoolCdn}/meta/pool-ready-<region>.json       pool index (moenotes.story-index-lite/1)
-{storyPoolCdn}/meta/media-maps/<region>/<advId>.json  Stage 2 media map (required when storyPoolCdn is set)
-{storyPoolCdn}/meta/adv-field-map.json            Stage 2 ADV field map
-{storyPoolCdn}/assets/<sha256>.<ext>[.gz]         content-addressed pool blobs
-{storyPoolCdn}/models/<id>.json                   Live2D model manifests
+{storyPoolCdn}/meta/pool-ready-<region>.json          pool index (moenotes.story-index-lite/1)
+{storyPoolCdn}/meta/media-maps/<region>/<advId>.json  frozen media map (moenotes.story-media-map/1, with episodeFile)
+{storyPoolCdn}/assets/<sha256>.<ext>[.gz]             content-addressed pool blobs
+{storyPoolCdn}/packs/<sha256>.pack                    MNPK/1 static packs declared by the media map
+{storyPoolCdn}/models/<id>.json                       Live2D model manifests
 ```
 
-Stage 2 assembly fetches the five Story TextAsset tables (`Episode`, `Text`, `Sound`, `SoundCueSheet`, optional
-`Video`) directly from the immutable static `assetConfig.releaseRoot`, assembles the episode documents in the browser
-(worker with main-thread fallback), and streams real media and models straight from `storyPoolCdn` (IndexedDB-backed
-`storyPlayerFetch`). `PUBLIC_ASSET_RELEASE_ROOT` is required for pool playback; a missing media map fails closed
-without falling back to a thin manifest or backend proxy.
+**`StoryPlayer` of `ournotes-player` 0.3.x loads the pool directly and natively.** `StoryStage` calls
+`StoryPlayer.create(host, { pool: storyPoolCdn, region, advId, lang, fetch: storyPlayerFetch, ... })` (or
+`src` + `fetch` when an explicit manifest URL is supplied). The player itself reads `media-maps`, preloads the
+episode's MNPK packs and model packs, merges required `motionIndex` motion packs into each model prefab, and streams
+external videos (`externalFiles`) straight from the media element with HTTP Range requests. There is no frontend
+Stage 2 assembly, no `adv-field-map` request, and no re-download of master text tables for playback.
+
+The only remaining reader of `media-maps` in the frontend is the plain-text script reader (`StoryScriptReader`), which
+has no WebGL player: `src/lib/story/pool-metadata.ts` reads media-map metadata and `audio-pack.ts` / `pool-media.ts`
+resolve loose pool voice `.m4a` / image URLs or slice already-verified packs.
+
+For pool listings the frontend calls the player's `fetchStoryIndex(storyPoolCdn, { region })` and intersects the
+returned stories with the locally built story catalog and release dates.
 
 When `storyPoolCdn` is unset (local dev or a legacy static deployment), the browser reads the regional **story sites**
 directly: `assetConfig.storySite` (`PUBLIC_STORY_SITE`, default `https://storage.bdon.moe/moenotes`) and
@@ -47,11 +55,12 @@ directly: `assetConfig.storySite` (`PUBLIC_STORY_SITE`, default `https://storage
 They are separate sites because JP Live2D model ids overlap the international ones. An episode on both sites remains
 associated with its source region.
 
-The site is kept up to date by the `story-site` workflow of StarMoe-org/nnnotes (its `.github/STORY_SITE.md`):
-moenotes-masterdata-sync dispatches it when new master data is served, and it builds and uploads the stories the
-bucket lacks. The bucket's CORS allows `https://bdon.moe` (and `http://localhost:4321` for the dev server); a preview on another
-origin needs that origin added there.
-The player version (`ournotes-player` in package.json) must read what that workflow writes (`STORY_PLAYER_REF` there).
+The static pool and regional story sites are exported and published by
+[moenotes-assets](https://github.com/StarMoe-org/moenotes-assets) (pool sync under `/moenotes-assets/pool/story-pool/`,
+release sites under `/moenotes-assets/current/`). CORS on the bucket allows the web origins; a preview on another
+origin needs that origin allowed by CORS. Set `PUBLIC_ASSET_POOL_CDN=https://storage-next.bdon.moe/moenotes-assets/pool`
+and `PUBLIC_ASSET_RELEASE_ROOT=https://storage-next.bdon.moe/moenotes-assets/current` for a build against the new
+moenotes-assets storage.
 
 - The picker intersects the static CDN index with the locally built story catalog (`getBuildStories`: names, groups,
   episode numbers and banners, localized at build time) and applies `isStoryReleasedForServer` in the browser against
@@ -115,42 +124,25 @@ agreement itself. Serving the Spine runtime is a licensing decision of the deplo
 
 The bucket answers CORS for `https://bdon.moe` and the dev server's `http://localhost:4321`, so `bun run dev` plays the
 bucket's stories; another origin reads a local copy of a few stories (`PUBLIC_STORY_SITE=http://127.0.0.1:8787`,
-serving an `nnnotes web` site directory with CORS). Open `/tools/story-player?story=<advId>`. After bumping the
+serving the corresponding moenotes-assets story site with CORS). Open `/tools/story-player?story=<advId>`. After bumping the
 `ournotes-player` dependency, check that a story loads and plays, that a language switch keeps the stage, and that the
 controls still drive it (`StoryControls` uses the player's public API: play, pause, next, setAuto, setSpeed, skip,
-seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip confirmation); revisit
-`patches/ournotes-player@0.1.8.patch` at the same time (below).
+seekToLine, seekVideo, setVolume, and the session's `setDialogOpen` for the skip confirmation).
 
-0.1.8 is patched locally (`patches/ournotes-player@0.1.8.patch`, applied by `bun install` through
-`patchedDependencies`):
+The frontend pins npm `ournotes-player@0.3.1` without local patches. The player loads pool data and unpacks MNPK;
+the injected fetch caches SHA-256 verified immutable archives as well as loose assets.
+The rendering behaviours that used to live in the 0.1.8 patch (Filled Image `m_Type` 3 geometry, URP `_BaseMap` particle
+textures and non-fatal secondary maps, bounded audio preloading, external-file video streaming) are maintained inside
+`ournotes-player` itself — including its prebuilt inline renderer (`dist/story-inline.js`), which media-map and format
+`/2` stories run on.
 
-- `AdvStageData.resolveShared` reads `components` of a volume profile that may be null — a slot left unassigned in
-  Unity, which the newest stages export (`adv_bkg_stage_000383` carries `[null]`, the event 11 episodes) — and the
-  story refuses to play instead of disabling that stage's volume.
-- `Image.Type.Filled` images (`m_Type` 3) draw (`UIImage.filled`, uGUI's `GenerateFilledSprite` / `RadialCut`), and
-  the image records carry `m_FillAmount` / `m_FillMethod` / `m_FillOrigin` / `m_FillClockwise`. The chat battery's
-  `Battery/Fill` of the newest event episodes has a sprite; without the patch the phone stops the story with
-  `image type 3 not implemented`. `tests/story-player-filled-image.test.ts` covers the geometry.
-- A URP particle material's main texture may be `_BaseMap` (`Universal Render Pipeline/Particles/Unlit`) instead of
-  `_MainTex`; the canvas draws it under that property (`textureKey`). The snow frame of ADV 11009
-  (`adv_frame_snow/Root/EfSnow`) stopped the story with `particle material texture _BaseMap not implemented`. A
-  secondary map (`_BumpMap`, `_EmissionMap`) is not sampled by the canvas and is skipped with a warning instead of
-  refusing the story.
-- Frame particle Animators may animate `ParticleSystem.looping` (`FxParticleSystem.accessor`); the snow frame of
-  ADV 11009 animates it on its two emitters.
-
-Keep the patch while the `ournotes-player` version predates these fixes; 0.2.0 resolves objects by id and returns null
-for such a slot, so the volume-profile hunk there goes away with the data format migration (0.2.0 still needs filled
-images). After editing the patch or the package, a running `next dev` can keep the player it compiled before the
-reinstall; restart it once with `bun run dev:fresh` (clears `.next`) to load the new code.
-
-The published sites are audited headlessly: `bun run check:story-playback` loads every story of both sites (ADV and
-Overlay) with the pinned player and the local patch — no browser, WebGL or Live2D Cubism Core; the Character rows are
-left out, so the models themselves are not checked, and GL-only work (shader compilation, drawing) is not exercised —
+The published sites are audited headlessly: `bun run check:story-playback` loads stories of the story pool (or both sites with `--site`, ADV and Overlay) through `ournotes-player`'s
+`loadStoryStore` — no browser, WebGL or Live2D Cubism Core; the Character rows are left out, so the models themselves
+are not checked, and GL-only work (shader compilation, drawing) is not exercised —
 and lists the stories the player refuses. It is the check for a story-site update the pinned player cannot play,
 before a reader reports it.
 `.github/workflows/story-playback.yml` runs it when the story site dispatches `story-site-updated`, daily with `--new`
-as a backstop (a no-change day is a few seconds), on changes to the player pin or patch, and manually; the dispatch and
+as a backstop (a no-change day is a few seconds), on changes to the player pin, and manually; the dispatch and
 daily runs use `--new`, which audits only the stories new or changed since the last successful run (the index
 fingerprints are kept in the cache). A failing dispatch or daily run opens or updates the "Story playback audit
 failed" issue with the failing stories. For a smaller run: `--story=<advId>` (repeatable),

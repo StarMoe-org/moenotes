@@ -1,8 +1,7 @@
 import { assetConfig } from "@/config/assets";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
-import { loadStoryPackVerified, type LoadedStoryPack } from "./assembly/pack";
-import type { StoryMediaMap, StoryPackItem } from "./assembly/types";
-import { getMediaMap, normalizedStoryPoolCdn, poolUrl } from "./pool-direct";
+import { loadMnpkPackVerified as loadStoryPackVerified, type LoadedMnpkPack as LoadedStoryPack } from "@/lib/packs/mnpk";
+import { getStoryMediaMap as getMediaMap, normalizedStoryPoolCdn, poolUrl, type StoryMediaMap } from "./pool-metadata";
 
 /**
  * Non-Live2D script reader voice resolver backed by the story pool.
@@ -128,7 +127,7 @@ export function createStoryAudioPackResolver(options: StoryAudioPackResolverOpti
     if (typeof dir === "string" && dir.startsWith("audio/") && !dir.includes("..") && !dir.includes("\\")) {
       directKeys.push(`${dir.replace(/\/+$/, "")}/${cue.cue}.m4a`);
     }
-    const maps = [mediaMap.commonMediaFiles ?? {}, ...Object.values(mediaMap.languageFilesByLang ?? {})];
+    const maps = [mediaMap.commonMediaFiles ?? {}, ...Object.values(mediaMap.languageFilesByLang ?? {}).map((group) => group ?? {})];
     for (const files of maps) {
       for (const key of directKeys) {
         const descriptor = files[key];
@@ -173,7 +172,7 @@ export function createStoryAudioPackResolver(options: StoryAudioPackResolverOpti
     if (!root || !Number.isSafeInteger(advId) || advId <= 0) return fallbackUrl;
     const fallback = () => (shouldSuppressReleaseVoiceFallback(fallbackUrl, root) ? "" : fallbackUrl);
     try {
-      // Metadata JSON only (deduplicated/cached in pool-direct): resolves the exact loose pool .m4a URL.
+      // Metadata JSON only (deduplicated/cached in pool-metadata): resolves the exact loose pool .m4a URL.
       const mediaMap = await loadMediaMap();
       if (disposed || signal?.aborted) return "";
       if (!mediaMap) return fallback();
@@ -204,7 +203,12 @@ export function createStoryAudioPackResolver(options: StoryAudioPackResolverOpti
     if (disposed || signal?.aborted) throw abortErrorFor(signal);
     if (!mediaMap) return { loaded: false, packCount: 0, loadedPackCount: 0 };
 
-    const items: StoryPackItem[] = [];
+    const items: Array<{
+      kind: string;
+      path: string;
+      size: number;
+      sha256: string;
+    }> = [];
     const seenPaths = new Set<string>();
     for (const item of mediaMap.packs?.items ?? []) {
       if (item.kind !== "story" || !POOL_PACK_PATH.test(item.path) || seenPaths.has(item.path)) continue;

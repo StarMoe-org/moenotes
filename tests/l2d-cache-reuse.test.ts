@@ -8,14 +8,13 @@ import {
   clearPlayerFiles,
   createPlayerFileFetch,
   learnPlayerManifestAssets,
+  getPlayerAssetSpec,
   readCachedPlayerFile,
   resetPlayerFileMemoryCaches,
   sharedPlayerFileCacheScope,
 } from "../src/lib/cache/player-files";
 import { createMnpkPackFetch, loadMnpkPackVerified, resetMnpkPackCaches, MNPK_FORMAT } from "../src/lib/packs/mnpk";
-import { createStoryPackFetch, resetStoryPackCaches } from "../src/lib/story/assembly/pack";
-import { StoryLoadProgress, type StoryLoadProgressUpdate, PACK_SERVED_HEADER } from "../src/lib/story/load-progress";
-import type { StoryMediaMap } from "../src/lib/story/assembly/types";
+import { resetMnpkPackCaches as resetStoryPackCaches } from "../src/lib/packs/mnpk";
 import type { AssetStore } from "ournotes-player/live2d";
 
 const POOL_ROOT = "https://pool-l2d.test/story-pool/";
@@ -147,6 +146,33 @@ function mediaMapWithPacks(items: StoryMediaMap["packs"] extends undefined ? nev
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function createPoolPackFetch(opts: {
+  storyPoolCdn: string;
+  mediaMap: { packs?: { items: Array<{ kind: string; modelId?: string; path: string; size: number; sha256: string; provides?: string[] }> } };
+  fetchManifestLoose?: boolean;
+  networkFetch?: typeof fetch;
+  fallback: typeof fetch;
+}) {
+  const rawItems = opts.mediaMap.packs?.items ?? [];
+  const items = rawItems.map((item) => item.kind === "model" && item.modelId
+    ? { ...item, provides: [...(item.provides ?? []), `models/${item.modelId}.json`] }
+    : item);
+  const root = opts.storyPoolCdn.endsWith("/") ? opts.storyPoolCdn : `${opts.storyPoolCdn}/`;
+  return createMnpkPackFetch({
+    root,
+    items,
+    kindPriority: { shared: 1, template: 2, story: 3, model: 4 },
+    fallback: opts.fallback,
+    ...(opts.networkFetch ? { networkFetch: opts.networkFetch } : {}),
+    assertAllowedUrl: (url) => { if (!url.startsWith(root)) throw new Error(`outside pool: ${url}`); },
+    isEntryKey: (rel) => rel.startsWith("assets/") || rel.startsWith("models/"),
+    skipExtensions: /\.(?:webm|mp4)$/i,
+    readLooseCache: readCachedPlayerFile,
+    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
+    ...(opts.fetchManifestLoose ? { fetchManifestLoose: true } : {}),
+  });
+}
 
 describe("ByteLruCache", () => {
   test("evicts least recently used by byte budget, touches on get, and rejects oversized items", () => {
@@ -408,7 +434,7 @@ describe("Cross-pack reuse and pack fallback safety", () => {
       format: 3, id: MODEL_ID, files: { "a.png": { asset: relA, size: rawA.byteLength } },
     });
 
-    const storyPackFetch = createStoryPackFetch({
+    const storyPackFetch = createPoolPackFetch({
       storyPoolCdn: POOL_ROOT,
       mediaMap: mediaMapWithPacks([
         { kind: "model", modelId: MODEL_ID, path: storyPack.path, size: storyPack.size, sha256: storyPack.sha256, provides: [relA] },
@@ -460,7 +486,7 @@ describe("Cross-pack reuse and pack fallback safety", () => {
 
     await loadMnpkPackVerified({ packUrl: `${SITE_A}${viewerPack.path}`, expectedSize: viewerPack.size, expectedSha256: viewerPack.sha256, networkFetch });
 
-    const storyPackFetch = createStoryPackFetch({
+    const storyPackFetch = createPoolPackFetch({
       storyPoolCdn: POOL_ROOT,
       mediaMap: mediaMapWithPacks([
         { kind: "model", modelId: MODEL_ID, path: storyPack.path, size: storyPack.size, sha256: storyPack.sha256, provides: [realRel] },
@@ -494,7 +520,7 @@ describe("Cross-pack reuse and pack fallback safety", () => {
     const fillerKey = (await makeCasAsset(randomBytes(5000), "bin")).rel;
     const storyPack = await buildMnpk({ [asset.rel]: raw, [fillerKey]: randomBytes(5000) }, "model", POOL_ROOT);
     let packDownloads = 0;
-    const storyPackFetch = createStoryPackFetch({
+    const storyPackFetch = createPoolPackFetch({
       storyPoolCdn: POOL_ROOT,
       mediaMap: mediaMapWithPacks([
         { kind: "model", modelId: MODEL_ID, path: storyPack.path, size: storyPack.size, sha256: storyPack.sha256, provides: [asset.rel, fillerKey] },
@@ -549,77 +575,5 @@ describe("Storage exceptions and SSR degrade gracefully", () => {
     expect(await (await f(url)).arrayBuffer()).toEqual(raw.slice().buffer);
     expect(await (await f(url)).arrayBuffer()).toEqual(raw.slice().buffer);
     expect(calls).toBe(1);
-  });
-});
-
-describe("StoryLoadProgress consistency with cross-cache hits", () => {
-  test("partial cross-pack hits give partial credit and only complete the planned pack once all its planned assets are served", async () => {
-    const packUrl = "https://pool.test/story-pool/packs/planned.pack";
-    const otherPackUrl = "https://chart.test/chart-site/packs/other.pack";
-    const u1 = "https://pool.test/story-pool/assets/1111.png";
-    const u2 = "https://pool.test/story-pool/assets/2222.png";
-    const events: StoryLoadProgressUpdate[] = [];
-    const tracker = new StoryLoadProgress({ onUpdate: (u) => events.push(u) });
-    const plannedNetworkCalls: string[] = [];
-
-    const inner = tracker.wrapPlayerFetch((async (input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      plannedNetworkCalls.push(url);
-      return new Response(new Uint8Array(500), {
-        headers: { "content-length": "500", [PACK_SERVED_HEADER]: otherPackUrl, "x-moenotes-cross-cache": "pack" },
-      });
-    }) as typeof fetch);
-
-    tracker.applyPlan({
-      packs: new Map([[packUrl, 1000]]),
-      loose: new Map(),
-      assetPackByUrl: new Map([[u1, packUrl], [u2, packUrl]]),
-      packAssets: new Map([[packUrl, [u1, u2]]]),
-    });
-    tracker.markPlayerLoadStarted();
-
-    await (await inner(u1)).arrayBuffer();
-    const afterOne = events.at(-1)!;
-    expect(afterOne.phase).toBe("loading");
-    expect(afterOne.loaded).toBe(500);
-    expect(afterOne.loaded).toBeLessThan(afterOne.total);
-    expect(events.some((e) => e.phase === "initializing")).toBe(false);
-
-    await (await inner(u2)).arrayBuffer();
-    await sleep(15);
-    expect(events.at(-1)).toEqual({ phase: "initializing", loaded: 1000, total: 1000 });
-    expect(plannedNetworkCalls).toEqual([u1, u2]); // never fetched packUrl itself
-    tracker.dispose();
-  });
-
-  test("inner network stream byte counting is never double-counted by the outer wrapper", async () => {
-    const looseUrl = "https://pool.test/story-pool/assets/3333.m4a";
-    const events: StoryLoadProgressUpdate[] = [];
-    const tracker = new StoryLoadProgress({ onUpdate: (u) => events.push(u) });
-
-    // Simulate network that streams 300 bytes, wrapped by wrapNetworkFetch, then outer player fetch returning a raw stream
-    // without x-moenotes-cache (the scenario that used to double-count).
-    const network = (async () => new Response(new Uint8Array(300), {
-      status: 200, headers: { "content-length": "300" },
-    })) as typeof fetch;
-    const wrappedInner = tracker.wrapNetworkFetch(network);
-    const outerPlayerFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const r = await wrappedInner(input, init);
-      return new Response(r.body, { status: r.status, headers: r.headers });
-    }) as typeof fetch;
-
-    tracker.applyPlan({ packs: new Map(), loose: new Map([[looseUrl, 300]]), assetPackByUrl: new Map() });
-    tracker.markPlayerLoadStarted();
-    const res = await tracker.wrapPlayerFetch(outerPlayerFetch)(looseUrl);
-    await res.arrayBuffer();
-    await sleep(15);
-
-    const last = events.at(-1)!;
-    expect(last).toEqual({ phase: "initializing", loaded: 300, total: 300 });
-    for (const e of events) {
-      expect(e.loaded).toBeLessThanOrEqual(e.total);
-      if (e.phase === "loading") expect(e.loaded).toBeLessThan(e.total);
-    }
-    tracker.dispose();
   });
 });

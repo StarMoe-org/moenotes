@@ -104,8 +104,8 @@ test("legacy UI manifests load painted resources without fetching native font fi
     expect(requested).not.toContain("textures/font-atlas.png");
     expect(requested).not.toContain("fonts/native.ttf");
     expect(requested).not.toContain("fonts/vibemo.json");
-    expect(loaded.pack("formationGroup").resources.browserFontFamily).toBe("sans-serif");
-    expect(loaded.pack("formationGroup").document.nodes![0]!.components[1].m_text).toBe("LEADER");
+    expect(loaded.pack("formationGroup").browserFontFamily).toBe("sans-serif");
+    expect((loaded.pack("formationGroup").nodes[0]!.components[1]!.fields as Record<string, unknown>).m_text).toBe("LEADER");
   } finally { fetcher.mockRestore(); }
 });
 
@@ -150,7 +150,7 @@ for (const contract of ["dynamicSprites", "spriteBitmaps"] as const) test(`relat
     expect(first).toBe(shared); expect(first.startsWith("blob:")).toBe(true);
     expect(requested.filter(path => path === "gallery/used.png")).toHaveLength(1);
     expect(requested).not.toContain("gallery/unused.png");
-    expect(loaded.pack("memberSquare").resources.browserFontFamily).toBe("sans-serif");
+    expect(loaded.pack("memberSquare").browserFontFamily).toBe("sans-serif");
     if (contract === "spriteBitmaps") {
       expect(() => loaded.spriteUrl("MemberCard/1/member_thumbnail")).toThrow("not declared");
       expect(() => loaded.spriteUrl("MemberCard/99/member_thumbnail[square]")).toThrow("not declared");

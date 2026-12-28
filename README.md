@@ -21,6 +21,8 @@ MoeNotes 是由 [StarMoe](https://github.com/StarMoe-org) 团队为 BanG Dream! 
 
 组卡工具使用 [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck)，在浏览器的 Web Worker 中计算。运行 `bun run check:deck-engine` 可校验站点内置的 WASM 版本，详见[组卡构建说明](docs/deck-worker.md)。
 
+> 播放器与静态资源：站内 3D 谱面、剧情和 Live2D 查看器基于 [`ournotes-player`](https://github.com/empty-sekai/ournotes-player)（0.3.x），直接读取 [`moenotes-assets`](https://github.com/StarMoe-org/moenotes-assets) 发布的静态资产站与区域剧情池 （`PUBLIC_ASSET_RELEASE_ROOT` / `PUBLIC_ASSET_POOL_CDN`，例如 `https://storage-next.bdon.moe/moenotes-assets/current` 与 `https://storage-next.bdon.moe/moenotes-assets/pool`），详见 [docs/story-player.md](docs/story-player.md)。
+
 ## 技术栈
 
 - **应用框架**：Next.js 16（App Router，`output: "standalone"`）

@@ -20,9 +20,6 @@ import {
  */
 export const storyPlayerFetch = createPlayerFileFetch("story", { cacheScope: sharedPlayerFileCacheScope });
 
-/** Compile-time switch: this build's patched player streams manifest.externalFiles videos directly. */
-export const STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO = true;
-
 const STORY_LANGUAGE_SET: ReadonlySet<string> = new Set(STORY_LANGUAGES);
 
 type JsonRecord = Record<string, unknown>;
@@ -208,24 +205,45 @@ export async function fetchStorySite(
   if (!assetConfig.storyPoolCdn?.trim()) return fetchLegacyStorySites(signal, options);
 
   const regions: StorySiteRegion[] = ["tw", "jp"];
-  const results = await Promise.allSettled(regions.map((region) => import("./pool-direct").then(({ fetchDirectPoolRegionIndex }) =>
-    fetchDirectPoolRegionIndex(region, {
-      signal,
-      metadataFetch: options?.metadataFetch ?? directFetch,
-      ...(options?.stories ? { stories: options.stories } : {}),
-      ...(options?.now !== undefined ? { now: options.now } : {}),
-    }))));
-
+  const results = await Promise.allSettled(regions.map((region) => fetchPoolRegionEntries(region, signal, options)));
   if (signal.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
   return summarizeSiteResults(results);
 }
 
-/** Direct browser story source resolver (pure Stage 2 media-map assembly, no thin-manifest fallback). */
-export async function resolveDirectPoolStorySource(
-  options: import("./pool-direct").ResolveDirectStoryOptions,
-): Promise<import("./pool-direct").DirectStorySession> {
-  const { resolveDirectStorySource } = await import("./pool-direct");
-  return resolveDirectStorySource(options);
+/** Read one region's pool index through ournotes-player 0.3 `fetchStoryIndex`, then apply release gating. */
+async function fetchPoolRegionEntries(
+  region: StorySiteRegion,
+  signal: AbortSignal,
+  options?: FetchStorySiteOptions,
+): Promise<StorySiteEntry[]> {
+  const { fetchStoryIndex } = await import("ournotes-player/story");
+  const index = await fetchStoryIndex(assetConfig.storyPoolCdn, {
+    region,
+    signal,
+    fetch: options?.metadataFetch ?? directFetch,
+  });
+  const now = options?.now ?? Date.now();
+  const out: StorySiteEntry[] = [];
+  for (const row of index.stories) {
+    if (options?.stories) {
+      const local = options.stories.find((story) => story.advId === row.advId && story.servers.includes(region));
+      if (!local || !isStoryPickerStoryReleasedForServer(local, region, now)) continue;
+    }
+    out.push({
+      id: String(row.advId),
+      advId: row.advId,
+      server: region,
+      root: index.root.replace(/\/+$/, ""),
+      manifest: row.manifest,
+      titles: { ...row.titles },
+      languages: [...row.languages],
+      language: row.language,
+      playbackMode: row.playbackMode,
+      audio: row.audio,
+      ...(row.size ? { size: { common: row.size.common, languages: { ...row.size.languages } } } : {}),
+    });
+  }
+  return out;
 }
 
 /** Whether the static CDN story index lists this episode (used by already release-gated story pages for the player link). */

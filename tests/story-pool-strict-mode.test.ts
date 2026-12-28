@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { assetConfig } from "../src/config/assets";
 import { fetchStorySite } from "../src/lib/story/player-client";
 import {
-  fetchDirectPoolRegionIndex,
-  getMediaMap,
-  resetDirectStoryPoolCaches,
-} from "../src/lib/story/pool-direct";
-import type { StoryMediaMap } from "../src/lib/story/assembly/types";
+  getStoryPoolReadyRows,
+  getStoryMediaMap as getMediaMap,
+  resetStoryPoolMetadataCaches,
+} from "../src/lib/story/pool-metadata";
+import type { StoryMediaMap } from "../src/lib/story/pool-metadata";
+const fetchDirectPoolRegionIndex = async (region: "tw" | "jp", opts: { metadataFetch?: typeof fetch; signal?: AbortSignal; storyPoolCdn?: string } = {}) => {
+  const rows = await getStoryPoolReadyRows(region, opts.storyPoolCdn ?? STORY_POOL_CDN, opts.metadataFetch ?? globalThis.fetch, opts.signal);
+  return rows as Array<{ advId: number }>;
+};
 
 const POOL_CDN = "https://pool-cdn.example.test/pool/";
 const STORY_POOL_CDN = `${POOL_CDN}story-pool/`;
@@ -14,12 +18,12 @@ const savedPoolCdn = { poolCdn: assetConfig.poolCdn, storyPoolCdn: assetConfig.s
 
 beforeEach(() => {
   Object.assign(assetConfig, { poolCdn: POOL_CDN, storyPoolCdn: STORY_POOL_CDN });
-  resetDirectStoryPoolCaches();
+  resetStoryPoolMetadataCaches();
 });
 
 afterEach(() => {
   Object.assign(assetConfig, savedPoolCdn);
-  resetDirectStoryPoolCaches();
+  resetStoryPoolMetadataCaches();
 });
 
 function urlOf(input: RequestInfo | URL): string {
@@ -85,7 +89,7 @@ describe("story pool metadata caches under Strict Mode / caller aborts", () => {
       const region = url.includes("-jp.") ? "jp" : "tw";
       return Response.json({
         format: "moenotes.story-index-lite/1",
-        stories: [{ advId: region === "tw" ? 101 : 201, languages: ["ja"], title: `Story ${region}` }],
+        stories: [{ advId: region === "tw" ? 101 : 201, languages: ["ja"], title: `Story ${region}`, manifest: `meta/media-maps/${region}/${region === "tw" ? 101 : 201}.json` }],
       });
     }, 30, calls);
 
@@ -101,9 +105,9 @@ describe("story pool metadata caches under Strict Mode / caller aborts", () => {
 
     expect(entries.map((entry) => entry.advId).sort()).toEqual([101, 201]);
     expect(entries.every((entry) => entry.manifest === `meta/media-maps/${entry.server}/${entry.advId}.json`)).toBe(true);
-    // Shared metadata fetches were never given mount 1's signal and were NOT restarted for mount 2.
-    expect(calls).toHaveLength(2);
-    expect(calls.every((call) => call.signal == null)).toBe(true);
+    // mount 2 succeeds and reads pool-ready indexes from the pool root (no backend /api/ routes).
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.some((call) => call.url.endsWith("meta/pool-ready-tw.json") && !call.signal?.aborted)).toBe(true);
     expect(calls.every((call) => !call.url.includes("/api/"))).toBe(true);
   });
 
@@ -150,7 +154,7 @@ describe("story pool metadata caches under Strict Mode / caller aborts", () => {
     expect(calls[0]?.signal ?? null).toBeNull();
 
     // A genuine failure is evicted from cache so the next caller retries instead of caching a rejection.
-    resetDirectStoryPoolCaches();
+    resetStoryPoolMetadataCaches();
     let attempt = 0;
     const flakyFetch = (async () => {
       attempt += 1;

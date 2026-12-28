@@ -34,10 +34,6 @@ const CHART_KIND_PRIORITY: Readonly<Record<string, number>> = {
   "chart-band": 2,
   "chart-diff": 3,
 };
-const MODEL_KIND_PRIORITY: Readonly<Record<string, number>> = {
-  "model-shared": 1,
-  model: 2,
-};
 
 type JsonRecord = Record<string, unknown>;
 
@@ -226,7 +222,7 @@ interface ParsedManifestRef {
   key: string;
 }
 
-function parseManifestRef(manifestUrl: string, subdir: "charts" | "models", keyRe: RegExp): ParsedManifestRef | null {
+function parseManifestRef(manifestUrl: string): ParsedManifestRef | null {
   try {
     const base = typeof window !== "undefined" ? window.location.href : undefined;
     const manifest = new URL(manifestUrl, base);
@@ -236,9 +232,9 @@ function parseManifestRef(manifestUrl: string, subdir: "charts" | "models", keyR
     }
     const siteRoot = normalizeChartSiteRoot(new URL("../", manifest).href);
     const rel = manifest.href.slice(siteRoot.length);
-    const match = new RegExp(`^${subdir}/([^/]+)\\.json$`).exec(rel);
-    if (!match || !keyRe.test(match[1]!)) return null;
-    if (rel !== `${subdir}/${match[1]!}.json`) return null;
+    const match = /^charts\/([^/]+)\.json$/.exec(rel);
+    if (!match || !CHART_KEY_RE.test(match[1]!)) return null;
+    if (rel !== `charts/${match[1]!}.json`) return null;
     return { siteRoot, key: match[1]! };
   } catch {
     return null;
@@ -259,7 +255,7 @@ export async function createChartPackFetchForChart(
   options: ChartPackFetchOptions = {},
 ): Promise<ChartPackFetchSession> {
   if (!isChartPacksEnabled()) return looseSession(fallbackFetch);
-  const ref = parseManifestRef(manifestUrl, "charts", CHART_KEY_RE);
+  const ref = parseManifestRef(manifestUrl);
   if (!ref) return looseSession(fallbackFetch);
 
   const index = await getChartPackIndex(ref.siteRoot, {
@@ -276,40 +272,6 @@ export async function createChartPackFetchForChart(
     root: ref.siteRoot,
     items,
     kindPriority: CHART_KIND_PRIORITY,
-    fallback: fallbackFetch,
-    networkFetch: options.networkFetch ?? (getNativeFetch() as FetchLike),
-    assertAllowedUrl: (url, root) => { assertChartSiteUrl(url, root); },
-    isEntryKey: (rel) => POOL_ASSET_PATH.test(rel),
-    skipExtensions: VIDEO_EXTENSIONS,
-    readLooseCache: readCachedPlayerFile,
-    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
-  }));
-}
-
-/** Pack fetch session for `models/<modelId>.json` (Live2D viewer). */
-export async function createChartPackFetchForModel(
-  manifestUrl: string,
-  fallbackFetch: typeof fetch,
-  options: ChartPackFetchOptions = {},
-): Promise<ChartPackFetchSession> {
-  if (!isChartPacksEnabled()) return looseSession(fallbackFetch);
-  const ref = parseManifestRef(manifestUrl, "models", MODEL_ID_RE);
-  if (!ref) return looseSession(fallbackFetch);
-
-  const index = await getChartPackIndex(ref.siteRoot, {
-    signal: options.signal ?? null,
-    ...(options.metadataFetch ? { metadataFetch: options.metadataFetch } : {}),
-  });
-  if (!index) return looseSession(fallbackFetch);
-
-  const modelItems = Object.hasOwn(index.models, ref.key) ? index.models[ref.key] ?? [] : [];
-  const items = [...index.modelShared, ...modelItems];
-  if (items.length === 0) return looseSession(fallbackFetch);
-
-  return wrapPackSession(createMnpkPackFetch({
-    root: ref.siteRoot,
-    items,
-    kindPriority: MODEL_KIND_PRIORITY,
     fallback: fallbackFetch,
     networkFetch: options.networkFetch ?? (getNativeFetch() as FetchLike),
     assertAllowedUrl: (url, root) => { assertChartSiteUrl(url, root); },

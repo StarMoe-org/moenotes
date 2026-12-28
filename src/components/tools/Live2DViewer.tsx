@@ -314,7 +314,7 @@ function ModelView({ locale, entry, costumes, onCostume, onChooseCharacter }: {
                     onClick={() => {
                       void (async () => {
                         if (!player || player.disposed) return;
-                        if (player.ensureMotion) await player.ensureMotion(motion);
+                        await player.ensureMotion(motion);
                         act((source) => source.playMotion(motion, { loop }));
                       })();
                     }}

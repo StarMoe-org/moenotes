@@ -188,11 +188,17 @@ describe("Live2D viewer direct static CDN client", () => {
   test("story manifests, model manifests and assets resolve directly on the static story CDN", async () => {
     const advId = 24680;
     const modelId = "adv_live2d_anon_002_casual_spring_01";
-    const hash = "d".repeat(64);
+    const moc3Bytes = new Uint8Array([4, 5, 6]);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", moc3Bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
     const root = assetConfig.storySiteJp || assetConfig.storySite;
     const manifestUrl = `${root}/stories/${advId}.json`;
     const modelUrl = `${root}/models/${modelId}.json`;
     const assetUrl = `${root}/assets/${hash}.moc3`;
+    const episodeBody = new TextEncoder().encode(JSON.stringify({ advId, master: { _playbackMode: 0 }, commands: [], text: {} }));
+    const storyBody = new TextEncoder().encode(JSON.stringify({ advId, playbackMode: 0, episode: "episode.json", models: {}, audio: {} }));
+    const digest = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const episodeHash = await digest(episodeBody);
+    const storyHash = await digest(storyBody);
     const calls: string[] = [];
     const { loadStoryStore } = await import("ournotes-player/story");
     const store = await loadStoryStore(manifestUrl, {
@@ -206,11 +212,17 @@ describe("Live2D viewer direct static CDN client", () => {
             advId,
             language: "ja",
             root: "../",
-            files: {},
+            files: {
+              "episode.json": { asset: `assets/${episodeHash}.json`, size: episodeBody.byteLength },
+              "story.json": { asset: `assets/${storyHash}.json`, size: storyBody.byteLength },
+            },
             languages: { ja: { files: {} } },
             models: { [modelId]: `models/${modelId}.json` },
+            story: { advId, playbackMode: 0, titles: {} },
           });
         }
+        if (url.endsWith(`assets/${episodeHash}.json`)) return new Response(episodeBody);
+        if (url.endsWith(`assets/${storyHash}.json`)) return new Response(storyBody);
         if (url === modelUrl) {
           return Response.json({
             format: 3,
@@ -218,12 +230,12 @@ describe("Live2D viewer direct static CDN client", () => {
             files: { "model.moc3": { asset: `assets/${hash}.moc3`, size: 3 } },
           });
         }
-        if (url === assetUrl) return new Response(new Uint8Array([4, 5, 6]));
+        if (url === assetUrl) return new Response(moc3Bytes);
         return new Response("not found", { status: 404 });
       },
     });
 
-    expect(calls).toEqual([manifestUrl, modelUrl, assetUrl]);
+    expect(calls).toEqual([manifestUrl, expect.stringMatching(/\.json$/), expect.stringMatching(/\.json$/), modelUrl, assetUrl]);
     expect(calls.some((url) => url.includes("/api/"))).toBe(false);
     expect(store.has(`live2d/${modelId}/model.moc3`)).toBe(true);
   });

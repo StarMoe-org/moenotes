@@ -68,7 +68,7 @@ async function readBodyBytes(body: Blob | Uint8Array): Promise<Uint8Array> {
   return body;
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
   try {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) return null;

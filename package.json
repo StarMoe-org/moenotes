@@ -41,7 +41,7 @@
     "@mui/material": "9.4.0",
     "@tailwindcss/postcss": "4.1.18",
     "next": "16.5.1",
-    "ournotes-player": "0.1.8",
+    "ournotes-player": "0.3.1",
     "pinyin-pro": "3.29.4",
     "postcss": "^8.5.6",
     "react": "^19.2.3",
@@ -57,8 +57,5 @@
     "fake-indexeddb": "6.2.5",
     "git-cliff": "2.14.2",
     "typescript": "^5.9.3"
-  },
-  "patchedDependencies": {
-    "ournotes-player@0.1.8": "patches/ournotes-player@0.1.8.patch"
   }
 }

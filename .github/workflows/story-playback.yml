@@ -1,10 +1,10 @@
 name: Story playback
 
-# The story sites are published independently of this repository (the story-site workflow of StarMoe-org/nnnotes),
+# The story sites are published independently of this repository (StarMoe-org/moenotes-assets),
 # and the pinned player refuses an episode that uses a Unity feature it does not reproduce yet. This audit loads the
-# published stories headlessly with the pinned player and the local patch, so a data update the player cannot play is
+# published stories headlessly with the pinned ournotes-player, so a data update the player cannot play is
 # found before readers report it. It runs when the story site dispatches (story-site-updated), daily with `--new` as a
-# backstop, on changes to the player pin or patch, and manually; the dispatch and daily runs audit only the stories new
+# backstop, on changes to the player pin, and manually; the dispatch and daily runs audit only the stories new
 # or changed since the last successful run. A failing dispatch or daily run opens or updates the "Story playback audit
 # failed" issue.
 on:
@@ -17,13 +17,12 @@ on:
         description: Audit only stories new or changed since the last successful run
         type: boolean
         default: false
-  # The story-site workflow of StarMoe-org/nnnotes dispatches this after it publishes a new site:
+  # StarMoe-org/moenotes-assets can request an audit after publishing:
   #   gh api repos/StarMoe-org/moenotes/dispatches -f event_type=story-site-updated
   repository_dispatch:
     types: [story-site-updated]
   pull_request:
     paths:
-      - patches/ournotes-player@0.1.8.patch
       - package.json
       - bun.lock
       - scripts/check-story-playback.mjs
@@ -43,8 +42,9 @@ jobs:
     timeout-minutes: 90
     env:
       # The same roots the audit reads; the script falls back to the built-in bucket when these are empty.
-      PUBLIC_ASSET_POOL_CDN: ${{ vars.PUBLIC_ASSET_POOL_CDN }}
       PUBLIC_ASSET_RELEASE_ROOT: ${{ vars.PUBLIC_ASSET_RELEASE_ROOT }}
+      PUBLIC_ASSET_POOL_CDN: ${{ vars.PUBLIC_ASSET_POOL_CDN }}
+      PUBLIC_STORY_POOL_CDN: ${{ vars.PUBLIC_STORY_POOL_CDN }}
       PUBLIC_STORY_SITE: ${{ vars.PUBLIC_STORY_SITE }}
       PUBLIC_STORY_SITE_JP: ${{ vars.PUBLIC_STORY_SITE_JP }}
     steps:
@@ -61,19 +61,25 @@ jobs:
       - name: Hash the story indexes
         id: story-index
         run: |
-          if [[ -n "$PUBLIC_ASSET_POOL_CDN" ]]; then
+          pool="${PUBLIC_STORY_POOL_CDN%/}"
+          if [[ -z "$pool" && -n "$PUBLIC_ASSET_POOL_CDN" ]]; then
             pool="${PUBLIC_ASSET_POOL_CDN%/}/story-pool"
-            hash="$( { curl -fsSL --max-time 30 --retry 2 "$pool/meta/pool-ready-tw.json"; curl -fsSL --max-time 30 --retry 2 "$pool/meta/pool-ready-jp.json"; } | sha256sum | cut -d' ' -f1 )"
-          else
-            if [[ -n "$PUBLIC_ASSET_RELEASE_ROOT" ]]; then
-              tw="${PUBLIC_ASSET_RELEASE_ROOT%/}"
-              jp="$tw/jp"
-            else
-              tw="${PUBLIC_STORY_SITE:-https://storage.bdon.moe/moenotes}"
-              jp="${PUBLIC_STORY_SITE_JP:-https://storage.bdon.moe/moenotes/jp}"
-            fi
-            hash="$( { curl -fsSL --max-time 30 --retry 2 "$tw/stories.json"; curl -fsSL --max-time 30 --retry 2 "$jp/stories.json"; } | sha256sum | cut -d' ' -f1 )"
           fi
+          if [[ -n "$pool" ]]; then
+            tw="$pool/meta/pool-ready-tw.json"
+            jp="$pool/meta/pool-ready-jp.json"
+          elif [[ -n "$PUBLIC_ASSET_RELEASE_ROOT" ]]; then
+            tw="${PUBLIC_ASSET_RELEASE_ROOT%/}/stories.json"
+            jp="${PUBLIC_ASSET_RELEASE_ROOT%/}/jp/stories.json"
+          else
+            tw="${PUBLIC_STORY_SITE:-https://storage.bdon.moe/moenotes}"
+            jp="${PUBLIC_STORY_SITE_JP:-https://storage.bdon.moe/moenotes/jp}"
+            tw="${tw%/}/stories.json"
+            jp="${jp%/}/stories.json"
+          fi
+          curl -fsSL --max-time 30 --retry 2 "$tw" -o "$RUNNER_TEMP/tw.json"
+          curl -fsSL --max-time 30 --retry 2 "$jp" -o "$RUNNER_TEMP/jp.json"
+          hash="$(cat "$RUNNER_TEMP/tw.json" "$RUNNER_TEMP/jp.json" | sha256sum | cut -d' ' -f1)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Restore the downloaded story assets
         uses: actions/cache@v6

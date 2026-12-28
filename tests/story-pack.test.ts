@@ -3,19 +3,69 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { assetConfig } from "../src/config/assets";
 import {
   MNPK_FORMAT,
-  createStoryPackFetch,
-  loadStoryPackVerified,
+  createMnpkPackFetch,
+  loadMnpkPackVerified as loadStoryPackVerified,
   parseMnpkHeader,
-  resetStoryPackCaches,
-} from "../src/lib/story/assembly/pack";
-import type { StoryMediaMap, StoryPackItem } from "../src/lib/story/assembly/types";
+  resetMnpkPackCaches as resetStoryPackCaches,
+} from "../src/lib/packs/mnpk";
+import { POOL_ASSET_PATH, POOL_PACK_PATH } from "../src/lib/packs/mnpk";
+import { assertStoryPoolUrl, normalizedStoryPoolCdn, type StoryMediaMap } from "../src/lib/story/pool-metadata";
+import { getPlayerAssetSpec, readCachedPlayerFile } from "../src/lib/cache/player-files";
+type StoryPackItem = NonNullable<StoryMediaMap["packs"]>["items"][number];
 import { createStoryAudioPackResolver } from "../src/lib/story/audio-pack";
 import {
-  DirectPoolSecurityError,
-  isValidDirectMediaMap,
-  resetDirectStoryPoolCaches,
-  resolveDirectStorySource,
-} from "../src/lib/story/pool-direct";
+  StoryPoolSecurityError as DirectPoolSecurityError,
+  isValidStoryMediaMap,
+  resetStoryPoolMetadataCaches as resetDirectStoryPoolCaches,
+} from "../src/lib/story/pool-metadata";
+
+function createStoryPackFetch(options: {
+  storyPoolCdn: string;
+  mediaMap: StoryMediaMap;
+  fallback: typeof fetch;
+  networkFetch?: typeof fetch;
+  onPackProgress?: (packUrl: string, loadedBytes: number, expectedSize: number) => void;
+  fetchManifestLoose?: boolean;
+}) {
+  const root = normalizedStoryPoolCdn(options.storyPoolCdn);
+  const rawItems = options.mediaMap.packs?.items ?? [];
+  const items = rawItems.map((item) => item.kind === "model" && item.modelId
+    ? { ...item, provides: [...(item.provides ?? []), `models/${item.modelId}.json`] }
+    : item);
+  const kindPriority: Record<string, number> = { shared: 1, template: 2, story: 3, model: 4 };
+  return createMnpkPackFetch({
+    root,
+    items,
+    kindPriority,
+    fallback: options.fallback,
+    ...(options.networkFetch ? { networkFetch: options.networkFetch } : {}),
+    ...(options.onPackProgress ? { onPackProgress: options.onPackProgress } : {}),
+    assertAllowedUrl: (url, storyRoot) => { assertStoryPoolUrl(url, storyRoot); },
+    isEntryKey: (rel) => POOL_ASSET_PATH.test(rel) || /^models\/[a-z0-9_]+\.json$/.test(rel),
+    skipExtensions: /\.(?:webm|mp4)$/i,
+    readLooseCache: readCachedPlayerFile,
+    getAssetSpec: (_rel, url) => getPlayerAssetSpec(url),
+    ...(options.fetchManifestLoose ? { fetchManifestLoose: true } : {}),
+  });
+}
+
+function isValidDirectMediaMap(raw: unknown, expectedAdvId: number): boolean {
+  if (!isValidStoryMediaMap(raw, expectedAdvId)) return false;
+  const packs = (raw as StoryMediaMap).packs;
+  if (packs === undefined) return true;
+  if (packs.version !== 1 || !Array.isArray(packs.items) || packs.items.length > 256) return false;
+  const kinds = new Set(["template", "model", "story", "shared"]);
+  for (const item of packs.items) {
+    if (!item || !kinds.has(item.kind)) return false;
+    if (typeof item.path !== "string" || !POOL_PACK_PATH.test(item.path)) return false;
+    if (typeof item.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.sha256) || item.path.slice(6, 70) !== item.sha256) return false;
+    if (item.size < 1024 || item.size > 64 * 1024 * 1024) return false;
+    if (item.kind === "model" && (typeof item.modelId !== "string" || !/^[a-z0-9_]+$/.test(item.modelId))) return false;
+    if (item.provides !== undefined && (!Array.isArray(item.provides) || !item.provides.every((k) => POOL_ASSET_PATH.test(k)))) return false;
+    if (item.kind !== "model" && (!Array.isArray(item.provides) || item.provides.length === 0)) return false;
+  }
+  return true;
+}
 import { parseStoryTables } from "../src/lib/story/parser";
 
 const POOL_CDN = "https://pool-cdn.example.test/pool/";
@@ -199,7 +249,7 @@ describe("MNPK/1 header parser and packs manifest validator", () => {
     expect(() => parseMnpkHeader(buildRawHeader({ format: MNPK_FORMAT, kind: "story", entries: {}, entryCountOverride: 0 }))).toThrow();
   });
 
-  test("isValidStoryMediaMapPacks and isValidDirectMediaMap fail closed on malformed packs", async () => {
+  test("media map packs validator fails closed on malformed packs", async () => {
     const pack = await buildPack({ [assetKey("schema")]: new Uint8Array([1]) });
     const goodItem: StoryPackItem = {
       kind: "story",
@@ -603,55 +653,6 @@ describe("loadStoryPackVerified and createStoryPackFetch", () => {
     expect(peak).toBeLessThanOrEqual(3);
     expect(peak).toBeGreaterThan(1);
     pf.dispose();
-  });
-
-  test("resolveDirectStorySource routes template/player fetches through packs and disposes cleanly", async () => {
-    const sceneJson = new TextEncoder().encode(JSON.stringify({ settings: { playerSettings: { _initializeEpisodes: [] } }, stages: {} }));
-    const sceneKey = assetKey("scene_template", "json");
-    const pack = await buildPack({ [sceneKey]: sceneJson }, "template");
-    const uiAsset = `assets/${"5".repeat(64)}.json`;
-    const mediaMap = {
-      ...baseMediaMap({
-        version: 1,
-        items: [{ kind: "template", path: pack.path, size: pack.size, sha256: pack.sha256, provides: [sceneKey] }],
-      }),
-      advId: 777,
-      models: {},
-      baseTemplates: {
-        sceneBase: { asset: sceneKey },
-        uiBase: { asset: uiAsset },
-        fontsByLang: {},
-      },
-    };
-    let packGets = 0;
-    const looseAssets: string[] = [];
-    const baseFetch = asFetch(async (input) => {
-      const url = String(input).split("?")[0]!;
-      if (url === `${STORY_POOL_CDN}meta/media-maps/tw/777.json`) return Response.json(mediaMap);
-      if (url === `${STORY_POOL_CDN}meta/adv-field-map.json`) return new Response("{}", { status: 404 });
-      if (url === pack.url) {
-        packGets += 1;
-        return responseForPack(pack);
-      }
-      if (url.startsWith(`${STORY_POOL_CDN}assets/`)) {
-        looseAssets.push(url);
-        if (url === `${STORY_POOL_CDN}${uiAsset}`) return new Response("{\"nodes\":[]}", { status: 200 });
-        return new Response("{}", { status: 200 });
-      }
-      throw new Error(`unexpected request ${url}`);
-    });
-    const session = await resolveDirectStorySource({
-      advId: 777,
-      region: "tw",
-      releaseRoot: "https://release.example.test/static",
-      baseFetch,
-      tableFetch: asFetch(async () => Response.json({ _allData: [] })),
-      useWorker: false,
-    });
-    expect(session.mode).toBe("stage2");
-    expect(packGets).toBe(1);
-    expect(looseAssets.some((u) => u.includes(sceneKey))).toBe(false);
-    session.dispose();
   });
 
   test("parseStoryTables populates voiceCues alongside unchanged voiceUrls", () => {

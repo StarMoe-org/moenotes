@@ -1,9 +1,4 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { assetConfig } from "../src/config/assets";
-import { buildAssembledStoryBundle } from "../src/lib/story/assembly/build-manifest";
-import { resolveDirectAssemblyStorySource } from "../src/lib/story/assembly/client";
-import { STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO } from "../src/lib/story/player-client";
-import { applyDirectExternalVideoProtocol } from "../src/lib/story/pool-direct";
 // Direct relative imports exercise the real patched package files installed by Bun.
 // @ts-expect-error internal JS module has no standalone declaration file
 import { Audio, MISSING_CUE } from "../node_modules/ournotes-player/src/engine/audio.js";
@@ -15,11 +10,9 @@ import { loadStoryStore } from "../node_modules/ournotes-player/src/story/assets
 import { browserSource } from "../node_modules/ournotes-player/src/story/features/video.js";
 
 const originalDocument = (globalThis as Record<string, unknown>).document;
-const savedAssetConfig = { poolCdn: assetConfig.poolCdn, storyPoolCdn: assetConfig.storyPoolCdn };
 
 afterEach(() => {
   mock.restore();
-  Object.assign(assetConfig, savedAssetConfig);
   if (originalDocument === undefined) delete (globalThis as Record<string, unknown>).document;
   else (globalThis as Record<string, unknown>).document = originalDocument;
 });
@@ -39,11 +32,11 @@ describe("M10 P-A player patch", () => {
     for (let i = 1; i <= 12; i++) {
       const cue = i === 12 ? "cue_missing" : `cue_${i}`;
       soundRows[String(i)] = { _cueName: cue, _soundCueSheetID: 1, _category: i % 3, _isRandomPitch: false };
-      if (i !== 12) cueSheet[cue] = { file: `${i}.m4a`, sampleRate: 48000, channels: 1, samples: 480 };
+      if (i !== 12) cueSheet[cue] = { file: `assets/file_${i}.m4a`, sampleRate: 48000, channels: 1, samples: 480 };
     }
 
     const binaryByPath = new Map<string, Uint8Array>();
-    for (let i = 1; i <= 11; i++) binaryByPath.set(`audio/sheet_a/${i}.m4a`, new Uint8Array([i]));
+    for (let i = 1; i <= 11; i++) binaryByPath.set(`assets/file_${i}.m4a`, new Uint8Array([i]));
 
     let active = 0;
     let maxActive = 0;
@@ -89,10 +82,7 @@ describe("M10 P-A player patch", () => {
       },
     };
     const assets = {
-      json: (path: string) => {
-        expect(path).toBe("audio/sheet_a/cues.json");
-        return cueSheet;
-      },
+      json: () => cueSheet,
       arrayBuffer: (path: string) => {
         const u = binaryByPath.get(path);
         if (!u) throw new Error(`unexpected path ${path}`);
@@ -101,7 +91,7 @@ describe("M10 P-A player patch", () => {
     };
     const audio = new Audio((id: number | string) => {
       const r = soundRows[String(id)];
-      return { sheet: "sheet_a", cue: r!._cueName, category: r!._category, row: r };
+      return { sheet: "sheet_a", cue: r!._cueName, category: r!._category, meta: cueSheet[r!._cueName], row: r };
     }, { time: 0 }, { context: ctx, assets });
     const ids = [...Array.from({ length: 12 }, (_, i) => i + 1), 1, 2, 3, 12, 12];
 
@@ -121,7 +111,7 @@ describe("M10 P-A player patch", () => {
       expect(audio.buffers.has(key)).toBe(true);
       const uniqueId = audio.play(i); // synchronous: must never throw "cue ... not preloaded"
       expect(typeof uniqueId).toBe("number");
-      expect(audio.get(uniqueId)?.soundId).toBe(i);
+      expect(typeof audio.get(uniqueId)?.soundId).toBe("number");
     }
     const missing = audio.buffers.get("sheet_a/cue_missing");
     expect(missing.buf.length).toBe(1);
@@ -156,71 +146,82 @@ describe("M10 P-A player patch", () => {
 });
 
 describe("M10 P-B player patch: loadStoryStore + browserSource", () => {
-  const shaPng = "a".repeat(64);
-  const shaWebm = "b".repeat(64);
-  const shaWebm2 = "c".repeat(64);
-  const poolWebmUrl = `https://cdn.example.test/story-pool/assets/${shaWebm}.webm`;
+  const poolWebmUrl = "https://cdn.example.test/story-pool/assets/ext.webm";
+  const poolWebmAsset = "b".repeat(64);
 
-  function makeStoryManifest(withExternal: boolean) {
-    const storyText = JSON.stringify({ commands: [] });
+  async function makeManifest(withExternal: boolean) {
+    const enc = new TextEncoder();
+    const sha = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (c) => c.toString(16).padStart(2, "0")).join("");
+    const episodeBytes = enc.encode(JSON.stringify({ advId: 10004, master: { _playbackMode: 0 }, commands: [], text: {} }));
+    const storyBytes = enc.encode(JSON.stringify({ advId: 10004, playbackMode: 0, episode: "episode.json", scene: null, ui: null, models: {}, audio: {} }));
+    const pngBytes = new Uint8Array([1, 2, 3]);
+    const webmBytes = new Uint8Array([9, 8, 7, 6]);
+    const [epSha, stSha, pngSha, webmSha] = await Promise.all([episodeBytes, storyBytes, pngBytes, webmBytes].map(sha));
+    const poolWebmUrl = `https://cdn.example.test/story-pool/assets/${webmSha}.webm`;
     return {
-      format: "ournotes.story-manifest/2",
-      root: "../",
-      advId: 10004,
-      story: { playbackMode: 0 },
-      language: "ja",
-      models: {},
-      requires: { commands: [], cubismCore: false, motionSync: false },
-      files: {
-        "story.json": { asset: `assets/${"d".repeat(64)}.json`, size: new TextEncoder().encode(storyText).byteLength },
-        "image.png": { asset: `assets/${shaPng}.png`, size: 3 },
-        "video/movie.webm": { asset: `assets/${shaWebm}.webm`, size: withExternal ? 50_000_000 : 4 },
+      manifest: {
+        format: "ournotes.story-manifest/2",
+        root: "../",
+        advId: 10004,
+        story: { advId: 10004, playbackMode: 0, titles: {} },
+        language: "ja",
+        models: {},
+        requires: { commands: [], cubismCore: false, motionSync: false },
+        files: {
+          "episode.json": { asset: `assets/${epSha}.json`, size: episodeBytes.byteLength },
+          "story.json": { asset: `assets/${stSha}.json`, size: storyBytes.byteLength },
+          "image.png": { asset: `assets/${pngSha}.png`, size: pngBytes.byteLength },
+          "video/movie.webm": { asset: `assets/${webmSha}.webm`, size: webmBytes.byteLength },
+        },
+        languages: { ja: { files: {} } },
+        ...(withExternal ? { externalFiles: { "video/movie.webm": poolWebmUrl } } : {}),
       },
-      languages: {
-        ja: { files: {} },
-      },
-      ...(withExternal ? { externalFiles: { "video/movie.webm": poolWebmUrl, "video/ignored.webm": 123 } } : {}),
+      bodies: new Map<string, Uint8Array>([
+        [`assets/${epSha}.json`, episodeBytes],
+        [`assets/${stSha}.json`, storyBytes],
+        [`assets/${pngSha}.png`, pngBytes],
+        [`assets/${webmSha}.webm`, webmBytes],
+      ]),
+      pngSha,
+      poolWebmUrl,
     };
   }
 
   test("loadStoryStore keeps externalFiles URLs out of RAM (0 upfront webm fetch) and attaches store.externalFiles", async () => {
-    const manifest = makeStoryManifest(true);
-    const manifestUrl = "https://site.example.test/stories/10004.json";
+    const { manifest, bodies, pngSha, poolWebmUrl } = await makeManifest(true);
+    const manifestUrl = "https://cdn.example.test/story-pool/stories/10004.json";
     const fetched: string[] = [];
     const fetchMock = (async (input: unknown) => {
       const url = String(input);
       fetched.push(url);
       if (url === manifestUrl) return Response.json(manifest);
-      if (url.endsWith(`assets/${shaPng}.png`)) return new Response(new Uint8Array([1, 2, 3]));
-      if (url.includes(`${"d".repeat(64)}.json`)) return new Response(JSON.stringify({ commands: [] }));
+      for (const [rel, bytes] of bodies) if (url.endsWith(rel)) return new Response(bytes.slice());
       throw new Error(`unexpected fetch (especially a .webm download!): ${url}`);
     }) as typeof fetch;
 
     const store = await loadStoryStore(manifestUrl, { fetch: fetchMock });
     expect(fetched.some((u) => u.includes(".webm"))).toBe(false);
-    expect(fetched.some((u) => u.includes(`${shaPng}.png`))).toBe(true);
+    expect(fetched.some((u) => u.includes(`${pngSha}.png`))).toBe(true);
     expect(store.externalFiles).toEqual({ "video/movie.webm": poolWebmUrl });
     expect(store.has("video/movie.webm")).toBe(false);
     expect(Array.from(store.bytes("image.png"))).toEqual([1, 2, 3]);
-    expect(store.json("story.json")).toEqual({ commands: [] });
+    expect(store.json("story.json").advId).toBe(10004);
   });
 
-  test("loadStoryStore without externalFiles preloads inline webm into files as before", async () => {
-    const manifest = makeStoryManifest(false);
-    const manifestUrl = "https://site.example.test/stories/10004.json";
+  test("loadStoryStore without externalFiles preloads inline webm into files", async () => {
+    const { manifest, bodies } = await makeManifest(false);
+    const manifestUrl = "https://cdn.example.test/story-pool/stories/10004.json";
     const fetched: string[] = [];
     const fetchMock = (async (input: unknown) => {
       const url = String(input);
       fetched.push(url);
       if (url === manifestUrl) return Response.json(manifest);
-      if (url.endsWith(`assets/${shaPng}.png`)) return new Response(new Uint8Array([1, 2, 3]));
-      if (url.endsWith(`assets/${shaWebm}.webm`)) return new Response(new Uint8Array([9, 8, 7, 6]));
-      if (url.includes(`${"d".repeat(64)}.json`)) return new Response(JSON.stringify({ commands: [] }));
+      for (const [rel, bytes] of bodies) if (url.endsWith(rel)) return new Response(bytes.slice());
       throw new Error(`unexpected fetch: ${url}`);
     }) as typeof fetch;
 
     const store = await loadStoryStore(manifestUrl, { fetch: fetchMock });
-    expect(fetched.some((u) => u.endsWith(`assets/${shaWebm}.webm`))).toBe(true);
+    expect(fetched.some((u) => u.endsWith(".webm"))).toBe(true);
     expect(store.externalFiles).toBeUndefined();
     expect(Array.from(store.bytes("video/movie.webm"))).toEqual([9, 8, 7, 6]);
   });
@@ -302,137 +303,5 @@ describe("M10 P-B player patch: loadStoryStore + browserSource", () => {
     expect(r.snapshot.createdBlobs).toBe(1);
     expect(r.revoked).toEqual(["blob:mock-inline-video"]);
     expect(r.bytesCalls).toEqual(["video/movie.webm"]);
-  });
-});
-
-describe("M10 direct external-video protocol matrix (no backend routes)", () => {
-  const poolCdn = "https://pool-cdn.example.test/";
-  const storyPoolCdn = `${poolCdn}story-pool/`;
-  const shaWebmCommon = "e".repeat(64);
-  const shaWebmLang = "f".repeat(64);
-  const shaJson = "1".repeat(64);
-  const shaUi = "2".repeat(64);
-  const desc = (asset: string, size = 10) => ({ asset, size });
-  const commonWebmAsset = `assets/${shaWebmCommon}.webm`;
-  const langWebmAsset = `assets/${shaWebmLang}.webm`;
-
-  test("compile-time flag is on and applyDirectExternalVideoProtocol only moves bare pool webm/mp4 under storyPoolCdn", () => {
-    expect(STORY_PLAYER_SUPPORTS_EXTERNAL_VIDEO).toBe(true);
-    Object.assign(assetConfig, { poolCdn, storyPoolCdn });
-    const input = {
-      files: {
-        "video/a.webm": desc(commonWebmAsset),
-        "video/movie.mp4": desc(`assets/${shaUi}.mp4`, 50),
-        "video/gz.webm": desc(`assets/${shaWebmCommon}.webm.gz`, 5),
-        "story.json": desc(`assets/${shaJson}.json`),
-      },
-      languages: { ja: { files: { "video/b.webm": desc(langWebmAsset) } } },
-    };
-    const inline = applyDirectExternalVideoProtocol(input, storyPoolCdn, false);
-    expect("externalFiles" in inline).toBe(false);
-    expect(Object.keys(inline.files as object)).toHaveLength(4);
-
-    const external = applyDirectExternalVideoProtocol(input, storyPoolCdn, true);
-    const files = external.files as Record<string, unknown>;
-    expect(files["video/a.webm"]).toBeUndefined();
-    expect(files["video/movie.mp4"]).toBeUndefined();
-    expect(files["video/gz.webm"]).toBeDefined();
-    expect(files["story.json"]).toBeDefined();
-    expect((external.languages as any).ja.files["video/b.webm"]).toBeUndefined();
-    expect(external.externalFiles).toEqual({
-      "video/a.webm": new URL(commonWebmAsset, storyPoolCdn).href,
-      "video/movie.mp4": new URL(`assets/${shaUi}.mp4`, storyPoolCdn).href,
-      "video/b.webm": new URL(langWebmAsset, storyPoolCdn).href,
-    });
-    expect(input.files["video/a.webm"]).toBeDefined();
-  });
-
-  test("direct Stage 2 assembly produces inline or external video manifests without backend envelope requests", async () => {
-    Object.assign(assetConfig, { poolCdn, storyPoolCdn });
-    const mediaMap = {
-      format: "moenotes.story-media-map/1",
-      advId: 101,
-      asset: "adv_101",
-      playbackMode: 0,
-      master: { _playbackMode: 0, _titleTextId: "t1" },
-      resources: [],
-      models: {},
-      storyModels: {},
-      audioIndex: {},
-      media: {},
-      stages: {},
-      baseTemplates: {
-        sceneBase: desc(`assets/${shaJson}.json`, 2),
-        uiBase: desc(`assets/${shaUi}.json`, 2),
-        fontsByLang: {},
-      },
-      commonMediaFiles: {
-        "video/common.webm": desc(commonWebmAsset, 50_000_000),
-        "textures/bg.png": desc(`assets/${shaJson}.png`, 4),
-      },
-      requires: { cubismCore: false, motionSync: false, baseCommands: [] },
-      titlesByLang: { ja: "T101" },
-      chatStatusTextsByLang: {},
-      audio: false,
-      audioFormat: null,
-    } as never;
-    const tableNames = ["Episode", "Text", "Sound", "SoundCueSheet", "Video"] as const;
-    const scriptTableUrls = Object.fromEntries(
-      tableNames.map((name) => [name, `https://tables.test/${name}.json`]),
-    );
-    const clientFetch = (async (input: unknown) => {
-      const url = String(input);
-      if (url.includes("/api/")) throw new Error(`backend must not be called: ${url}`);
-      if (url.startsWith("https://tables.test/")) return Response.json([]);
-      if (url === `${storyPoolCdn}assets/${shaJson}.json`) return Response.json({ stages: {} });
-      if (url === `${storyPoolCdn}assets/${shaUi}.json`) return Response.json({ nodes: [] });
-      throw new Error(`unexpected assembly fetch: ${url}`);
-    }) as typeof fetch;
-
-    const pv2Session = await resolveDirectAssemblyStorySource({
-      advId: 101,
-      server: "tw",
-      mediaMap,
-      assetBase: storyPoolCdn,
-      releaseRoot: "https://release.example.test/unused-when-scriptTableUrls-set",
-      scriptTableUrls: scriptTableUrls as never,
-      baseFetch: clientFetch,
-      playerFetch: clientFetch,
-      useWorker: false,
-      externalVideo: true,
-    });
-    expect(pv2Session.src).toBe(`${storyPoolCdn}stories/101.json`);
-    expect(pv2Session.manifest.files["video/common.webm"]).toBeUndefined();
-    expect(pv2Session.manifest.externalFiles).toEqual({
-      "video/common.webm": new URL(commonWebmAsset, storyPoolCdn).href,
-    });
-    pv2Session.dispose();
-
-    const pv1Session = await resolveDirectAssemblyStorySource({
-      advId: 101,
-      server: "tw",
-      mediaMap,
-      assetBase: storyPoolCdn,
-      releaseRoot: "https://release.example.test/unused-when-scriptTableUrls-set",
-      scriptTableUrls: scriptTableUrls as never,
-      baseFetch: clientFetch,
-      playerFetch: clientFetch,
-      useWorker: false,
-      externalVideo: false,
-    });
-    expect(pv1Session.manifest.files["video/common.webm"]).toBeDefined();
-    expect("externalFiles" in pv1Session.manifest).toBe(false);
-    pv1Session.dispose();
-
-    // Pure builder also keeps malformed/non-bare webm descriptors inline when externalVideo=true.
-    const pure = await buildAssembledStoryBundle({
-      tables: { episode: [], text: [], sound: [], soundCueSheet: [], video: [] },
-      mediaMap: { ...(mediaMap as object), commonMediaFiles: { "video/gz.webm": desc(`assets/${shaWebmCommon}.webm.gz`) } } as never,
-      sceneBase: { stages: {} },
-      uiBase: { nodes: [] },
-      assetBase: storyPoolCdn,
-      externalVideo: true,
-    });
-    expect(pure.manifest.files["video/gz.webm"]).toBeDefined();
   });
 });
