@@ -824,6 +824,8 @@ async function auditStory({ site, entry, title }) {
 }
 
 const selected = [];
+const seenAdvIds = new Set();
+let skippedDuplicates = 0;
 for (const site of sites) {
   const indexFile = site.pool ? `meta/pool-ready-${site.server}.json` : "stories.json";
   const index = await fetchJson(urlOf(site.root, indexFile));
@@ -834,6 +836,13 @@ for (const site of sites) {
       ? { ...rawEntry, manifest: `meta/manifests/${site.server}/${rawEntry.advId}.json` }
       : rawEntry;
     if (typeof entry.manifest !== "string") continue;
+    // Match src/lib/story/player-data.ts mergeStorySiteEntries: production always plays the first matching site
+    // entry (tw ahead of jp), so shadowed jp entries are skipped while any JP-only episode is still audited.
+    if (seenAdvIds.has(entry.advId)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    seenAdvIds.add(entry.advId);
     const playbackMode = site.pool ? (entry.playbackMode ?? 0) : entry.playbackMode;
     if (mode === "adv" && playbackMode !== 0) continue;
     if (mode === "overlay" && playbackMode !== 1) continue;
@@ -841,6 +850,9 @@ for (const site of sites) {
     const title = entry.titles?.[entry.language] || entry.titles?.ja || entry.title || `ADV ${entry.advId}`;
     selected.push({ site, entry, title });
   }
+}
+if (!quiet && skippedDuplicates > 0) {
+  console.log(`skipped ${skippedDuplicates} duplicate advId(s) already covered by an earlier site`);
 }
 selected.sort((a, b) => b.entry.advId - a.entry.advId);
 const found = new Set(selected.map((item) => item.entry.advId));
