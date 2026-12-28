@@ -1,4 +1,4 @@
-import { assetConfig, deckEngine, isReleaseResource, musicDataSiteFor } from "@/config/assets";
+import { assetConfig, deckEngine, isReleaseResource } from "@/config/assets";
 import type { GameServer } from "@/config/servers";
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
 import { createMusicDataLoader, MusicDataError } from "@/lib/chart-data/client";
@@ -323,7 +323,7 @@ export async function resolveDeckRuntime(server: GameServer, options: DeckRuntim
   const override = options.engineOverride === undefined ? assetConfig.deck.recommendEngine : options.engineOverride;
   const sites = options.sites ?? (override === "ournotes-deck"
     ? { intl: `${LOCAL_DECK_ROOT}/intl`, jp: `${LOCAL_DECK_ROOT}/jp` }
-    : { intl: musicDataSiteFor(server), jp: assetConfig.musicDataSiteJp });
+    : { intl: assetConfig.musicDataSite, jp: assetConfig.musicDataSiteJp });
   const transport: Transport = {
     fetch: options.fetch ?? getNativeFetch(),
     signal: options.signal,

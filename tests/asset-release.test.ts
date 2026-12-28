@@ -90,7 +90,7 @@ test("music replay references cannot leave the selected immutable release", asyn
   const original = globalThis.fetch;
   const requests: string[] = [];
   try {
-    Object.assign(assetConfig, { releaseRoot: root });
+    Object.assign(assetConfig, { releaseRoot: root, musicDataSite: `${root}/music/zh-cn` });
     globalThis.fetch = (async (url: string) => { requests.push(url); throw new Error("unexpected request"); }) as typeof fetch;
     await expect(fetchMusicReplayResource(`${root}/../other/engine.js`)).rejects.toThrow("outside the configured release");
     const result = await resolveDeckRuntime("kr", { fetch: async (url) => {
@@ -98,7 +98,7 @@ test("music replay references cannot leave the selected immutable release", asyn
       return Response.json({ replay: { format: "nnnotes.replay-manifest/1", manifestUrl: "https://old.example/manifest.json", sha256: hash } });
     } });
     expect(result).toMatchObject({ status: "failed", code: "format" });
-    expect(requests).toEqual([`${root}/music/ko-kr/build.json`]);
+    expect(requests).toEqual([`${root}/music/zh-cn/build.json`]);
   } finally {
     Object.assign(assetConfig, previous);
     globalThis.fetch = original;
