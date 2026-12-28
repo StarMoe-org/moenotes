@@ -15,7 +15,7 @@ test("ournotes-deck WASM accepts frontend goals, continuation and team growth", 
   const runtime: DeckRecommendEngine = JSON.parse(readFileSync(runtimePath, "utf8"));
   expect(runtime).toEqual(deckEngine);
   expect(runtime.model?.name).toBe("ournotes-deck");
-  expect(runtime.model?.version).toBe("search-3467f5562766");
+  expect(runtime.model?.version).toBe("search-176fa3ea6355");
   async function verified(file: DeckRecommendEngine["wasm"]) {
     const buffer = await Bun.file(join(engineDir, file.url)).arrayBuffer();
     expect(buffer.byteLength).toBe(file.bytes);
