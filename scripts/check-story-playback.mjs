@@ -652,35 +652,40 @@ function wantedFiles(story, manifest) {
 // Browser font assets (ui/fonts.json) construct a Canvas 2D rasterizer even when gl is null. Node has neither
 // OffscreenCanvas nor document, and this audit checks story structure and command support rather than glyph pixels.
 if (typeof globalThis.OffscreenCanvas === "undefined" && typeof globalThis.document === "undefined") {
-  globalThis.OffscreenCanvas = class AuditOffscreenCanvas {
-    constructor(width, height) {
-      this.width = width;
-      this.height = height;
-    }
-    getContext(kind) {
-      if (kind !== "2d") return null;
-      return {
-        font: "",
-        textBaseline: "alphabetic",
-        textAlign: "left",
-        fillStyle: "#fff",
-        measureText: () => ({
-          width: 0,
-          actualBoundingBoxLeft: 0,
-          actualBoundingBoxRight: 0,
-          actualBoundingBoxAscent: 0,
-          actualBoundingBoxDescent: 0,
-        }),
-        clearRect: () => {},
-        fillText: () => {},
-        getImageData: (_x, _y, width, height) => ({
-          width,
-          height,
-          data: new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4),
-        }),
-      };
-    }
+  const createAuditOffscreenCanvas = function AuditOffscreenCanvas(width, height) {
+    return {
+      width,
+      height,
+      getContext(kind) {
+        if (kind !== "2d") return null;
+        return {
+          font: "",
+          textBaseline: "alphabetic",
+          textAlign: "left",
+          fillStyle: "#fff",
+          measureText: () => ({
+            width: 0,
+            actualBoundingBoxLeft: 0,
+            actualBoundingBoxRight: 0,
+            actualBoundingBoxAscent: 0,
+            actualBoundingBoxDescent: 0,
+          }),
+          clearRect: () => {},
+          fillText: () => {},
+          getImageData: (_x, _y, w, h) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(Math.max(0, w) * Math.max(0, h) * 4),
+          }),
+        };
+      },
+    };
   };
+  Object.defineProperty(globalThis, "OffscreenCanvas", {
+    value: createAuditOffscreenCanvas,
+    configurable: true,
+    writable: true,
+  });
 }
 
 async function auditStory({ site, entry, title }) {
