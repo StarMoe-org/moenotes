@@ -1,6 +1,6 @@
 # Live2D viewer
 
-`/tools/live2d` shows the game's Live2D models with [ournotes-player](https://github.com/StarMoe-org/ournotes-player)'s
+`/tools/live2d` shows the game's Live2D models with [ournotes-player](https://github.com/empty-sekai/ournotes-player)'s
 model player (`ournotes-player/live2d`): idle motion, blinking, breathing and physics as in the story, with every motion
 and expression of a model on demand. `?model=<id>` opens one model (the address follows the model shown).
 
@@ -34,7 +34,7 @@ The master data has no costume names, so a costume is shown in words from the id
 制服 · 冬 · 高中 · 一年级); `live2d.costume.*` names every word in use, other words are shown as the id spells them.
 Live models' low quality copies (`_low`) are hidden unless the filter asks for them.
 
-A model's `assets/` files are kept in the browser once downloaded: the viewer gives `AssetStore.fromManifest` the fetch
+`ModelPlayer` is created directly from `{ site, modelId }` (`loadModelStore` inside `ournotes-player` 0.3). The viewer passes the CAS-cached fetch (`getLive2DModelFileFetch`) so model files are kept once downloaded
 function of the player file cache (`src/lib/cache/player-files.ts`, IndexedDB, least recently used out first past
 `cacheConfig.playerFiles.maxBytes` or half the site's quota), so opening a model again fetches only its manifest. The
 settings' Data tab shows what is kept and clears it ([browser-cache.md](browser-cache.md)).

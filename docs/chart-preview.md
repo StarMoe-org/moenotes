@@ -1,6 +1,6 @@
 # Chart preview (3D)
 
-`/tools/chart-preview` plays a chart with [ournotes-player](https://github.com/StarMoe-org/ournotes-player)
+`/tools/chart-preview` plays a chart with [ournotes-player](https://github.com/empty-sekai/ournotes-player)
 (WebGL2 + WebAudio, auto play); the credit `chartPreview3d.credit` sits under the stage. Each difficulty on the song
 detail page offers **2D preview** (the chart sheet dialog, `src/components/music/ChartSheetDialog.tsx`,
 [chart-renderer.md](chart-renderer.md)) and **3D preview**, a link to
@@ -11,7 +11,7 @@ The 3D previewer's components are `src/components/tools/ChartPreview3D*` and `Ch
 
 ## Data
 
-The player does not read our release assets: besides the score it needs the live scene, note skins, effects,
+Besides the score, the player needs the live scene, note skins, effects,
 shaders and sounds. It reads a static **chart site** published by moenotes-assets at `/chart-site/`
 (`chart-site` command / `POST /chart-site/build`, see its `docs/CHART_SITE.md`):
 
@@ -20,11 +20,10 @@ shaders and sounds. It reads a static **chart site** published by moenotes-asset
 {chartSite}/assets/<sha256>.<ext>                content-addressed files shared by all charts
 ```
 
-`assetConfig.chartSite` (`src/config/assets.ts`) is `https://assets.bdon.moe/chart-site`; override it with
-`PUBLIC_CHART_SITE`. The stage, note and effect files come from an [nnnotes](https://github.com/empty-sekai/nnnotes)
-`web` build (the static base); moenotes-assets adds every song the base lacks from its own exports (score, BGM, sound
-definition, jacket), so new songs need no new base. The service serves assets immutable and manifests for 60 s; its
-`cors_origins` must allow this site's origin.
+The frontend reads `chart-site/` from [moenotes-assets](https://github.com/StarMoe-org/moenotes-assets)
+under `PUBLIC_ASSET_RELEASE_ROOT`, or the configured `PUBLIC_CHART_SITE` when no release root is set.
+The publisher combines shared stage, note and effect files with exported scores, BGM, sound definitions and jackets.
+The site must allow CORS for the frontend origin.
 
 Build the base with the same player version as the `ournotes-player` dependency in `package.json`.
 A chart is about 40–45 MB, mostly shared stage, note and effect files, so a second chart downloads much less.

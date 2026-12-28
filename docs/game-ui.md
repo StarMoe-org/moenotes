@@ -32,7 +32,7 @@ Explicitly disabled libraries use ordinary member/Snap artwork where the consume
 
 The full formation scales to its available container width, with selection directly on the five painted slots. The projected card quadrilaterals position the member and Snap controls. Below 560 pixels, Snap hit targets expand to the slot width and at least 44 pixels high for touch; the card artwork and camera geometry stay unchanged. Regions using ordinary artwork wrap their five slot cards into two columns on small screens.
 
-Canvas text reuses the page's computed font family after the website fonts are ready. The player patch bypasses game TTF and SDF loading for this consumer; it preserves text content, size, color and layout while using browser glyphs. This is a web presentation choice, not native font or pixel parity. No additional font download is introduced.
+Canvas text reuses the page's computed font family after the website fonts are ready. The adapter sets `UIPack.browserFontFamily`, which `ournotes-player/ui` 0.3 `loadFonts` uses directly instead of resolving game TTF/SDF objects; it preserves text content, size, color and layout while using browser glyphs. This is a web presentation choice, not native font or pixel parity. No additional font download is introduced.
 
 The loader first verifies the required JSON documents, then loads only texture references used by Sprites or RawImages. It omits native fonts, glyph metrics and font-only atlases even from older manifests that still list them. A texture shared with a Sprite or RawImage remains required. Original pack files stay unchanged; the prepared in-memory pack drops font declarations, and a derived deployment manifest may omit those unused font files.
 

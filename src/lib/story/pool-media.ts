@@ -1,11 +1,9 @@
 import { getNativeFetch } from "@/lib/cache/cached-fetch";
-import { loadStoryPackVerified, type LoadedStoryPack } from "./assembly/pack";
-import { getMediaMap, isDirectStoryPoolEnabled, normalizedStoryPoolCdn, poolUrl } from "./pool-direct";
-import type { StoryMediaMap, StoryPackItem } from "./assembly/types";
+import { loadMnpkPackVerified, type LoadedMnpkPack } from "@/lib/packs/mnpk";
+import { getStoryMediaMap, isStoryPoolEnabled, normalizedStoryPoolCdn, poolUrl, type StoryMediaMap } from "./pool-metadata";
 import type { ParsedStoryScript } from "./parser";
 
 const POOL_IMAGE_ASSET = /^assets\/[0-9a-f]{64}\.(?:png|webp)$/;
-const POOL_PACK_PATH = /^packs\/[0-9a-f]{64}\.pack$/;
 
 /** Asset basename (without extension) of a story release still/background URL, e.g. `adv_still_anime_000001`. */
 export function storyPoolImageAssetName(imageUrl: string): string | null {
@@ -66,12 +64,12 @@ export function mapStoryPoolImageUrls(
   return out;
 }
 
-/** Whether the script reader must avoid raw releaseRoot voice/still/background URLs and read from the pool. */
+/** Whether the script reader resolves story images/voices from the configured pool. */
 export function isStoryPoolReaderMediaActive(advId: number | undefined | null): boolean {
-  return Boolean(advId && Number.isSafeInteger(advId) && advId > 0 && isDirectStoryPoolEnabled());
+  return Boolean(advId && Number.isSafeInteger(advId) && advId > 0 && isStoryPoolEnabled());
 }
 
-/** Hidden `<audio preload="auto">` tags are only for legacy release URLs; pool mode resolves loose/packed pool voices on demand. */
+/** Hidden `<audio preload="auto">` tags are only for legacy release URLs; pool mode resolves pool voices on demand. */
 export function storyReaderPreloadVoiceUrls(
   script: Pick<ParsedStoryScript, "lines">,
   currentIndex: number | null,
@@ -94,14 +92,10 @@ export interface LoadedStoryPoolReaderImages {
   dispose(): void;
 }
 
-function findPackForImageAsset(mediaMap: StoryMediaMap, assetRel: string): StoryPackItem | null {
-  const items = mediaMap.packs?.items ?? [];
-  for (const item of items) {
-    if (POOL_PACK_PATH.test(item.path) && item.provides?.includes(assetRel)) return item;
-  }
-  return null;
-}
-
+/**
+ * Resolve reader still/background URLs from the pool media map. Assets listed in the episode's MNPK pack index
+ * are sliced from verified packs (pruned loose files); other pool media uses its loose CAS URL directly.
+ */
 export async function loadStoryPoolReaderImages(
   advId: number,
   region: string,
@@ -109,34 +103,25 @@ export async function loadStoryPoolReaderImages(
   options: { storyPoolCdn?: string; metadataFetch?: typeof fetch; networkFetch?: typeof fetch } = {},
 ): Promise<LoadedStoryPoolReaderImages> {
   const root = normalizedStoryPoolCdn(options.storyPoolCdn);
-  const objectUrls: string[] = [];
-  const dispose = () => {
-    for (const url of objectUrls) {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {
-        // Ignore revoke errors.
-      }
-    }
-    objectUrls.length = 0;
-  };
-  if (!root || imageUrls.length === 0) return { urls: {}, dispose };
+  if (!root || imageUrls.length === 0) return { urls: {}, dispose: () => {} };
+
   const metadataFetch = options.metadataFetch ?? getNativeFetch();
   const networkFetch = options.networkFetch ?? metadataFetch;
-  const mediaMap = await getMediaMap(region, advId, root, metadataFetch);
-
+  const mediaMap = await getStoryMediaMap(region, advId, root, metadataFetch);
+  const packItems = mediaMap.packs?.items ?? [];
+  const objectUrls: string[] = [];
   const out: Record<string, string> = {};
-  const packCache = new Map<string, Promise<LoadedStoryPack>>();
+  const packCache = new Map<string, Promise<LoadedMnpkPack>>();
 
   await Promise.all(imageUrls.map(async (imageUrl) => {
     const assetRel = findPoolMediaImageAsset(mediaMap, imageUrl);
     if (!assetRel) return;
-    const packItem = findPackForImageAsset(mediaMap, assetRel);
+    const packItem = packItems.find((item) => item.path.startsWith("packs/") && item.provides?.includes(assetRel));
     if (!packItem) {
       try {
         out[imageUrl] = poolUrl(assetRel, root);
       } catch {
-        // Skip invalid pool paths.
+        // Skip invalid pool path.
       }
       return;
     }
@@ -144,7 +129,7 @@ export async function loadStoryPoolReaderImages(
       const packUrl = poolUrl(packItem.path, root);
       let packPromise = packCache.get(packUrl);
       if (!packPromise) {
-        packPromise = loadStoryPackVerified({
+        packPromise = loadMnpkPackVerified({
           packUrl,
           expectedSize: packItem.size,
           expectedSha256: packItem.sha256,
@@ -157,23 +142,29 @@ export async function loadStoryPoolReaderImages(
       if (!span) return;
       const [offset, length] = span;
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0
-        || offset + length > pack.byteLength - pack.dataBase) {
-        return;
-      }
+        || offset + length > pack.byteLength - pack.dataBase) return;
       const mime = assetRel.endsWith(".webp") ? "image/webp" : "image/png";
       const piece = pack.blob.slice(pack.dataBase + offset, pack.dataBase + offset + length, mime);
-      const blobUrl = URL.createObjectURL(piece);
-      objectUrls.push(blobUrl);
-      out[imageUrl] = blobUrl;
+      const url = URL.createObjectURL(piece);
+      objectUrls.push(url);
+      out[imageUrl] = url;
     } catch {
-      // Fall back to loose pool URL only if pack fetch/verify fails.
       try {
         out[imageUrl] = poolUrl(assetRel, root);
       } catch {
-        // Ignore.
+        // Ignore unavailable fallback URL.
       }
     }
   }));
 
-  return { urls: out, dispose };
+  return {
+    urls: out,
+    dispose() {
+      for (const url of objectUrls.splice(0)) {
+        try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+      }
+    },
+  };
 }
+
+export type { LoadedMnpkPack };

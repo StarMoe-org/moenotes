@@ -21,6 +21,8 @@ Built on a **Next.js 16 + Go Semi-SSR** architecture, it combines near-instant M
 
 The deck builder runs [ournotes-deck](https://github.com/StarMoe-org/ournotes-deck) in a browser Worker. Run `bun run check:deck-engine` to verify the pinned WASM bundle. See [the build instructions](docs/deck-worker.md).
 
+> Player and static assets: 3D charts, stories and Live2D tools use [`ournotes-player`](https://github.com/empty-sekai/ournotes-player) 0.3.x reading static releases and regional story pools published by [`moenotes-assets`](https://github.com/StarMoe-org/moenotes-assets) (`PUBLIC_ASSET_RELEASE_ROOT` and `PUBLIC_ASSET_POOL_CDN`).
+
 ## Tech Stack
 
 - **App Framework**: Next.js 16 (App Router, `output: "standalone"`)

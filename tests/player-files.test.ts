@@ -22,6 +22,24 @@ describe("player file cache keys", () => {
     expect(getPlayerFileKey(`/api/v1/live2d/jp/story/models/adv_live2d_anon_002_casual_spring_01/assets/${hash}.moc3?v=1`, base)).toBeNull();
   });
 
+  test("only verified player archives are cached under configured site roots", async () => {
+    const body = "MNPK0001".repeat(12);
+    const digest = new Bun.CryptoHasher("sha256").update(body).digest("hex");
+    const path = `packs/${digest}.pack`;
+    const url = `${assetConfig.chartSite}/${path}`;
+    expect(getPlayerFileKey(url)).toBe(url);
+    expect(getPlayerFileKey(`${assetConfig.chartSite}/packs/nested/${path}`)).toBeNull();
+    expect(getPlayerFileKey(`${assetConfig.chartSite}/packs.json`)).toBeNull();
+    expect(getPlayerFileKey(`https://other.invalid/${path}`)).toBeNull();
+    let requests = 0;
+    const network = (async () => new Response(++requests === 1 ? "corrupt" : body)) as typeof fetch;
+    const fetchFile = createPlayerFileFetch("live2d", { network });
+    expect(await (await fetchFile(url)).text()).toBe("corrupt");
+    expect(await (await fetchFile(url)).text()).toBe(body);
+    expect((await fetchFile(url)).headers.get("x-moenotes-cache")).toBe("hit");
+    expect(requests).toBe(2);
+  });
+
   test("the key leaves out the hash", () => {
     expect(getPlayerFileKey(`${assetConfig.chartSite}/assets/${hash}.png#frame`)).toBe(`${assetConfig.chartSite}/assets/${hash}.png`);
   });

@@ -5,7 +5,6 @@ import { gzipSync } from "node:zlib";
 import {
   CHART_PACK_INDEX_FORMAT,
   createChartPackFetchForChart,
-  createChartPackFetchForModel,
   getChartPackIndex,
   isChartPacksEnabled,
   isValidChartPackIndex,
@@ -473,102 +472,6 @@ describe("createChartPackFetchForChart + AssetStore.fromManifest", () => {
   });
 });
 
-describe("createChartPackFetchForModel + AssetStore.fromManifest", () => {
-  test("Live2D model loads model-shared + model packs with zero loose asset requests and reuses shared pack across models", async () => {
-    // glsl logical files are text in AssetStore; use a utf-8 shader text wire asset without .gz.
-    const shaderText = new TextEncoder().encode("void main() { gl_FragColor = vec4(1.0); }");
-    const shaderSha = createHash("sha256").update(shaderText).digest("hex");
-    const shaderBlob: BlobFixture = {
-      asset: `assets/${shaderSha}.glsl`, wire: shaderText, raw: shaderText, size: shaderText.byteLength, contentType: "text/plain",
-    };
-
-    const m1Blobs = [
-      makeBlob("moc1", "moc3"),
-      makeBlob("tex1", "png"),
-      makeBlob("motion1", "json.gz", { motions: [] }),
-    ];
-    const m2Blobs = [makeBlob("moc2", "moc3"), makeBlob("tex2", "png")];
-    const sharedPack = await buildPack({ [shaderBlob.asset]: shaderBlob.wire }, "model-shared");
-    const m1Pack = await buildPack(Object.fromEntries(m1Blobs.map((b) => [b.asset, b.wire])), "model");
-    const m2Pack = await buildPack(Object.fromEntries(m2Blobs.map((b) => [b.asset, b.wire])), "model");
-
-    const index: ChartPackIndex = {
-      format: CHART_PACK_INDEX_FORMAT,
-      version: 1,
-      items: [],
-      charts: {},
-      modelShared: [itemFor("model-shared", sharedPack)],
-      models: {
-        model_a: [itemFor("model", m1Pack)],
-        model_b: [itemFor("model", m2Pack)],
-      },
-    };
-
-    const looseMap = new Map([...m1Blobs, ...m2Blobs, shaderBlob].map((b) => [b.asset, b]));
-    const packByUrl = new Map([[sharedPack.url, sharedPack], [m1Pack.url, m1Pack], [m2Pack.url, m2Pack]]);
-    const packGets = new Map<string, number>();
-    const looseAssets: string[] = [];
-
-    const metadataFetch = asFetch(async (input) => {
-      if (String(input) === `${SITE_ROOT}packs.json`) return Response.json(index);
-      return new Response("nf", { status: 404 });
-    });
-    const networkFetch = asFetch(async (input) => {
-      const url = String(input).split("?")[0]!;
-      const pack = packByUrl.get(url);
-      if (!pack) return new Response("nf", { status: 404 });
-      packGets.set(url, (packGets.get(url) ?? 0) + 1);
-      return packResponse(pack);
-    });
-    const fallbackFetch = asFetch(async (input) => {
-      const url = String(input).split("?")[0]!;
-      if (url === `${SITE_ROOT}models/model_a.json`) {
-        return Response.json({
-          id: "model_a",
-          files: { "model.moc3": descriptorFor(m1Blobs[0]!), "tex.png": descriptorFor(m1Blobs[1]!), "mtn.json": descriptorFor(m1Blobs[2]!), "shader.glsl": descriptorFor(shaderBlob) },
-        });
-      }
-      if (url === `${SITE_ROOT}models/model_b.json`) {
-        return Response.json({
-          id: "model_b",
-          files: { "model.moc3": descriptorFor(m2Blobs[0]!), "tex.png": descriptorFor(m2Blobs[1]!), "shader.glsl": descriptorFor(shaderBlob) },
-        });
-      }
-      if (url.startsWith(`${SITE_ROOT}assets/`)) {
-        const rel = url.slice(SITE_ROOT.length);
-        looseAssets.push(rel);
-        return new Response(looseMap.get(rel)!.wire.slice());
-      }
-      return new Response("nf", { status: 404 });
-    });
-
-    const { AssetStore } = await import("ournotes-player/live2d");
-    const s1 = await createChartPackFetchForModel(`${SITE_ROOT}models/model_a.json`, fallbackFetch, { metadataFetch, networkFetch });
-    try {
-      const store1 = await AssetStore.fromManifest(`${SITE_ROOT}models/model_a.json`, { fetch: s1.fetch, base: SITE_ROOT });
-      expect(store1.bytes("model.moc3")).toEqual(m1Blobs[0]!.wire);
-      expect(store1.json("mtn.json")).toEqual({ motions: [] });
-      expect(store1.text("shader.glsl")).toContain("gl_FragColor");
-    } finally {
-      s1.dispose();
-    }
-
-    const s2 = await createChartPackFetchForModel(`${SITE_ROOT}models/model_b.json`, fallbackFetch, { metadataFetch, networkFetch });
-    try {
-      const store2 = await AssetStore.fromManifest(`${SITE_ROOT}models/model_b.json`, { fetch: s2.fetch, base: SITE_ROOT });
-      expect(store2.bytes("tex.png")).toEqual(m2Blobs[1]!.wire);
-      expect(store2.text("shader.glsl")).toContain("void main");
-    } finally {
-      s2.dispose();
-    }
-
-    expect(packGets.get(sharedPack.url)).toBe(1);
-    expect(packGets.get(m1Pack.url)).toBe(1);
-    expect(packGets.get(m2Pack.url)).toBe(1);
-    expect(looseAssets).toEqual([]);
-  });
-});
-
 describe("pack failure, circuit breaker, Range and containment safety", () => {
   async function setupSinglePackFetch(mode: "ok" | "404" | "sha" | "truncated") {
     const key1 = `assets/${hashHex(`fail1_${mode}_${Math.random()}`)}.json`;
@@ -694,9 +597,6 @@ describe("PUBLIC_CHART_PACKS kill switch", () => {
       const session = await createChartPackFetchForChart(`${SITE_ROOT}charts/1_easy.json`, fallback, { metadataFetch });
       expect(session.fetch).toBe(fallback);
       session.dispose();
-      const mSession = await createChartPackFetchForModel(`${SITE_ROOT}models/m_a.json`, fallback, { metadataFetch });
-      expect(mSession.fetch).toBe(fallback);
-      mSession.dispose();
     }
     expect(metaCalls).toBe(0);
 

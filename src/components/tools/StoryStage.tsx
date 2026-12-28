@@ -3,6 +3,7 @@
 import SiriusLoader from "@/components/shared/SiriusLoader";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { StoryPlayer } from "ournotes-player/story";
+import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
 import {
@@ -14,9 +15,8 @@ import {
   requestElementFullscreen,
 } from "@/lib/browser/fullscreen";
 import { loadStoryRuntimes, storyPlayerFetch, type StoryRuntimes } from "@/lib/story/player-client";
-import { isDirectStoryPoolEnabled, resolveDirectStorySource } from "@/lib/story/pool-direct";
 import type { StoryLanguage, StorySiteRegion } from "@/lib/story/player-data";
-import { formatStoryLoadingByteLabels, StoryLoadProgress } from "@/lib/story/load-progress";
+import { formatStoryLoadingByteLabels } from "@/lib/story/load-progress";
 import { loadStoryVolumes, storyPlayerVolumes } from "@/lib/story/player-settings";
 import StoryControls from "@/components/tools/StoryControls";
 
@@ -74,91 +74,59 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
     }
     const controller = new AbortController();
     let created: StoryPlayer | null = null;
-    // A language switch loads again with progress events: the stage's loading screen is for the first load only.
     let loaded = false;
-    let sessionDisposable: { dispose(): void } | null = null;
-    const directRequested = isDirectStoryPoolEnabled() && Boolean(advId ?? storyAdvIdFromManifest(manifest));
-    const tracker = directRequested && !fetchFn
-      ? new StoryLoadProgress({
-          onUpdate: (update) => {
-            if (loaded || controller.signal.aborted) return;
-            if (update.phase === "initializing") setStatus({ kind: "initializing" });
-            else setStatus({ kind: "loading", loaded: update.loaded, total: update.total });
-          },
-        })
-      : null;
     setStatus({ kind: "booting" });
     (async () => {
       const runtimes = await loadStoryRuntimes();
-      if (controller.signal.aborted) {
-        tracker?.dispose();
-        return;
-      }
+      if (controller.signal.aborted) return;
       const { StoryPlayer, StoryCommandError } = await import("ournotes-player/story");
-      if (controller.signal.aborted) {
-        tracker?.dispose();
-        return;
-      }
+      if (controller.signal.aborted) return;
       setStatus({ kind: "loading", loaded: 0, total: 0 });
+
+      const on: Partial<{ progress: (event: CustomEvent<{ loaded: number; total: number }>) => void }> = {
+        progress: (event) => {
+          if (loaded || controller.signal.aborted) return;
+          const { loaded: nextLoaded, total: nextTotal } = event.detail;
+          if (nextTotal > 0 && nextLoaded >= nextTotal) setStatus({ kind: "initializing" });
+          else setStatus({ kind: "loading", loaded: nextLoaded, total: nextTotal });
+        },
+      };
+      const common = {
+        lang: language,
+        controls: false,
+        volumes: storyPlayerVolumes(loadStoryVolumes()),
+        signal: controller.signal,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        on,
+      };
+      const pool = assetConfig.storyPoolCdn;
+      const poolRoot = pool.replace(/\/+$/, "");
+      const isPoolManifest = Boolean(pool) && (manifest.startsWith(`${poolRoot}/`) || manifest.startsWith("meta/media-maps/"));
+      const resolvedAdvId = advId ?? (isPoolManifest ? storyAdvIdFromManifest(manifest) : null);
       try {
-        let source: { src: string; fetch: typeof fetch };
-        if (directRequested && !fetchFn) {
-          // Direct browser pool path: Stage 2 media-map assembly straight from static pool + release CDNs.
-          const resolvedAdvId = advId ?? storyAdvIdFromManifest(manifest);
-          if (!resolvedAdvId) throw new Error(`Cannot determine advId from manifest: ${manifest}`);
-          const directSession = await resolveDirectStorySource({
-            advId: resolvedAdvId,
+        if (resolvedAdvId !== null && pool && (isPoolManifest || !fetchFn)) {
+          created = await StoryPlayer.create(host, {
+            ...common,
+            pool,
             region: region ?? "tw",
-            language,
-            signal: controller.signal,
-            ...(tracker ? { progressTracker: tracker } : {}),
+            advId: resolvedAdvId,
+            fetch: storyPlayerFetch,
           });
-          if (controller.signal.aborted) {
-            directSession.dispose();
-            tracker?.dispose();
-            return;
-          }
-          sessionDisposable = directSession;
-          source = { src: directSession.src, fetch: directSession.fetch };
         } else {
-          source = { src: manifest, fetch: fetchFn ?? storyPlayerFetch };
+          created = await StoryPlayer.create(host, {
+            ...common,
+            src: manifest,
+            fetch: fetchFn ?? storyPlayerFetch,
+          });
         }
-        if (controller.signal.aborted) {
-          tracker?.dispose();
-          return;
-        }
-        // Player byte progress for the direct path is already tracked byte-by-byte across packs + loose files
-        // by `tracker`; forwarding AssetStore's file-count bytes here would double-count pack-served slices.
-        tracker?.markPlayerLoadStarted();
-        created = await StoryPlayer.create(host, {
-          src: source.src,
-          lang: language,
-          controls: false,
-          volumes: storyPlayerVolumes(loadStoryVolumes()),
-          fetch: source.fetch,
-          signal: controller.signal,
-          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          on: {
-            progress: (event) => {
-              if (loaded || controller.signal.aborted || tracker) return;
-              const { loaded: nextLoaded, total: nextTotal } = event.detail;
-              if (nextTotal > 0 && nextLoaded >= nextTotal) setStatus({ kind: "initializing" });
-              else setStatus({ kind: "loading", loaded: nextLoaded, total: nextTotal });
-            },
-          },
-        });
       } catch (error) {
-        tracker?.dispose();
         if (controller.signal.aborted) return;
         const detail = error instanceof Error ? error.message : String(error);
         setStatus(error instanceof StoryCommandError ? { kind: "refused", detail } : { kind: "error", detail });
         return;
       }
-      tracker?.markPlayerReady();
       if (controller.signal.aborted) {
         void created.dispose().catch(() => undefined);
-        sessionDisposable?.dispose();
-        sessionDisposable = null;
         return;
       }
       created.addEventListener("error", (event) => {
@@ -173,11 +141,8 @@ export default function StoryStage({ locale, manifest, region, advId, fetchFn, l
     });
     return () => {
       controller.abort();
-      tracker?.dispose();
       setPlayer(null);
       if (created) void created.dispose().catch(() => undefined);
-      sessionDisposable?.dispose();
-      sessionDisposable = null;
       host.replaceChildren();
     };
     // The language only matters for the first load (later changes are the player's); onReady may be a fresh closure.

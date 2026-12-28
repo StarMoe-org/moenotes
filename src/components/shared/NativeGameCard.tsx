@@ -17,20 +17,21 @@ type NativeData = NativeCardFixtureData | NativeFormationFixtureData;
 async function renderNative(target: HTMLElement, entry: NativeUiEntry, data: NativeData, server: GameServer, fontFamily: string) {
   const library = await loadNativeUiLibrary(assetConfig.gameUiLibraries[server], assetConfig.gameUiLibraryRegions[server]);
   const bound = await bindNativeSprites(library, data);
-  const { UIPlayer, UISession, cameraProjection } = await import("ournotes-player/ui");
+  const { UIPlayer, cameraProjection } = await import("ournotes-player/ui");
   await document.fonts.ready;
   const pack = library.pack(entry);
-  pack.resources.browserFontFamily = fontFamily;
+  pack.browserFontFamily = fontFamily;
   const { geometries: spriteGeometries, data: checked } = await completeSpriteGeometries(library.spriteGeometries, bound, browserImageSize);
   const fixture = entry === "formationGroup"
     ? createNativeFormationFixture(pack, { ...checked as NativeFormationFixtureData, catalogs: library.catalogs, spriteGeometries })
     : createNativeCardFixture(pack, { ...checked as NativeCardFixtureData, catalogs: library.catalogs, spriteGeometries });
-  const session = new UISession(pack, { bindings: true });
-  for (const patch of fixture.patches) session.edit(patch.node, patch.component ?? null, patch.field, patch.value);
   const player = new UIPlayer(target, { bindings: true, assetBase: library.assetBase,
     ...(entry === "formationGroup" ? { projection: cameraProjection(library.camera.camera, library.camera.canvas, library.camera.referenceViewport), framing: "content" as const } : {}) });
   try {
-    await player.load(session.prepare());
+    await player.load(pack);
+    const session = player.session;
+    if (!session) throw new Error("UIPlayer session missing after load");
+    for (const patch of fixture.patches) session.edit(patch.node, patch.component ?? null, patch.field, patch.value);
     const result = await player.render();
     if (!result || !("bounds" in result) || !("regions" in result)) throw new Error("Native prefab produced no layout result");
     return { player, result, layout: library.manifest.layout };

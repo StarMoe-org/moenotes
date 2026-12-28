@@ -7,9 +7,10 @@ import {
   createStoryAudioPackResolver,
   formatAudioPackProgress,
 } from "../src/lib/story/audio-pack";
-import { MNPK_FORMAT, resetStoryPackCaches } from "../src/lib/story/assembly/pack";
-import type { StoryMediaMap, StoryPackItem } from "../src/lib/story/assembly/types";
-import { resetDirectStoryPoolCaches } from "../src/lib/story/pool-direct";
+import { MNPK_FORMAT, resetMnpkPackCaches as resetStoryPackCaches } from "../src/lib/packs/mnpk";
+import type { StoryMediaMap } from "../src/lib/story/pool-metadata";
+import { resetStoryPoolMetadataCaches as resetDirectStoryPoolCaches } from "../src/lib/story/pool-metadata";
+type StoryPackItem = NonNullable<StoryMediaMap["packs"]>["items"][number];
 import { messagesByLocale, t } from "../src/i18n";
 import type { AppLocale } from "../src/config/locales";
 

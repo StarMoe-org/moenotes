@@ -11,7 +11,7 @@
 //   --site=<root>            the story site root (default: PUBLIC_STORY_SITE, then the built-in bucket); only this site.
 //                            A local pool directory containing meta/pool-ready-<region>.json is auto-detected.
 //   --pool[=<story-pool-root>] audit the public story-pool meta/ layout (meta/pool-ready-<region>.json +
-//                            meta/manifests/<region>/<advId>.json + assets/ + models/). Root defaults to
+//                            meta/media-maps/<region>/<advId>.json + assets/ + models/). Root defaults to
 //                            PUBLIC_STORY_POOL_CDN, <PUBLIC_ASSET_POOL_CDN>/story-pool, or --site when given.
 //                            Local directories and file:// URLs are supported directly.
 //   --no-jp                  skip the JP site (PUBLIC_STORY_SITE_JP)
@@ -28,9 +28,6 @@
 //   --report=<path>          JSON report (default: <cache>/report.json)
 //   --markdown=<path>        failure summary (default: <cache>/report.md)
 //   --quiet                  only failures and the summary
-//   --verify-mode-b-closure  verify Mode B S3 motion-prefab closure (neededMotions vs assembled _motionList /
-//                            motion packs) and Overlay ui/simple + host closure (S3 checks also run
-//                            automatically whenever a manifest carries neededMotions)
 //   --help
 //
 // Exit code 1 when a story is refused or a site index cannot be read.
@@ -111,7 +108,7 @@ const twRoot = releaseRoot || envRoot("PUBLIC_STORY_SITE", DEFAULT_TW);
 const jpRoot = releaseRoot ? `${releaseRoot}/jp` : envRoot("PUBLIC_STORY_SITE_JP", DEFAULT_JP);
 let sites;
 if (poolMode) {
-  const rawPoolRoot = poolOption || envPoolCdn || (siteOption ?? "");
+  const rawPoolRoot = poolOption || siteOption || envPoolCdn;
   if (!rawPoolRoot) {
     console.error("--pool needs a story-pool root (--pool=<root>, --site=<root>, or PUBLIC_STORY_POOL_CDN)");
     process.exit(2);
@@ -155,12 +152,34 @@ const cacheDir = path.resolve(value("cache") || path.join(rootDir, "node_modules
 const reportPath = path.resolve(value("report") || path.join(cacheDir, "report.json"));
 const markdownPath = path.resolve(value("markdown") || path.join(cacheDir, "report.md"));
 const quiet = has("quiet");
-const verifyModeBClosure = has("verify-mode-b-closure");
 
 // Live2D Cubism Core is not part of the player and needs a browser: the stub satisfies the load-time version check.
 // Character rows are stripped below, so no model is created and the stub is never asked to evaluate a moc3.
 globalThis.Live2DCubismCore = { Moc: {}, Model: {}, Version: { csmGetVersion: () => 1 } };
-const { AssetStore, StorySession, StoryCommandError, fetchStoryManifest } = await import("ournotes-player/story");
+// BrowserGlyphFont measures glyph advance widths via a 2D canvas; headless audit only needs metrics, never pixels.
+if (typeof globalThis.OffscreenCanvas === "undefined") {
+  class MetricsOnlyCanvas {
+    width;
+    height;
+    constructor(width = 1, height = 1) {
+      this.width = width;
+      this.height = height;
+    }
+    getContext(kind) {
+      if (kind !== "2d") throw new Error(`Unsupported headless OffscreenCanvas context: ${kind}`);
+      return {
+        measureText: (text) => ({ width: String(text).length * 16, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 16, actualBoundingBoxAscent: 14, actualBoundingBoxDescent: 2 }),
+        fillText() {}, fillRect() {}, clearRect() {}, strokeText() {}, strokeRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+        save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, transform() {}, setTransform() {}, clip() {}, rect() {}, arc() {}, quadraticCurveTo() {}, bezierCurveTo() {},
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h }),
+        getImageData: (x, y, w = 1, h = 1) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h }),
+        putImageData() {}, drawImage() {}, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
+      };
+    }
+  }
+  Object.defineProperty(globalThis, "OffscreenCanvas", { value: MetricsOnlyCanvas, configurable: true, writable: true });
+}
+const { StorySession, StoryCommandError, fetchStoryIndex, loadStoryStore } = await import("ournotes-player/story");
 
 if (useCache) fs.mkdirSync(cacheDir, { recursive: true });
 const inflight = new Map();
@@ -224,581 +243,27 @@ async function fetchBytes(url, { cache = true } = {}) {
   return promise;
 }
 
-const fetchResponse = async (url) => new Response(await fetchBytes(String(url), { cache: false }), {
-  status: 200,
-  headers: { "content-type": "application/json" },
-});
-
-async function fetchJson(url) {
-  return JSON.parse((await fetchBytes(url, { cache: false })).toString("utf8"));
-}
-
-const isObj = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-
-function prefabParts(prefab) {
-  const nodes = Array.isArray(prefab?.nodes) ? prefab.nodes : [];
-  const comps = nodes.flatMap((n) => (Array.isArray(n?.components) ? n.components : [])).filter(isObj);
-  const ch = comps.find((c) => (c.class || c.type) === "Live2DCharacter") || prefab || {};
-  const fc = comps.find((c) => (c.class || c.type) === "CubismFadeController");
-  const fl = fc && isObj(fc.CubismFadeMotionList) ? fc.CubismFadeMotionList
-    : isObj(prefab?.CubismFadeMotionList) ? prefab.CubismFadeMotionList : null;
-  const clips = Array.isArray(ch._motionList) ? ch._motionList : (Array.isArray(ch.motions) ? ch.motions : []);
-  const ids = fl && Array.isArray(fl.MotionInstanceIds) ? fl.MotionInstanceIds
-    : (fl && Array.isArray(fl.motionInstanceIds) ? fl.motionInstanceIds : []);
-  const objs = fl && Array.isArray(fl.CubismFadeMotionObjects) ? fl.CubismFadeMotionObjects
-    : (fl && Array.isArray(fl.fades) ? fl.fades : []);
-  return { clips, ids, objs };
-}
-
-const clipInstanceId = (clip) => {
-  const events = Array.isArray(clip?.events) ? clip.events.filter((e) => e && e.functionName === "InstanceId") : [];
-  if (events.length) return events[events.length - 1].intParameter;
-  return clip && "instanceId" in clip ? clip.instanceId : null;
+const fetchResponse = async (input) => {
+  const url = String(input);
+  const cache = /\/(?:assets\/[a-f0-9]{64}(?:\.[a-z0-9]+)+|packs\/[a-f0-9]{64}\.pack)$/.test(url);
+  return new Response(await fetchBytes(url, { cache }));
 };
 
-// Decodes a pool JSON blob: fetchBytes already gunzips .gz URLs (and server Content-Encoding responses arrive
-// decoded); magic bytes handle non-.gz content-addressed names holding raw gzip streams.
-async function fetchPoolJson(url) {
-  let bytes = await fetchBytes(url);
-  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = zlib.gunzipSync(bytes);
-  return JSON.parse(bytes.toString("utf8"));
+function stripCharacterCommands(episode) {
+  if (!episode || !Array.isArray(episode.commands)) return episode;
+  episode.commands = episode.commands.filter((command) => command && command.cmd !== "Character");
+  const settings = episode.master && episode.master._playerSettings;
+  if (settings) {
+    for (const key of ["_initializeEpisodes", "_finalizeEpisodes"]) {
+      if (Array.isArray(settings[key])) settings[key] = settings[key].filter((command) => command && command.cmd !== "Character");
+    }
+  }
+  return episode;
 }
 
-async function decodeJsonDescriptor(entry, root) {
-  if (!isObj(entry)) throw new Error("invalid JSON file descriptor in manifest");
-  if (entry.parts) return JSON.parse(await decodeEntry(entry, root));
-  if (typeof entry.asset !== "string") throw new Error("manifest file entry has neither asset nor parts");
-  let bytes = await fetchBytes(urlOf(root, entry.asset));
-  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = zlib.gunzipSync(bytes);
-  return JSON.parse(bytes.toString("utf8"));
-}
-
-async function verifyOverlayModeBClosure({ files, manifest, text, readText, advId }) {
-  for (const path of ["ui/simple/ui.json", "ui/simple/fonts.json", "ui/languages.json", "host/host.json"]) {
-    if (!files[path]) throw new Error(`Mode B Overlay ${advId}: manifest is missing required file ${path}`);
-    if (text.get(path) === undefined && !(await readText(path))) {
-      throw new Error(`Mode B Overlay ${advId}: ${path} could not be loaded`);
-    }
-  }
-  const host = manifest.host;
-  if (!isObj(host) || typeof host.kind !== "string" || !host.kind
-      || typeof host.doc !== "string" || !host.doc || typeof host.ui !== "string" || !host.ui) {
-    throw new Error(`Mode B Overlay ${advId}: manifest.host must have string kind, doc and ui`);
-  }
-  if (!files[host.doc] || !files[host.ui]) {
-    throw new Error(`Mode B Overlay ${advId}: manifest.host doc/ui files are not in the manifest`);
-  }
-  for (const path of ["ui/simple/ui.json", "ui/simple/fonts.json", "ui/languages.json", host.doc, host.ui]) {
-    const parsed = JSON.parse(text.get(path));
-    if (!isObj(parsed)) throw new Error(`Mode B Overlay ${advId}: ${path} JSON must be an object`);
-  }
-}
-
-async function verifyS3MotionModeBClosure({ manifest, root, neededMotions, advId }) {
-  const models = isObj(manifest.models) ? Object.entries(manifest.models) : [];
-  if (!models.length) {
-    if (neededMotions.length) throw new Error(`Mode B story ${advId}: neededMotions listed but manifest.models is empty`);
-    return;
-  }
-  const unionCovered = new Set();
-
-  for (const [modelId, rel] of models) {
-    if (typeof rel !== "string" || !rel) continue;
-    const mm = await fetchJson(urlOf(root, rel));
-    if (!isObj(mm) || !isObj(mm.files)) throw new Error(`Mode B story ${advId}: invalid model manifest for ${modelId}`);
-    const prefabPaths = Object.keys(mm.files).filter((p) => p.endsWith(".prefab.json"));
-    const extraPath = typeof mm.prefab === "string" && mm.files[mm.prefab] ? mm.prefab : null;
-    if (extraPath && !prefabPaths.includes(extraPath)) prefabPaths.push(extraPath);
-
-    for (const prefabPath of prefabPaths) {
-      const entry = mm.files[prefabPath];
-      const prefab = await decodeJsonDescriptor(entry, root);
-      const { clips, ids, objs } = prefabParts(prefab);
-      const motionIndex = isObj(entry.motionIndex) ? entry.motionIndex
-        : isObj(prefab.motionIndex) ? prefab.motionIndex
-        : isObj(mm.motionIndex) ? mm.motionIndex : null;
-      const modelScopedNeeded = Array.isArray(mm.neededMotions)
-        ? mm.neededMotions.filter((n) => typeof n === "string" && n)
-        : null;
-      const effectiveNeeded = modelScopedNeeded ?? neededMotions.filter((name) => {
-        if (!motionIndex) return true;
-        return Object.prototype.hasOwnProperty.call(motionIndex, name) || clips.some((c) => c?.clip === name);
-      });
-
-      const assembledClips = new Map(clips.filter(isObj).map((c) => [c.clip, c]));
-      const assembledIds = new Set(ids);
-      const assembledFadeNames = new Set(objs.filter(isObj).map((f) => f.m_Name).filter(Boolean));
-
-      for (const name of effectiveNeeded) {
-        const packDesc = motionIndex && Object.prototype.hasOwnProperty.call(motionIndex, name) ? motionIndex[name] : null;
-        if (packDesc && !assembledClips.has(name)) {
-          const packUrl = urlOf(root, packDesc.asset || packDesc.url || packDesc);
-          const pack = await fetchPoolJson(packUrl);
-          if (!isObj(pack)) throw new Error(`Mode B story ${advId}/${modelId}: motion pack for ${name} is not an object`);
-          const clip = isObj(pack.clip) ? pack.clip : null;
-          if (clip && typeof clip.clip === "string") assembledClips.set(clip.clip, clip);
-          if (isObj(pack.fade)) {
-            if (pack.fade.m_Name) assembledFadeNames.add(pack.fade.m_Name);
-            const fid = pack.instanceId ?? pack.fade.instanceId;
-            if (fid !== undefined) assembledIds.add(fid);
-          }
-        }
-        const hasClip = assembledClips.has(name);
-        const isLoopFadeOnly = !hasClip && name.startsWith("misc_") && assembledFadeNames.has(`${name}.fade`);
-        if (!hasClip && !isLoopFadeOnly) {
-          throw new Error(`Mode B story ${advId}/${modelId}: neededMotions "${name}" is missing from assembled prefab _motionList`);
-        }
-        unionCovered.add(name);
-      }
-
-      for (const [name, clip] of assembledClips) {
-        const iid = clipInstanceId(clip);
-        if (iid !== null && iid !== undefined && iid !== -1 && !assembledIds.has(iid)) {
-          throw new Error(`Mode B story ${advId}/${modelId}: clip ${name} has no fade motion for instance id ${iid}`);
-        }
-      }
-    }
-  }
-
-  // Episode-wide neededMotions (union across characters) must be covered by at least one model's prefab/index.
-  const missingGlobal = neededMotions.filter((name) => !unionCovered.has(name));
-  if (missingGlobal.length) {
-    throw new Error(`Mode B story ${advId}: neededMotions not covered by any model prefab: ${missingGlobal.join(", ")}`);
-  }
-}
-
-const MNPK_MAGIC = "MNPK0001";
-const MNPK_FORMAT = "moenotes.static-pack/1";
-const MAX_HEADER_PADDED_LEN = 8 * 1024 * 1024;
-const POOL_PACK_PATH = /^packs\/[0-9a-f]{64}\.pack$/;
-const STORY_MEDIA_MAP_FORMAT = "moenotes.story-media-map/1";
-const STORY_LANGUAGE_DEFS = {
-  ja: { mode: 0, field: "japanese", lineSpacing: 0 },
-  en: { mode: 1, field: "english", lineSpacing: -100 },
-  "zh-Hant": { mode: 2, field: "traditionalChinese", lineSpacing: 5 },
-  "zh-Hans": { mode: 3, field: "simplifiedChinese", lineSpacing: 5 },
-  ko: { mode: 4, field: "korean", lineSpacing: 5 },
-};
-const MEDIA_FIELDS = ["frames", "effects", "postEffects", "stills", "talkWindows", "chat", "videos", "crilips"];
-const packCache = new Map();
-const packInflight = new Map();
-const packIndexCache = new Map();
-const packIndexInflight = new Map();
-
-function parseMnpkIndexJson(headerBytes, totalByteLength, url) {
-  if (headerBytes.byteLength < 16 || headerBytes.subarray(0, 8).toString("ascii") !== MNPK_MAGIC) {
-    throw new Error(`${url}: invalid MNPK magic`);
-  }
-  const headerPaddedLen = headerBytes.readUInt32LE(8);
-  const entryCount = headerBytes.readUInt32LE(12);
-  const dataBase = 16 + headerPaddedLen;
-  if (headerPaddedLen < 64 || headerPaddedLen > MAX_HEADER_PADDED_LEN || headerPaddedLen % 4 !== 0 || dataBase > totalByteLength || dataBase > headerBytes.byteLength || entryCount < 1) {
-    throw new Error(`${url}: invalid MNPK header bounds`);
-  }
-  const header = JSON.parse(headerBytes.subarray(16, dataBase).toString("utf8"));
-  if (!isObj(header) || header.format !== MNPK_FORMAT || !isObj(header.entries)) {
-    throw new Error(`${url}: invalid MNPK header schema`);
-  }
-  const entries = new Map();
-  const payloadLength = totalByteLength - dataBase;
-  for (const [key, span] of Object.entries(header.entries)) {
-    if (!Array.isArray(span) || span.length !== 2) throw new Error(`${url}: invalid MNPK span for ${key}`);
-    const [offset, length] = span;
-    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0 || offset > payloadLength || length > payloadLength - offset) {
-      throw new Error(`${url}: out-of-bounds MNPK entry ${key}`);
-    }
-    entries.set(key, [offset, length]);
-  }
-  if (entries.size !== entryCount) throw new Error(`${url}: MNPK entryCount mismatch`);
-  return { dataBase, entries };
-}
-
-async function fetchRange(url, start, endInclusive) {
-  let last;
-  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
-    try {
-      const response = await fetch(url, {
-        headers: { Range: `bytes=${start}-${endInclusive}` },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-      if (response.status !== 206 && response.status !== 200) throw new Error(`HTTP ${response.status}`);
-      const buf = Buffer.from(await response.arrayBuffer());
-      const expected = endInclusive - start + 1;
-      if (response.status === 200) {
-        if (buf.byteLength <= endInclusive) throw new Error(`short full response for range: ${buf.byteLength} <= ${endInclusive}`);
-        return buf.subarray(start, endInclusive + 1);
-      }
-      if (buf.byteLength !== expected) throw new Error(`short range read: ${buf.byteLength} != ${expected}`);
-      return buf;
-    } catch (error) {
-      last = error;
-      if (attempt < FETCH_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
-    }
-  }
-  throw new Error(`${url} [${start}-${endInclusive}]: ${last?.message || last}`);
-}
-
-async function loadAuditPackIndex(root, item) {
-  const url = urlOf(root, item.path);
-  if (packIndexCache.has(url)) return packIndexCache.get(url);
-  if (packIndexInflight.has(url)) return packIndexInflight.get(url);
-  const promise = (async () => {
-    const prefix = await fetchRange(url, 0, 15);
-    if (prefix.byteLength < 16 || prefix.subarray(0, 8).toString("ascii") !== MNPK_MAGIC) {
-      throw new Error(`${url}: invalid MNPK magic`);
-    }
-    const headerPaddedLen = prefix.readUInt32LE(8);
-    const totalLength = Number.isSafeInteger(item.size) ? item.size : Number.MAX_SAFE_INTEGER;
-    if (headerPaddedLen < 64 || headerPaddedLen > MAX_HEADER_PADDED_LEN || headerPaddedLen % 4 !== 0 || 16 + headerPaddedLen > totalLength) {
-      throw new Error(`${url}: invalid MNPK headerPaddedLen ${headerPaddedLen}`);
-    }
-    const jsonBytes = await fetchRange(url, 16, 16 + headerPaddedLen - 1);
-    const headerBytes = Buffer.concat([prefix, jsonBytes]);
-    const index = { url, ...parseMnpkIndexJson(headerBytes, totalLength, url) };
-    packIndexCache.set(url, index);
-    return index;
-  })().finally(() => packIndexInflight.delete(url));
-  packIndexInflight.set(url, promise);
-  return promise;
-}
-
-async function loadAuditPack(root, item) {
-  const url = urlOf(root, item.path);
-  if (packCache.has(url)) return packCache.get(url);
-  if (packInflight.has(url)) return packInflight.get(url);
-  const promise = (async () => {
-    const raw = await fetchBytes(url);
-    if (Number.isSafeInteger(item.size) && raw.byteLength !== item.size) {
-      throw new Error(`${url}: pack size ${raw.byteLength} != expected ${item.size}`);
-    }
-    if (typeof item.sha256 === "string" && item.sha256) {
-      const actual = crypto.createHash("sha256").update(raw).digest("hex");
-      if (actual !== item.sha256) throw new Error(`${url}: pack SHA-256 ${actual} != expected ${item.sha256}`);
-    }
-    const parsed = { buffer: raw, ...parseMnpkIndexJson(raw, raw.byteLength, url) };
-    packCache.set(url, parsed);
-    return parsed;
-  })().finally(() => packInflight.delete(url));
-  packInflight.set(url, promise);
-  return promise;
-}
-
-function inflateIfGzip(bytes, key = "") {
-  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && /\.(?:json|glsl|txt|gz)$/i.test(key)) {
-    return zlib.gunzipSync(bytes);
-  }
-  return bytes;
-}
-
-async function makePoolAssetReader(root, mediaMap) {
-  const allItems = Array.isArray(mediaMap.packs?.items)
-    ? mediaMap.packs.items.filter((item) => isObj(item) && typeof item.path === "string" && POOL_PACK_PATH.test(item.path))
-    : [];
-  const fullItems = allItems.filter((item) => item.kind === "template" || item.kind === "shared");
-  const rangeByKey = new Map();
-  for (const item of allItems) {
-    if (item.kind !== "story" || !Array.isArray(item.provides)) continue;
-    for (const key of item.provides) {
-      if (typeof key === "string" && !rangeByKey.has(key)) rangeByKey.set(key, item);
-    }
-  }
-  const byKey = new Map();
-  if (fullItems.length) {
-    const loaded = await Promise.all(fullItems.map((item) => loadAuditPack(root, item)));
-    for (const pack of loaded) {
-      for (const key of pack.entries.keys()) {
-        if (!byKey.has(key)) byKey.set(key, pack);
-      }
-    }
-  }
-  return async (rel) => {
-    const pack = byKey.get(rel);
-    if (pack) {
-      const [offset, length] = pack.entries.get(rel);
-      const start = pack.dataBase + offset;
-      return inflateIfGzip(pack.buffer.subarray(start, start + length), rel);
-    }
-    const rangeItem = rangeByKey.get(rel);
-    if (rangeItem) {
-      const index = await loadAuditPackIndex(root, rangeItem);
-      const span = index.entries.get(rel);
-      if (span) {
-        const [offset, length] = span;
-        const start = index.dataBase + offset;
-        return inflateIfGzip(await fetchRange(index.url, start, start + length - 1), rel);
-      }
-    }
-    return inflateIfGzip(await fetchBytes(urlOf(root, rel)), rel);
-  };
-}
-
-// A manifest file entry: a plain asset, or the parts of a large JSON file (`{parts: [[key, asset], ...]}`), rebuilt as
-// the player's AssetStore.fromManifest does.
-async function decodeEntry(entry, root, readAssetBytes = (rel) => fetchBytes(urlOf(root, rel))) {
-  if (entry.parts) {
-    const parts = await Promise.all(entry.parts.map(async ([key, asset]) => {
-      const text = (await readAssetBytes(asset)).toString("utf8");
-      return `${JSON.stringify(key)}:${text}`;
-    }));
-    return `{${parts.join(",")}}`;
-  }
-  return (await readAssetBytes(entry.asset)).toString("utf8");
-}
-
-async function assemblePoolMediaMap({ site, entry, mediaMap }) {
-  const readAssetBytes = await makePoolAssetReader(site.root, mediaMap);
-  const fontsByLang = isObj(mediaMap.baseTemplates?.fontsByLang) ? mediaMap.baseTemplates.fontsByLang : {};
-  const preferredLang = site.server === "jp" ? "ja" : "zh-Hant";
-  const language = fontsByLang[preferredLang] ? preferredLang
-    : fontsByLang.ja ? "ja"
-    : Object.keys(fontsByLang)[0] || entry.language || preferredLang;
-  const decodeJson = async (desc) => JSON.parse(await decodeEntry(desc, site.root, readAssetBytes));
-  if (!mediaMap.episodeFile || !mediaMap.baseTemplates?.sceneBase || !mediaMap.baseTemplates?.uiBase) {
-    throw new Error(`media-map ${site.server}/${entry.advId} is missing episodeFile or baseTemplates`);
-  }
-  const [episode, sceneBase, uiBase, stagePairs] = await Promise.all([
-    decodeJson(mediaMap.episodeFile),
-    decodeJson(mediaMap.baseTemplates.sceneBase),
-    decodeJson(mediaMap.baseTemplates.uiBase),
-    Promise.all(Object.entries(isObj(mediaMap.stages) ? mediaMap.stages : {}).map(async ([k, desc]) => [k, await decodeJson(desc)])),
-  ]);
-  const media = isObj(mediaMap.media) ? mediaMap.media : {};
-  const story = {
-    advId: typeof episode.advId === "number" ? episode.advId : mediaMap.advId,
-    episode: "episode.json",
-    scene: "scene.json",
-    ui: "ui/ui.json",
-    models: { ...(isObj(mediaMap.storyModels) ? mediaMap.storyModels : {}) },
-    audio: { ...(isObj(mediaMap.audioIndex) ? mediaMap.audioIndex : {}) },
-  };
-  for (const field of MEDIA_FIELDS) story[field] = media[field] ?? null;
-  const baseStages = isObj(sceneBase.stages) ? sceneBase.stages : {};
-  const scene = { ...sceneBase, stages: { ...baseStages, ...Object.fromEntries(stagePairs) } };
-  const chatStatus = isObj(mediaMap.chatStatusTextsByLang?.[language]) ? mediaMap.chatStatusTextsByLang[language] : {};
-  const uiDoc = { ...uiBase, chatStatusTexts: chatStatus };
-  const langDef = STORY_LANGUAGE_DEFS[language] ?? STORY_LANGUAGE_DEFS.ja;
-  const langDoc = {
-    format: "ournotes.story-language/1",
-    language,
-    mode: langDef.mode,
-    field: langDef.field,
-    lineSpacing: langDef.lineSpacing,
-    fonts: "open",
-    roles: {},
-  };
-  const files = { ...(isObj(mediaMap.commonMediaFiles) ? mediaMap.commonMediaFiles : {}) };
-  for (const key of ["episode.json", "story.json", "scene.json", "ui/ui.json", "ui/languages.json", "ui/fonts.json", "ui/simple/ui.json", "ui/simple/fonts.json"]) {
-    delete files[key];
-  }
-  const groupFiles = { ...(isObj(mediaMap.languageFilesByLang?.[language]) ? mediaMap.languageFilesByLang[language] : {}) };
-  if (fontsByLang[language]) groupFiles["ui/fonts.json"] = fontsByLang[language];
-  const virtualText = new Map([
-    ["episode.json", JSON.stringify(episode)],
-    ["story.json", JSON.stringify(story)],
-    ["scene.json", JSON.stringify(scene)],
-    ["ui/ui.json", JSON.stringify(uiDoc)],
-    ["ui/languages.json", JSON.stringify(langDoc)],
-  ]);
-  for (const key of virtualText.keys()) {
-    if (key.startsWith("ui/")) groupFiles[key] = { virtual: true };
-    else files[key] = { virtual: true };
-  }
-  const playbackMode = mediaMap.playbackMode ?? entry.playbackMode ?? 0;
-  let host;
-  if (playbackMode === 1 && isObj(mediaMap.overlay)) {
-    const overlay = mediaMap.overlay;
-    if (!files["host/host.json"] && overlay.hostDoc) files["host/host.json"] = overlay.hostDoc;
-    const simpleUi = overlay.simpleUiByLang?.[language] ?? overlay.simpleUiByLang?.ja ?? Object.values(overlay.simpleUiByLang || {})[0];
-    const simpleFonts = overlay.simpleFontsByLang?.[language] ?? overlay.simpleFontsByLang?.ja ?? Object.values(overlay.simpleFontsByLang || {})[0];
-    if (simpleUi) groupFiles["ui/simple/ui.json"] = simpleUi;
-    if (simpleFonts) groupFiles["ui/simple/fonts.json"] = simpleFonts;
-    host = { kind: overlay.hostKind ?? "afterlive", doc: "host/host.json", ui: "ui/simple/ui.json" };
-  }
-  const manifest = {
-    format: "ournotes.story-manifest/2",
-    advId: mediaMap.advId,
-    playbackMode,
-    language,
-    audio: Boolean(mediaMap.audio),
-    audioFormat: mediaMap.audio ? (mediaMap.audioFormat || "aac") : null,
-    models: { ...(isObj(mediaMap.models) ? mediaMap.models : {}) },
-    files,
-    languages: { [language]: { files: groupFiles } },
-    ...(host ? { host } : {}),
-  };
-  return { manifest, language, readAssetBytes, virtualText };
-}
-
-// The files a session may read. Character rows are stripped, so the model files (live2d/) are not needed; shaders are
-// only compiled with a GL context. Overlay episodes also read their host screen and the simple talk window.
-function wantedFiles(story, manifest) {
-  const wanted = new Set([
-    "story.json", story.episode, story.scene, story.ui,
-    "ui/fonts.json", "ui/languages.json",
-    story.frames, story.stills, story.effects, story.videos, story.chat, story.postEffects,
-    typeof story.talkWindows === "string" ? story.talkWindows : null,
-    typeof story.crilips === "string" ? story.crilips : null,
-    "ui/simple/ui.json", "ui/simple/fonts.json",
-    "host/host.json", "host/ui/ui.json",
-  ].filter(Boolean));
-  const host = manifest.host;
-  if (host && typeof host === "object") {
-    if (typeof host.doc === "string") wanted.add(host.doc);
-    if (typeof host.ui === "string") wanted.add(host.ui);
-  }
-  return wanted;
-}
-
-// Browser font assets (ui/fonts.json) construct a Canvas 2D rasterizer even when gl is null. Node has neither
-// OffscreenCanvas nor document, and this audit checks story structure and command support rather than glyph pixels.
-if (typeof globalThis.OffscreenCanvas === "undefined" && typeof globalThis.document === "undefined") {
-  const createAuditOffscreenCanvas = function AuditOffscreenCanvas(width, height) {
-    return {
-      width,
-      height,
-      getContext(kind) {
-        if (kind !== "2d") return null;
-        return {
-          font: "",
-          textBaseline: "alphabetic",
-          textAlign: "left",
-          fillStyle: "#fff",
-          measureText: () => ({
-            width: 0,
-            actualBoundingBoxLeft: 0,
-            actualBoundingBoxRight: 0,
-            actualBoundingBoxAscent: 0,
-            actualBoundingBoxDescent: 0,
-          }),
-          clearRect: () => {},
-          fillText: () => {},
-          getImageData: (_x, _y, w, h) => ({
-            width: w,
-            height: h,
-            data: new Uint8ClampedArray(Math.max(0, w) * Math.max(0, h) * 4),
-          }),
-        };
-      },
-    };
-  };
-  Object.defineProperty(globalThis, "OffscreenCanvas", {
-    value: createAuditOffscreenCanvas,
-    configurable: true,
-    writable: true,
-  });
-}
-
-async function auditStory({ site, entry, title }) {
-  let manifest, language, readAssetBytes = (rel) => fetchBytes(urlOf(site.root, rel)), text = new Map();
-  if (site.pool) {
-    let mediaMap = null;
-    try {
-      const candidate = await fetchJson(urlOf(site.root, `meta/media-maps/${site.server}/${entry.advId}.json`));
-      if (isObj(candidate) && candidate.format === STORY_MEDIA_MAP_FORMAT) mediaMap = candidate;
-    } catch (error) {
-      if (!/HTTP 404\b/.test(String(error?.message || error))) throw error;
-    }
-    if (mediaMap) {
-      const assembled = await assemblePoolMediaMap({ site, entry, mediaMap });
-      manifest = assembled.manifest;
-      language = assembled.language;
-      readAssetBytes = assembled.readAssetBytes;
-      text = assembled.virtualText;
-    } else {
-      manifest = await fetchJson(urlOf(site.root, entry.manifest));
-      language = manifest.language || entry.language || "ja";
-    }
-  } else {
-    manifest = (await fetchStoryManifest(urlOf(site.root, entry.manifest), { fetch: fetchResponse })).manifest;
-    language = manifest.language || entry.language || "ja";
-  }
-  if (!isObj(manifest) || (Number.isSafeInteger(manifest.advId) && manifest.advId !== entry.advId)) {
-    throw new Error(`the manifest names story ${manifest?.advId}, the index ${entry.advId}`);
-  }
-  const group = manifest.languages?.[language];
-  if (!group) throw new Error(`no language ${language} in the manifest (${Object.keys(manifest.languages || {}).join(", ")})`);
-  const files = { ...manifest.files, ...group.files };
-  const decode = async (p) => (files[p] && !files[p].virtual ? decodeEntry(files[p], site.root, readAssetBytes) : null);
-  const bytes = new Map();
-  const readText = async (p) => {
-    if (!files[p]) return null;
-    if (!text.has(p)) {
-      const content = await decode(p);
-      if (content !== null) text.set(p, content);
-    }
-    return text.get(p) ?? null;
-  };
-  const readBytes = async (p) => {
-    if (!files[p] || files[p].parts || files[p].virtual) return null;
-    if (!bytes.has(p)) bytes.set(p, await readAssetBytes(files[p].asset));
-    return bytes.get(p);
-  };
-
-  const storyText = await readText("story.json");
-  if (storyText === null) throw new Error("story.json is not in the manifest");
-  const story = JSON.parse(storyText);
-  const wanted = wantedFiles(story, manifest);
-  await Promise.all([...wanted].map(readText));
-
-  // Mode B closure gate: S3 motion-prefab coverage and Overlay ui/simple + host closure. Runs automatically for
-  // manifests carrying neededMotions; full checks for all models/Overlay hosts run with --verify-mode-b-closure.
-  const neededMotionsRaw = manifest.neededMotions ?? manifest.mediaMap?.neededMotions ?? manifest.s3?.neededMotions;
-  const neededMotions = Array.isArray(neededMotionsRaw)
-    ? [...new Set(neededMotionsRaw.filter((n) => typeof n === "string" && n))]
-    : [];
-  const playbackMode = manifest.playbackMode ?? manifest.story?.playbackMode ?? story.playbackMode ?? entry.playbackMode;
-  if (verifyModeBClosure && playbackMode === 1) {
-    await verifyOverlayModeBClosure({ files, manifest, text, readText, advId: entry.advId });
-  }
-  if (neededMotions.length || verifyModeBClosure) {
-    await verifyS3MotionModeBClosure({ manifest, root: site.root, neededMotions, advId: entry.advId });
-  }
-
-  // An Overlay episode with a home spot host loads its spot scene, room mesh and room shaders; the first Spine skeleton
-  // is read for its format even without a Spine runtime (the runtime is absent in the audit, so no atlas is loaded).
-  const hostText = text.get("host/host.json");
-  const host = hostText ? JSON.parse(hostText) : null;
-  if (host && host.kind === "home" && host.home) {
-    const home = host.home;
-    const extra = new Set();
-    if (typeof home.spot === "string") extra.add(home.spot);
-    if (home.shaders && typeof home.shaders.index === "string") {
-      extra.add(home.shaders.index);
-      for (const p of Object.keys(files)) {
-        if (p.startsWith("host/shaders/") && p.endsWith(".json") && !p.includes("/gles3/")) extra.add(p);
-      }
-    }
-    await Promise.all([...extra].map(readText));
-    const spotText = typeof home.spot === "string" ? text.get(home.spot) : null;
-    if (spotText) {
-      const spot = JSON.parse(spotText);
-      const first = (spot.spineCharacters || []).find((c) => c.skeletonData && c.animation && c.world);
-      const rec = first && (spot.skeletons || []).find((r) => r.name === first.skeletonData);
-      if (rec && typeof rec.skeleton === "string") {
-        const file = `${home.spot.slice(0, home.spot.lastIndexOf("/") + 1)}spine/${rec.skeleton}`;
-        if (/\.json$/i.test(file)) await readText(file);
-        else await readBytes(file);
-      }
-    }
-    if (typeof home.room === "string") await readBytes(home.room);
-  }
-
-  // The voice cue sheets the episode's cuesheets name (the silent audio path still reads them).
-  const episodeText = text.get(story.episode);
-  if (episodeText) {
-    const episode = JSON.parse(episodeText);
-    const cues = Object.values(episode.cuesheets || {})
-      .map((sheet) => sheet?._cueSheetName)
-      .filter((name) => typeof name === "string" && name)
-      .map((name) => `audio/${name}/cues.json`)
-      .filter((p) => files[p] && !text.has(p));
-    await Promise.all(cues.map(readText));
-  }
-
-  const info = { ...manifest, loadedLanguage: language };
-  const store = new AssetStore({ text, bytes, info });
-  const episodePath = story.episode;
-  const wrapped = {
+function wrapStoreWithoutModels(store) {
+  const cache = new Map();
+  return {
     info: store.info,
     has: (p) => store.has(p),
     text: (p) => store.text(p),
@@ -806,35 +271,43 @@ async function auditStory({ site, entry, title }) {
     arrayBuffer: (p) => store.arrayBuffer(p),
     json: (p) => {
       const document = store.json(p);
-      if (p === episodePath && document && Array.isArray(document.commands)) {
-        // Character rows create Live2D models; the audit has no Cubism Core. Everything else is still checked.
-        document.commands = document.commands.filter((command) => command && command.cmd !== "Character");
-        const settings = document.master && document.master._playerSettings;
-        if (settings) {
-          for (const key of ["_initializeEpisodes", "_finalizeEpisodes"]) {
-            if (Array.isArray(settings[key])) settings[key] = settings[key].filter((command) => command && command.cmd !== "Character");
-          }
-        }
+      if (document && Array.isArray(document.commands)) {
+        if (!cache.has(document)) cache.set(document, stripCharacterCommands(document));
+        return cache.get(document);
       }
       return document;
     },
   };
+}
+
+async function auditStory({ site, entry }) {
+  const source = site.pool && !site.root.startsWith("file:")
+    ? { pool: site.root, region: site.server, advId: entry.advId }
+    : urlOf(site.root, entry.manifest);
+  const store = await loadStoryStore(source, { lang: entry.language || "ja", fetch: fetchResponse });
+  const wrapped = wrapStoreWithoutModels(store);
   const session = await StorySession.create(null, wrapped, { sound: false, voice: false, autoplay: false, seed: 1 });
   await session.dispose();
+}
+
+async function readIndex(site) {
+  if (!site.pool) return (await fetchResponse(urlOf(site.root, "stories.json"))).json();
+  if (!site.root.startsWith("file:")) return fetchStoryIndex(site.root, { region: site.server, fetch: fetchResponse });
+  // The public pool API requires an HTTP origin; read only the requested local region's ready index.
+  return fetchStoryIndex("https://fixture.invalid/", {
+    region: site.server,
+    fetch: () => fetchResponse(urlOf(site.root, `meta/pool-ready-${site.server}.json`)),
+  });
 }
 
 const selected = [];
 const seenAdvIds = new Set();
 let skippedDuplicates = 0;
 for (const site of sites) {
-  const indexFile = site.pool ? `meta/pool-ready-${site.server}.json` : "stories.json";
-  const index = await fetchJson(urlOf(site.root, indexFile));
-  const entries = Array.isArray(index.stories) ? index.stories : [];
-  for (const rawEntry of entries) {
-    if (!Number.isSafeInteger(rawEntry.advId) || rawEntry.advId <= 0) continue;
-    const entry = site.pool
-      ? { ...rawEntry, manifest: `meta/manifests/${site.server}/${rawEntry.advId}.json` }
-      : rawEntry;
+  const index = await readIndex(site);
+  if (!Array.isArray(index.stories)) throw new Error(`Invalid story index at ${site.root}`);
+  for (const entry of index.stories) {
+    if (!Number.isSafeInteger(entry.advId) || entry.advId <= 0) continue;
     if (typeof entry.manifest !== "string") continue;
     // Match src/lib/story/player-data.ts mergeStorySiteEntries: production always plays the first matching site
     // entry (tw ahead of jp), so shadowed jp entries are skipped while any JP-only episode is still audited.
@@ -866,6 +339,7 @@ if (unknown.length) {
 // `--new` selects the entries whose fingerprint changed; without a baseline (the first run, or an evicted cache) it
 // audits every selected story.
 const baselinePath = path.join(cacheDir, "index.json");
+const baselineKey = (site) => `${site.server}:${site.root}`;
 const fingerprint = (entry) => JSON.stringify([entry.manifest, entry.playbackMode ?? 0, entry.size ?? null]);
 let baseline = null;
 if (useCache) {
@@ -883,7 +357,7 @@ if (newOnly) {
     if (!quiet) console.log("no audit baseline yet: auditing every selected story");
   } else {
     const before = selected.length;
-    candidates = selected.filter(({ site, entry }) => baseline.sites?.[site.root]?.[entry.advId] !== fingerprint(entry));
+    candidates = selected.filter(({ site, entry }) => baseline.sites?.[baselineKey(site)]?.[entry.advId] !== fingerprint(entry));
     if (!quiet) console.log(`new or changed: ${candidates.length} of ${before}`);
   }
 }
@@ -987,7 +461,7 @@ if (useCache) {
     if (!result.ok) continue;
     const item = byKey.get(`${result.site}:${result.advId}`);
     if (!item) continue;
-    (next.sites[item.site.root] ??= {})[result.advId] = fingerprint(item.entry);
+    (next.sites[baselineKey(item.site)] ??= {})[result.advId] = fingerprint(item.entry);
   }
   next.generatedAt = new Date().toISOString();
   try {

@@ -2,11 +2,11 @@
 
 import SiriusLoader from "@/components/shared/SiriusLoader";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
-import type { AssetStore, ModelPlayer } from "ournotes-player/live2d";
+import type { ModelPlayer } from "ournotes-player/live2d";
 import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
 import { t } from "@/i18n";
-import { getLive2DModelAssetBase, getLive2DModelMotionFetch, loadCubismCore, loadLive2DModelAssets } from "@/lib/live2d/client";
+import { getLive2DModelAssetBase, getLive2DModelFileFetch, loadCubismCore } from "@/lib/live2d/client";
 import { IDENTITY_VIEW, MAX_ZOOM, attachLive2DView, clampView, toNdc, zoomAbout, type Live2DView } from "@/lib/live2d/view";
 import { formatBytes } from "@/lib/format/bytes";
 
@@ -16,6 +16,13 @@ type StageStatus =
   | { kind: "ready" }
   | { kind: "unsupported" }
   | { kind: "error"; detail: string };
+
+function modelStorageSource(manifestUrl: string): { site: string; modelId: string } {
+  const site = getLive2DModelAssetBase(manifestUrl);
+  const match = /\/models\/([a-z0-9_]+)\.json$/.exec(new URL(manifestUrl).pathname);
+  if (!match) throw new Error("Live2D model manifest must be a models/<id>.json URL");
+  return { site, modelId: match[1]! };
+}
 
 interface Live2DStageProps {
   locale: AppLocale;
@@ -47,23 +54,23 @@ export default function Live2DStage({ locale, manifestUrl, onReady }: Live2DStag
     };
     setStatus({ kind: "booting" });
     loadCubismCore(assetConfig.cubismCore)
-      .then(() => {
+      .then(async () => {
         if (controller.signal.aborted) return null;
         setStatus({ kind: "loading", loaded: 0, total: 0 });
-        return loadLive2DModelAssets(manifestUrl, controller.signal, (loaded, total) => {
-          if (!controller.signal.aborted) setStatus({ kind: "loading", loaded, total });
-        });
-      })
-      .then(async (assets: AssetStore | null) => {
-        if (!assets || controller.signal.aborted) return null;
+        const source = modelStorageSource(manifestUrl);
+        const fetcher = getLive2DModelFileFetch();
         const { ModelPlayer } = await import("ournotes-player/live2d");
         if (controller.signal.aborted) return null;
         return ModelPlayer.create(host, {
-          assets,
+          ...source,
           signal: controller.signal,
+          fetch: fetcher,
+          on: {
+            progress: (event: CustomEvent<{ loaded: number; total: number }>) => {
+              if (!controller.signal.aborted) setStatus({ kind: "loading", loaded: event.detail.loaded, total: event.detail.total });
+            },
+          },
           pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          motionBase: getLive2DModelAssetBase(manifestUrl),
-          motionFetch: getLive2DModelMotionFetch(),
         });
       })
       .then((created) => {

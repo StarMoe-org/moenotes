@@ -104,9 +104,7 @@ describe("nnnotes card fixture bindings", () => {
   test("does not silently keep initial keys when catalogs or resources are missing", () => {
     expect(() => createNativeCardFixture(square(), { member, leader: false })).toThrow("missing catalog mapping");
     expect(() => createNativeCardFixture(square(), { member: { ...member, rarity: 999 }, leader: false, catalogs })).toThrow("key 999");
-    const pack = square();
-    delete (pack.resources.textures as Record<string, unknown>).atlas;
-    expect(() => createNativeCardFixture(pack, { member, leader: false, catalogs })).toThrow("texture resource");
+    expect(() => createNativeCardFixture(square(), { member: { ...member, cardType: 99 }, leader: false, catalogs })).toThrow("key 99");
   });
 
   test("rejects malformed packs, unresolved references and missing card image assets", () => {

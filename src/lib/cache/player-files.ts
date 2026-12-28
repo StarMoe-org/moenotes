@@ -2,7 +2,7 @@ import { assetConfig } from "@/config/assets";
 import { cacheConfig } from "@/config/cache";
 import type { AssetCacheStats } from "@/lib/cache/asset-cache";
 import { ByteLruCache } from "@/lib/cache/byte-lru";
-import { verifyCasBodyForRequest, type CasAssetInfo, parseCasAssetRel } from "@/lib/cache/cas-bytes";
+import { sha256Hex, verifyCasBodyForRequest, type CasAssetInfo, parseCasAssetRel } from "@/lib/cache/cas-bytes";
 import { getNativeFetch, isAssetCacheBypassed } from "@/lib/cache/cached-fetch";
 import { pastEdgeCache } from "@/lib/cache/edge-retry";
 import {
@@ -67,6 +67,7 @@ const STORY_FILE_KINDS: ReadonlyArray<readonly [RegExp, PlayerFileKind]> = [
 const LEGACY_KINDS: Readonly<Record<string, PlayerFileKind>> = { story: "story", live2d: "live2d", chart: "chart" };
 
 const CONTENT_ADDRESSED_NAME = /^[0-9a-f]{64}(?:\.[a-z0-9]+)+$/;
+const PACK_PATH = /\/packs\/([0-9a-f]{64})\.pack$/;
 const CAS_STORAGE_PREFIX = "cas:assets/";
 const MAX_TRACKED_ASSETS = 24_000;
 const PLAYER_MEM_MAX_BYTES = 96 * 1024 * 1024;
@@ -156,7 +157,7 @@ export function getPlayerFileMemoryStats(): { entries: number; bytes: number } {
 }
 
 /**
- * A fetch function for a player: GET requests of content-addressed `assets/` files are answered from the shared
+ * A fetch function for a player: GET requests of content-addressed `assets/` files and verified `packs/` archives are answered from the shared
  * memory LRU or IndexedDB cache and otherwise fetched once (coalesced) and kept. Everything else passes through.
  */
 export function createPlayerFileFetch(fallback: PlayerFileKind, options: PlayerFileFetchOptions = {}): typeof globalThis.fetch {
@@ -246,6 +247,11 @@ function getOrLoadPlayerFile(
     }
     const contentType = normalizeContentType(response.headers.get("content-type") ?? blob.type);
     if (contentType === "text/html") return { ok: true, blob, contentType };
+
+    const packHash = PACK_PATH.exec(urlKey)?.[1];
+    if (packHash && (blob.size > 64 * 1024 * 1024 || await sha256Hex(new Uint8Array(await blob.arrayBuffer())) !== packHash)) {
+      return { ok: true, blob, contentType };
+    }
 
     const info: PlayerFileInfo = {
       key: storageKey,
@@ -393,8 +399,12 @@ export function getPlayerFileKey(url: string, base = pageBase()): string | null 
   }
   if (parsed.search) return null;
   const href = `${parsed.origin}${parsed.pathname}`;
-  const root = siteAssetRoots(base).find((prefix) => href.startsWith(prefix));
-  if (root && CONTENT_ADDRESSED_NAME.test(href.slice(root.length))) return href;
+  for (const root of siteRoots(base)) {
+    if (!href.startsWith(root)) continue;
+    const relative = href.slice(root.length);
+    if (relative.startsWith("assets/") && CONTENT_ADDRESSED_NAME.test(relative.slice(7))) return href;
+    if (relative.startsWith("packs/") && PACK_PATH.exec(href)?.index === root.length - 1) return href;
+  }
   const live2DProxyAsset = parsed.pathname.match(/^\/api\/v1\/live2d\/(?:tw|jp|kr|en)\/(?:chart|story)\/models\/[a-z0-9_]+\/assets\/([^/]+)$/)?.[1];
   return live2DProxyAsset && CONTENT_ADDRESSED_NAME.test(live2DProxyAsset) ? href : null;
 }
@@ -885,10 +895,6 @@ function siteRoots(base: string | undefined): string[] {
     }
   }
   return roots;
-}
-
-function siteAssetRoots(base: string | undefined): string[] {
-  return siteRoots(base).map((root) => `${root}assets/`);
 }
 
 function listedAssets(file: unknown): string[] {

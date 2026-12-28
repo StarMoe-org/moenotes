@@ -2,7 +2,7 @@ import type { GameServer } from "@/config/servers";
 import type { UIPack } from "ournotes-player/ui";
 import type { NativeCardCatalog, NativeSpriteGeometry } from "./card-fixture";
 import { fetchNativeUiResource } from "./client";
-import { withWebsiteUiFont } from "./website-font";
+import { buildNativeUiPack, type LegacyPrefabPack } from "./adapter";
 
 export type NativeUiEntry = "formationSlot" | "memberSquare" | "supportSquare" | "formationGroup";
 interface FileRecord { file?: string; sha256: string; size: number; mime: string }
@@ -136,31 +136,19 @@ export function loadNativeUiLibrary(url: string, region: GameServer): Promise<Na
       manifest.layout.sourceCamera.file, ...Object.values(manifest.entries).map(entry => entry.file)]);
     await Promise.all([...documents].map(fetchFile));
     const json = (path: string) => JSON.parse(new TextDecoder().decode(bytes.get(path)));
-    const packs = new Map<NativeUiEntry, UIPack>();
+    const rawPacks = new Map<NativeUiEntry, LegacyPrefabPack>();
     for (const [name, entry] of Object.entries(manifest.entries)) {
-      const pack = json(entry.file) as UIPack;
-      if (!Array.isArray(pack.document?.nodes) || !pack.resources) throw new Error("UI prefab has no serialized nodes");
-      packs.set(name as NativeUiEntry, withWebsiteUiFont(pack));
+      const raw = json(entry.file) as LegacyPrefabPack;
+      if (!Array.isArray(raw.document?.nodes) || !raw.resources) throw new Error("UI prefab has no serialized nodes");
+      rawPacks.set(name as NativeUiEntry, raw);
     }
-    // Text no longer needs native TTF/SDF files. Shared Sprite/RawImage textures still do.
-    const textures = new Set([...packs.values()].flatMap(pack => Object.values(pack.resources.textures ?? {})));
-    await Promise.all([...textures].map(fetchFile));
-    const blobs = new Map<string, string>();
-    for (const [path, data] of bytes) if (manifest.files[path]!.mime !== "application/json") {
-      blobs.set(path, URL.createObjectURL(new Blob([data], { type: manifest.files[path]!.mime })));
-    }
-    const resolve = (path: string): string => {
+    const fetchVerifiedFile = async (path: string): Promise<ArrayBuffer> => {
       const relative = new URL(path, base).href.slice(base.length);
-      const pinned = blobs.get(relative);
-      if (pinned) return pinned;
-      if (!bytes.has(relative)) throw new Error(`UI resource is outside the verified closure: ${path}`);
-      const document = json(relative);
-      if (typeof document.texture === "string") document.texture = resolve(new URL(document.texture, document.textureBase === "metrics" ? new URL(relative, base) : base).href);
-      const result = URL.createObjectURL(new Blob([JSON.stringify(document)], { type: "application/json" }));
-      blobs.set(relative, result);
-      return result;
+      await fetchFile(relative);
+      const data = bytes.get(relative);
+      if (!data) throw new Error(`UI resource content differs: ${relative}`);
+      return data.slice(0);
     };
-    for (const pack of packs.values()) pack.resources.textures = Object.fromEntries(Object.entries(pack.resources.textures ?? {}).map(([id, path]) => [id, resolve(path)]));
     const binding = json(manifest.bindingSources.file) as { catalogs: Record<string, unknown> };
     if (!binding.catalogs) throw new Error("UI binding catalogs are missing");
     const catalogs = Object.values(binding.catalogs);
@@ -173,7 +161,7 @@ export function loadNativeUiLibrary(url: string, region: GameServer): Promise<Na
     for (const key of Object.keys(manifest.spriteBitmaps ?? {})) {
       if (!Object.hasOwn(sprites.sprites, key) || !sprites.sprites[key]?.geometry) throw new Error(`Sprite bitmap has no source geometry: ${key}`);
     }
-    const cameraSource = manifest.layout.sourceCamera, cameraPack = json(cameraSource.file) as UIPack;
+    const cameraSource = manifest.layout.sourceCamera, cameraPack = json(cameraSource.file) as LegacyPrefabPack;
     const component = (path: string, name: string): Record<string, unknown> => {
       const nodes = cameraPack.document?.nodes?.filter(node => node.path === path);
       const components = nodes?.length === 1 && Array.isArray(nodes[0]?.components)
@@ -185,7 +173,31 @@ export function loadNativeUiLibrary(url: string, region: GameServer): Promise<Na
     const resolution = scaler.m_ReferenceResolution as { x: number; y: number } | undefined;
     if (!resolution || resolution.x !== cameraSource.referenceViewport?.[0] || resolution.y !== cameraSource.referenceViewport?.[1]) throw new Error("Camera reference resolution differs from its CanvasScaler");
     const camera = { camera: component(cameraSource.cameraPath, "Camera"), canvas: component(cameraSource.canvasPath, "Canvas"), referenceViewport: cameraSource.referenceViewport };
-    return { manifest, pack: (entry: NativeUiEntry) => structuredClone(packs.get(entry)!), catalogs: catalogs as NativeCardCatalog[], spriteGeometries: sprites.sprites, camera, assetBase: base,
+    const packs = new Map<NativeUiEntry, UIPack>();
+    for (const [name, raw] of rawPacks) {
+      packs.set(name, buildNativeUiPack(raw, { fetchVerifiedFile, assetBase: base, catalogs: binding.catalogs }));
+    }
+    // Prefetch shared sprite/RawImage textures (never font metrics or font-only atlases); pack.image reuses the cache.
+    const fontTextures = new Set<string>();
+    for (const raw of rawPacks.values()) {
+      for (const node of raw.document.nodes) for (const c of node.components) {
+        if ((c.class ?? c.type) === "TextMeshProUGUI") fontTextures.add(JSON.stringify(c.m_fontAsset ?? ""));
+      }
+    }
+    void fontTextures;
+    const neededTexPaths = new Set<string>();
+    for (const raw of rawPacks.values()) for (const node of raw.document.nodes) for (const c of node.components) { if ((c.class ?? c.type) === 'RawImage') { const tr = (c.m_Texture as { textureRef?: string } | undefined)?.textureRef; if (tr && raw.resources.textures?.[tr]) neededTexPaths.add(raw.resources.textures[tr]); } }
+    for (const raw of rawPacks.values()) {
+      const sprites = raw.resources.sprites ?? {};
+      for (const srec of Object.values(sprites)) {
+        const texPath = typeof srec.textureRef === "string" ? raw.resources.textures?.[srec.textureRef] : undefined;
+        if (texPath) {
+          neededTexPaths.add(texPath);
+        }
+      }
+    }
+    await Promise.all([...neededTexPaths].map(fetchFile));
+    return { manifest, pack: (entry: NativeUiEntry) => packs.get(entry)!.clone(), catalogs: catalogs as NativeCardCatalog[], spriteGeometries: sprites.sprites, camera, assetBase: base,
       spriteUrl: createNativeSpriteLoader(manifest.dynamicSprites ?? manifest.spriteBitmaps ?? {}, base, manifest.spriteBitmaps !== undefined) };
   })().catch(error => { libraries.delete(key); throw error; }));
   return libraries.get(key)!;

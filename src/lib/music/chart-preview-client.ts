@@ -19,10 +19,10 @@ const SCENE_PATH = "livescene/scene.json";
  * inline scene text.
  */
 export async function loadChartAssets(manifestUrl: string, signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<AssetStore> {
-  const { AssetStore } = await import("ournotes-player");
+  const { AssetStore, loadLiveStore } = await import("ournotes-player");
   const packSession = await createChartPackFetchForChart(manifestUrl, chartFileFetch, { signal });
   try {
-    const store = await AssetStore.fromManifest(manifestUrl, { signal, onProgress, fetch: packSession.fetch });
+    const store = await loadLiveStore(manifestUrl, { signal, onProgress, fetch: packSession.fetch });
 
     const sceneCandidates = new Set<string>([SCENE_PATH]);
     if (store.has("live.json")) {
