@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 90
     env:
       # The same roots the audit reads; the script falls back to the built-in bucket when these are empty.
+      PUBLIC_ASSET_POOL_CDN: ${{ vars.PUBLIC_ASSET_POOL_CDN }}
       PUBLIC_ASSET_RELEASE_ROOT: ${{ vars.PUBLIC_ASSET_RELEASE_ROOT }}
       PUBLIC_STORY_SITE: ${{ vars.PUBLIC_STORY_SITE }}
       PUBLIC_STORY_SITE_JP: ${{ vars.PUBLIC_STORY_SITE_JP }}
@@ -60,14 +61,19 @@ jobs:
       - name: Hash the story indexes
         id: story-index
         run: |
-          if [[ -n "$PUBLIC_ASSET_RELEASE_ROOT" ]]; then
-            tw="${PUBLIC_ASSET_RELEASE_ROOT%/}"
-            jp="$tw/jp"
+          if [[ -n "$PUBLIC_ASSET_POOL_CDN" ]]; then
+            pool="${PUBLIC_ASSET_POOL_CDN%/}/story-pool"
+            hash="$( { curl -fsSL --max-time 30 --retry 2 "$pool/meta/pool-ready-tw.json"; curl -fsSL --max-time 30 --retry 2 "$pool/meta/pool-ready-jp.json"; } | sha256sum | cut -d' ' -f1 )"
           else
-            tw="${PUBLIC_STORY_SITE:-https://storage.bdon.moe/moenotes}"
-            jp="${PUBLIC_STORY_SITE_JP:-https://storage.bdon.moe/moenotes/jp}"
+            if [[ -n "$PUBLIC_ASSET_RELEASE_ROOT" ]]; then
+              tw="${PUBLIC_ASSET_RELEASE_ROOT%/}"
+              jp="$tw/jp"
+            else
+              tw="${PUBLIC_STORY_SITE:-https://storage.bdon.moe/moenotes}"
+              jp="${PUBLIC_STORY_SITE_JP:-https://storage.bdon.moe/moenotes/jp}"
+            fi
+            hash="$( { curl -fsSL --max-time 30 --retry 2 "$tw/stories.json"; curl -fsSL --max-time 30 --retry 2 "$jp/stories.json"; } | sha256sum | cut -d' ' -f1 )"
           fi
-          hash="$( { curl -fsSL --max-time 30 --retry 2 "$tw/stories.json"; curl -fsSL --max-time 30 --retry 2 "$jp/stories.json"; } | sha256sum | cut -d' ' -f1 )"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Restore the downloaded story assets
         uses: actions/cache@v6

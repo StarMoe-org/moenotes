@@ -367,17 +367,266 @@ async function verifyS3MotionModeBClosure({ manifest, root, neededMotions, advId
   }
 }
 
+const MNPK_MAGIC = "MNPK0001";
+const MNPK_FORMAT = "moenotes.static-pack/1";
+const MAX_HEADER_PADDED_LEN = 8 * 1024 * 1024;
+const POOL_PACK_PATH = /^packs\/[0-9a-f]{64}\.pack$/;
+const STORY_MEDIA_MAP_FORMAT = "moenotes.story-media-map/1";
+const STORY_LANGUAGE_DEFS = {
+  ja: { mode: 0, field: "japanese", lineSpacing: 0 },
+  en: { mode: 1, field: "english", lineSpacing: -100 },
+  "zh-Hant": { mode: 2, field: "traditionalChinese", lineSpacing: 5 },
+  "zh-Hans": { mode: 3, field: "simplifiedChinese", lineSpacing: 5 },
+  ko: { mode: 4, field: "korean", lineSpacing: 5 },
+};
+const MEDIA_FIELDS = ["frames", "effects", "postEffects", "stills", "talkWindows", "chat", "videos", "crilips"];
+const packCache = new Map();
+const packInflight = new Map();
+const packIndexCache = new Map();
+const packIndexInflight = new Map();
+
+function parseMnpkIndexJson(headerBytes, totalByteLength, url) {
+  if (headerBytes.byteLength < 16 || headerBytes.subarray(0, 8).toString("ascii") !== MNPK_MAGIC) {
+    throw new Error(`${url}: invalid MNPK magic`);
+  }
+  const headerPaddedLen = headerBytes.readUInt32LE(8);
+  const entryCount = headerBytes.readUInt32LE(12);
+  const dataBase = 16 + headerPaddedLen;
+  if (headerPaddedLen < 64 || headerPaddedLen > MAX_HEADER_PADDED_LEN || headerPaddedLen % 4 !== 0 || dataBase > totalByteLength || dataBase > headerBytes.byteLength || entryCount < 1) {
+    throw new Error(`${url}: invalid MNPK header bounds`);
+  }
+  const header = JSON.parse(headerBytes.subarray(16, dataBase).toString("utf8"));
+  if (!isObj(header) || header.format !== MNPK_FORMAT || !isObj(header.entries)) {
+    throw new Error(`${url}: invalid MNPK header schema`);
+  }
+  const entries = new Map();
+  const payloadLength = totalByteLength - dataBase;
+  for (const [key, span] of Object.entries(header.entries)) {
+    if (!Array.isArray(span) || span.length !== 2) throw new Error(`${url}: invalid MNPK span for ${key}`);
+    const [offset, length] = span;
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0 || offset > payloadLength || length > payloadLength - offset) {
+      throw new Error(`${url}: out-of-bounds MNPK entry ${key}`);
+    }
+    entries.set(key, [offset, length]);
+  }
+  if (entries.size !== entryCount) throw new Error(`${url}: MNPK entryCount mismatch`);
+  return { dataBase, entries };
+}
+
+async function fetchRange(url, start, endInclusive) {
+  let last;
+  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: { Range: `bytes=${start}-${endInclusive}` },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (response.status !== 206 && response.status !== 200) throw new Error(`HTTP ${response.status}`);
+      const buf = Buffer.from(await response.arrayBuffer());
+      const expected = endInclusive - start + 1;
+      if (response.status === 200) {
+        if (buf.byteLength <= endInclusive) throw new Error(`short full response for range: ${buf.byteLength} <= ${endInclusive}`);
+        return buf.subarray(start, endInclusive + 1);
+      }
+      if (buf.byteLength !== expected) throw new Error(`short range read: ${buf.byteLength} != ${expected}`);
+      return buf;
+    } catch (error) {
+      last = error;
+      if (attempt < FETCH_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+    }
+  }
+  throw new Error(`${url} [${start}-${endInclusive}]: ${last?.message || last}`);
+}
+
+async function loadAuditPackIndex(root, item) {
+  const url = urlOf(root, item.path);
+  if (packIndexCache.has(url)) return packIndexCache.get(url);
+  if (packIndexInflight.has(url)) return packIndexInflight.get(url);
+  const promise = (async () => {
+    const prefix = await fetchRange(url, 0, 15);
+    if (prefix.byteLength < 16 || prefix.subarray(0, 8).toString("ascii") !== MNPK_MAGIC) {
+      throw new Error(`${url}: invalid MNPK magic`);
+    }
+    const headerPaddedLen = prefix.readUInt32LE(8);
+    const totalLength = Number.isSafeInteger(item.size) ? item.size : Number.MAX_SAFE_INTEGER;
+    if (headerPaddedLen < 64 || headerPaddedLen > MAX_HEADER_PADDED_LEN || headerPaddedLen % 4 !== 0 || 16 + headerPaddedLen > totalLength) {
+      throw new Error(`${url}: invalid MNPK headerPaddedLen ${headerPaddedLen}`);
+    }
+    const jsonBytes = await fetchRange(url, 16, 16 + headerPaddedLen - 1);
+    const headerBytes = Buffer.concat([prefix, jsonBytes]);
+    const index = { url, ...parseMnpkIndexJson(headerBytes, totalLength, url) };
+    packIndexCache.set(url, index);
+    return index;
+  })().finally(() => packIndexInflight.delete(url));
+  packIndexInflight.set(url, promise);
+  return promise;
+}
+
+async function loadAuditPack(root, item) {
+  const url = urlOf(root, item.path);
+  if (packCache.has(url)) return packCache.get(url);
+  if (packInflight.has(url)) return packInflight.get(url);
+  const promise = (async () => {
+    const raw = await fetchBytes(url);
+    if (Number.isSafeInteger(item.size) && raw.byteLength !== item.size) {
+      throw new Error(`${url}: pack size ${raw.byteLength} != expected ${item.size}`);
+    }
+    if (typeof item.sha256 === "string" && item.sha256) {
+      const actual = crypto.createHash("sha256").update(raw).digest("hex");
+      if (actual !== item.sha256) throw new Error(`${url}: pack SHA-256 ${actual} != expected ${item.sha256}`);
+    }
+    const parsed = { buffer: raw, ...parseMnpkIndexJson(raw, raw.byteLength, url) };
+    packCache.set(url, parsed);
+    return parsed;
+  })().finally(() => packInflight.delete(url));
+  packInflight.set(url, promise);
+  return promise;
+}
+
+function inflateIfGzip(bytes, key = "") {
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && /\.(?:json|glsl|txt|gz)$/i.test(key)) {
+    return zlib.gunzipSync(bytes);
+  }
+  return bytes;
+}
+
+async function makePoolAssetReader(root, mediaMap) {
+  const allItems = Array.isArray(mediaMap.packs?.items)
+    ? mediaMap.packs.items.filter((item) => isObj(item) && typeof item.path === "string" && POOL_PACK_PATH.test(item.path))
+    : [];
+  const fullItems = allItems.filter((item) => item.kind === "template" || item.kind === "shared");
+  const rangeByKey = new Map();
+  for (const item of allItems) {
+    if (item.kind !== "story" || !Array.isArray(item.provides)) continue;
+    for (const key of item.provides) {
+      if (typeof key === "string" && !rangeByKey.has(key)) rangeByKey.set(key, item);
+    }
+  }
+  const byKey = new Map();
+  if (fullItems.length) {
+    const loaded = await Promise.all(fullItems.map((item) => loadAuditPack(root, item)));
+    for (const pack of loaded) {
+      for (const key of pack.entries.keys()) {
+        if (!byKey.has(key)) byKey.set(key, pack);
+      }
+    }
+  }
+  return async (rel) => {
+    const pack = byKey.get(rel);
+    if (pack) {
+      const [offset, length] = pack.entries.get(rel);
+      const start = pack.dataBase + offset;
+      return inflateIfGzip(pack.buffer.subarray(start, start + length), rel);
+    }
+    const rangeItem = rangeByKey.get(rel);
+    if (rangeItem) {
+      const index = await loadAuditPackIndex(root, rangeItem);
+      const span = index.entries.get(rel);
+      if (span) {
+        const [offset, length] = span;
+        const start = index.dataBase + offset;
+        return inflateIfGzip(await fetchRange(index.url, start, start + length - 1), rel);
+      }
+    }
+    return inflateIfGzip(await fetchBytes(urlOf(root, rel)), rel);
+  };
+}
+
 // A manifest file entry: a plain asset, or the parts of a large JSON file (`{parts: [[key, asset], ...]}`), rebuilt as
 // the player's AssetStore.fromManifest does.
-async function decodeEntry(entry, root) {
+async function decodeEntry(entry, root, readAssetBytes = (rel) => fetchBytes(urlOf(root, rel))) {
   if (entry.parts) {
     const parts = await Promise.all(entry.parts.map(async ([key, asset]) => {
-      const text = (await fetchBytes(urlOf(root, asset))).toString("utf8");
+      const text = (await readAssetBytes(asset)).toString("utf8");
       return `${JSON.stringify(key)}:${text}`;
     }));
     return `{${parts.join(",")}}`;
   }
-  return (await fetchBytes(urlOf(root, entry.asset))).toString("utf8");
+  return (await readAssetBytes(entry.asset)).toString("utf8");
+}
+
+async function assemblePoolMediaMap({ site, entry, mediaMap }) {
+  const readAssetBytes = await makePoolAssetReader(site.root, mediaMap);
+  const fontsByLang = isObj(mediaMap.baseTemplates?.fontsByLang) ? mediaMap.baseTemplates.fontsByLang : {};
+  const preferredLang = site.server === "jp" ? "ja" : "zh-Hant";
+  const language = fontsByLang[preferredLang] ? preferredLang
+    : fontsByLang.ja ? "ja"
+    : Object.keys(fontsByLang)[0] || entry.language || preferredLang;
+  const decodeJson = async (desc) => JSON.parse(await decodeEntry(desc, site.root, readAssetBytes));
+  if (!mediaMap.episodeFile || !mediaMap.baseTemplates?.sceneBase || !mediaMap.baseTemplates?.uiBase) {
+    throw new Error(`media-map ${site.server}/${entry.advId} is missing episodeFile or baseTemplates`);
+  }
+  const [episode, sceneBase, uiBase, stagePairs] = await Promise.all([
+    decodeJson(mediaMap.episodeFile),
+    decodeJson(mediaMap.baseTemplates.sceneBase),
+    decodeJson(mediaMap.baseTemplates.uiBase),
+    Promise.all(Object.entries(isObj(mediaMap.stages) ? mediaMap.stages : {}).map(async ([k, desc]) => [k, await decodeJson(desc)])),
+  ]);
+  const media = isObj(mediaMap.media) ? mediaMap.media : {};
+  const story = {
+    advId: typeof episode.advId === "number" ? episode.advId : mediaMap.advId,
+    episode: "episode.json",
+    scene: "scene.json",
+    ui: "ui/ui.json",
+    models: { ...(isObj(mediaMap.storyModels) ? mediaMap.storyModels : {}) },
+    audio: { ...(isObj(mediaMap.audioIndex) ? mediaMap.audioIndex : {}) },
+  };
+  for (const field of MEDIA_FIELDS) story[field] = media[field] ?? null;
+  const baseStages = isObj(sceneBase.stages) ? sceneBase.stages : {};
+  const scene = { ...sceneBase, stages: { ...baseStages, ...Object.fromEntries(stagePairs) } };
+  const chatStatus = isObj(mediaMap.chatStatusTextsByLang?.[language]) ? mediaMap.chatStatusTextsByLang[language] : {};
+  const uiDoc = { ...uiBase, chatStatusTexts: chatStatus };
+  const langDef = STORY_LANGUAGE_DEFS[language] ?? STORY_LANGUAGE_DEFS.ja;
+  const langDoc = {
+    format: "ournotes.story-language/1",
+    language,
+    mode: langDef.mode,
+    field: langDef.field,
+    lineSpacing: langDef.lineSpacing,
+    fonts: "open",
+    roles: {},
+  };
+  const files = { ...(isObj(mediaMap.commonMediaFiles) ? mediaMap.commonMediaFiles : {}) };
+  for (const key of ["episode.json", "story.json", "scene.json", "ui/ui.json", "ui/languages.json", "ui/fonts.json", "ui/simple/ui.json", "ui/simple/fonts.json"]) {
+    delete files[key];
+  }
+  const groupFiles = { ...(isObj(mediaMap.languageFilesByLang?.[language]) ? mediaMap.languageFilesByLang[language] : {}) };
+  if (fontsByLang[language]) groupFiles["ui/fonts.json"] = fontsByLang[language];
+  const virtualText = new Map([
+    ["episode.json", JSON.stringify(episode)],
+    ["story.json", JSON.stringify(story)],
+    ["scene.json", JSON.stringify(scene)],
+    ["ui/ui.json", JSON.stringify(uiDoc)],
+    ["ui/languages.json", JSON.stringify(langDoc)],
+  ]);
+  for (const key of virtualText.keys()) {
+    if (key.startsWith("ui/")) groupFiles[key] = { virtual: true };
+    else files[key] = { virtual: true };
+  }
+  const playbackMode = mediaMap.playbackMode ?? entry.playbackMode ?? 0;
+  let host;
+  if (playbackMode === 1 && isObj(mediaMap.overlay)) {
+    const overlay = mediaMap.overlay;
+    if (!files["host/host.json"] && overlay.hostDoc) files["host/host.json"] = overlay.hostDoc;
+    const simpleUi = overlay.simpleUiByLang?.[language] ?? overlay.simpleUiByLang?.ja ?? Object.values(overlay.simpleUiByLang || {})[0];
+    const simpleFonts = overlay.simpleFontsByLang?.[language] ?? overlay.simpleFontsByLang?.ja ?? Object.values(overlay.simpleFontsByLang || {})[0];
+    if (simpleUi) groupFiles["ui/simple/ui.json"] = simpleUi;
+    if (simpleFonts) groupFiles["ui/simple/fonts.json"] = simpleFonts;
+    host = { kind: overlay.hostKind ?? "afterlive", doc: "host/host.json", ui: "ui/simple/ui.json" };
+  }
+  const manifest = {
+    format: "ournotes.story-manifest/2",
+    advId: mediaMap.advId,
+    playbackMode,
+    language,
+    audio: Boolean(mediaMap.audio),
+    audioFormat: mediaMap.audio ? (mediaMap.audioFormat || "aac") : null,
+    models: { ...(isObj(mediaMap.models) ? mediaMap.models : {}) },
+    files,
+    languages: { [language]: { files: groupFiles } },
+    ...(host ? { host } : {}),
+  };
+  return { manifest, language, readAssetBytes, virtualText };
 }
 
 // The files a session may read. Character rows are stripped, so the model files (live2d/) are not needed; shaders are
@@ -400,22 +649,71 @@ function wantedFiles(story, manifest) {
   return wanted;
 }
 
+// Browser font assets (ui/fonts.json) construct a Canvas 2D rasterizer even when gl is null. Node has neither
+// OffscreenCanvas nor document, and this audit checks story structure and command support rather than glyph pixels.
+if (typeof globalThis.OffscreenCanvas === "undefined" && typeof globalThis.document === "undefined") {
+  globalThis.OffscreenCanvas = class AuditOffscreenCanvas {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+    getContext(kind) {
+      if (kind !== "2d") return null;
+      return {
+        font: "",
+        textBaseline: "alphabetic",
+        textAlign: "left",
+        fillStyle: "#fff",
+        measureText: () => ({
+          width: 0,
+          actualBoundingBoxLeft: 0,
+          actualBoundingBoxRight: 0,
+          actualBoundingBoxAscent: 0,
+          actualBoundingBoxDescent: 0,
+        }),
+        clearRect: () => {},
+        fillText: () => {},
+        getImageData: (_x, _y, width, height) => ({
+          width,
+          height,
+          data: new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4),
+        }),
+      };
+    }
+  };
+}
+
 async function auditStory({ site, entry, title }) {
-  // Pool thin manifests live under meta/manifests/<region>/ while their relative asset paths are pool-root relative,
-  // so decode them against site.root (the pool root) rather than resolving relative to the meta file URL.
-  const manifestUrl = urlOf(site.root, entry.manifest);
-  const manifest = site.pool
-    ? await fetchJson(manifestUrl)
-    : (await fetchStoryManifest(manifestUrl, { fetch: fetchResponse })).manifest;
+  let manifest, language, readAssetBytes = (rel) => fetchBytes(urlOf(site.root, rel)), text = new Map();
+  if (site.pool) {
+    let mediaMap = null;
+    try {
+      const candidate = await fetchJson(urlOf(site.root, `meta/media-maps/${site.server}/${entry.advId}.json`));
+      if (isObj(candidate) && candidate.format === STORY_MEDIA_MAP_FORMAT) mediaMap = candidate;
+    } catch (error) {
+      if (!/HTTP 404\b/.test(String(error?.message || error))) throw error;
+    }
+    if (mediaMap) {
+      const assembled = await assemblePoolMediaMap({ site, entry, mediaMap });
+      manifest = assembled.manifest;
+      language = assembled.language;
+      readAssetBytes = assembled.readAssetBytes;
+      text = assembled.virtualText;
+    } else {
+      manifest = await fetchJson(urlOf(site.root, entry.manifest));
+      language = manifest.language || entry.language || "ja";
+    }
+  } else {
+    manifest = (await fetchStoryManifest(urlOf(site.root, entry.manifest), { fetch: fetchResponse })).manifest;
+    language = manifest.language || entry.language || "ja";
+  }
   if (!isObj(manifest) || (Number.isSafeInteger(manifest.advId) && manifest.advId !== entry.advId)) {
     throw new Error(`the manifest names story ${manifest?.advId}, the index ${entry.advId}`);
   }
-  const language = manifest.language || entry.language || "ja";
   const group = manifest.languages?.[language];
   if (!group) throw new Error(`no language ${language} in the manifest (${Object.keys(manifest.languages || {}).join(", ")})`);
   const files = { ...manifest.files, ...group.files };
-  const decode = async (p) => (files[p] ? decodeEntry(files[p], site.root) : null);
-  const text = new Map();
+  const decode = async (p) => (files[p] && !files[p].virtual ? decodeEntry(files[p], site.root, readAssetBytes) : null);
   const bytes = new Map();
   const readText = async (p) => {
     if (!files[p]) return null;
@@ -426,8 +724,8 @@ async function auditStory({ site, entry, title }) {
     return text.get(p) ?? null;
   };
   const readBytes = async (p) => {
-    if (!files[p] || files[p].parts) return null;
-    if (!bytes.has(p)) bytes.set(p, await fetchBytes(urlOf(site.root, files[p].asset)));
+    if (!files[p] || files[p].parts || files[p].virtual) return null;
+    if (!bytes.has(p)) bytes.set(p, await readAssetBytes(files[p].asset));
     return bytes.get(p);
   };
 
