@@ -4,7 +4,6 @@ FROM node:22-bookworm-slim AS web-build
 COPY --from=oven/bun:1.3.14-debian /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /web
 COPY package.json bun.lock ./
-COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 COPY next.config.ts postcss.config.mjs tsconfig.json ./
 COPY scripts/ ./scripts/
