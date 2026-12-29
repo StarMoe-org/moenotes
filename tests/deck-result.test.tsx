@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { assetConfig } from "../src/config/assets";
 import DeckResult from "../src/components/deck/DeckResult";
 import DeckEngineNotice from "../src/components/deck/DeckEngineNotice";
 import type { BoxCatalog } from "../src/components/box/BoxManager";
@@ -99,4 +100,47 @@ test("a result names its member cards and Snaps by card title, never by characte
   // Slots without a Snap keep their place: four in the first team, five in the folded second one.
   expect((html.match(/class="dr-slot-card dr-slot-snap dr-slot-empty"/g) ?? []).length).toBe(9);
   expect(html.replace(/ alt="[^"]*"/g, "")).not.toContain("Character ");
+});
+
+test("omits the native formation box when the native UI library is disabled and defers folded teams when enabled", () => {
+  const answer = parseDeckAnswer(JSON.stringify({ format: "ournotes-deck.account-recommendation/1", final: true, status: "ok", result: {
+    goal: { kind: "freeLive" }, metric: { kind: "score" }, aggregation: "expected", phase: "done", elapsedMs: 10, optimality: { proven: true },
+    teams: [team(1, [1, 2, 3, 4, 5], 1000), team(2, [1, 2, 3, 4, 6], 990)] } }));
+  const rateAnswer = parseDeckAnswer(JSON.stringify({ format: "ournotes-deck.account-recommendation/1", final: true, status: "ok", result: {
+    goal: { kind: "challengeLive" }, metric: { kind: "eventPoints" }, aggregation: "expected", phase: "done", elapsedMs: 5, optimality: { proven: true },
+    teams: [team(1, [1, 2, 3, 4, 5], 500)] } }));
+  const levelsAnswer = parseDeckAnswer(JSON.stringify({ format: "ournotes-deck.account-recommendation/1", final: true, status: "ok", result: {
+    goal: { kind: "freeLive" }, metric: { kind: "combined", levels: [[{ kind: "eventPoints", weight: 1 }, { kind: "challengePoints", weight: 2 }]] },
+    aggregation: "expected", phase: "done", elapsedMs: 10, optimality: { proven: true },
+    teams: [
+      { ...team(1, [1, 2, 3, 4, 5], 1000), value: { score: 1000, payoff: { score: 1000 } }, levels: [{ value: { score: 1000 }, terms: [{ score: 800 }, { score: 200 }] }] },
+      { ...team(2, [1, 2, 3, 4, 6], 990), value: { score: 990, payoff: { score: 990 } }, levels: [{ value: { score: 990 }, terms: [{ score: 790 }, { score: 200 }] }] },
+    ] } }));
+  const original = assetConfig.gameUiLibraries.tw;
+  try {
+    (assetConfig.gameUiLibraries as Record<string, string>).tw = "";
+    const disabled = renderToStaticMarkup(<DeckResult locale="zh-CN" goal="eventPoints" rateBasis={{ song: "Song", difficulty: "expert", cost: 200 }}
+      stale={false} timeLimit={60} box={null} catalog={{ members: [], snaps: [] }} linked={false} busy={false}
+      job={{ status: "done", key: "mix", answer: levelsAnswer, rate: rateAnswer, stopped: false }}
+      onStop={() => {}} onRerun={() => {}} onEditCard={() => {}} onPlayer={() => {}} onAnswerAll={() => {}} />);
+    expect(disabled).not.toContain('class="dr-formation"');
+    expect(disabled).not.toContain("mn-native-card--formationGroup");
+    expect((disabled.match(/class="dr-slots-section"/g) ?? []).length).toBe(3);
+
+    (assetConfig.gameUiLibraries as Record<string, string>).tw = "https://example.invalid/game-ui/tw/manifest.json";
+    const enabled = renderToStaticMarkup(<DeckResult locale="zh-CN" goal="free" rateBasis={null}
+      stale={false} timeLimit={60} box={null} catalog={{ members: [], snaps: [] }} linked={false} busy={false}
+      job={{ status: "done", key: "expected", answer, rate: null, stopped: false }}
+      onStop={() => {}} onRerun={() => {}} onEditCard={() => {}} onPlayer={() => {}} onAnswerAll={() => {}} />);
+    expect((enabled.match(/class="dr-formation"/g) ?? []).length).toBe(1);
+    expect((enabled.match(/mn-native-card--formationGroup/g) ?? []).length).toBe(1);
+
+    const enabledMix = renderToStaticMarkup(<DeckResult locale="zh-CN" goal="eventPoints" rateBasis={{ song: "Song", difficulty: "expert", cost: 200 }}
+      stale={false} timeLimit={60} box={null} catalog={{ members: [], snaps: [] }} linked={false} busy={false}
+      job={{ status: "done", key: "mix", answer: levelsAnswer, rate: rateAnswer, stopped: false }}
+      onStop={() => {}} onRerun={() => {}} onEditCard={() => {}} onPlayer={() => {}} onAnswerAll={() => {}} />);
+    expect((enabledMix.match(/class="dr-formation"/g) ?? []).length).toBe(1);
+  } finally {
+    (assetConfig.gameUiLibraries as Record<string, string>).tw = original;
+  }
 });

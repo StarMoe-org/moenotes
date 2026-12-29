@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
+import { assetConfig } from "@/config/assets";
 import type { AppLocale } from "@/config/locales";
+import { useContentServerScope } from "@/lib/servers/use-content-server";
 import { Icon } from "@/components/shared/icons";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
@@ -240,17 +242,28 @@ function formationSlots(team: DeckTeam, box: CardBox | null, catalog: BoxCatalog
 /** What a challenge point counted as in this run, and the challenge-live team that says so. */
 function RateBasis(props: DeckResultProps & { rate: DeckRateBasis & { answer: NonNullable<DeckAnswer["result"]> }; levels: readonly RewardTerm[][]; proven: boolean }) {
   const { locale, rate } = props, first = props.levels[0]!;
+  const { server } = useContentServerScope();
+  const nativeUi = Boolean(assetConfig.gameUiLibraries[server].trim());
+  const [isOpen, setIsOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.rewardMix.${key}`, values);
   const index = first.findIndex(term => term.kind === "challengePoints");
   if (index < 1) return null;
   const worth = termRate(first, index), unit = tr(`rewards.${first[0]!.kind}`);
   const number = (value: number, digits: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  const team = rate.answer.teams[0]!;
   return <section className="rm-basis" data-reward="challengePoints" aria-label={tr("basisLabel")}>
     <p className="rm-basis-rate"><strong>{tr("basis", { rate: number(worth, 4), unit })}</strong>
       <span>{tr("basisSource", { song: rate.song, difficulty: rate.difficulty.toUpperCase(), cost: rate.cost, value: number(worth * rate.cost, 2), unit })}</span></p>
     {!props.proven && <p className="dr-note" role="status">{tr("basisUnproven")}</p>}
-    <details><summary>{tr("basisTeam")}</summary>
-      <div className="dr-formation"><div className="dc-stage"><NativeFormationGroup locale={locale} slots={formationSlots(rate.answer.teams[0]!, props.box, props.catalog)} label={tr("basisTeam")} /></div></div>
+    <details open={isOpen} onToggle={event => {
+      const next = event.currentTarget.open;
+      setIsOpen(next);
+      if (next) setHasOpened(true);
+    }}><summary>{tr("basisTeam")}</summary>
+      {nativeUi
+        ? hasOpened && <div className="dr-formation"><div className="dc-stage"><NativeFormationGroup locale={locale} slots={formationSlots(team, props.box, props.catalog)} label={tr("basisTeam")} /></div></div>
+        : <Slots locale={locale} team={team} box={props.box} catalog={props.catalog} />}
     </details>
   </section>;
 }
@@ -288,6 +301,11 @@ function teamValue(team: DeckTeam, metric: string, aggregation: DeckAggregation,
 
 function TeamCard(props: DeckResultProps & { team: DeckTeam; teamKey: string; memberById: ReadonlyMap<number, BoxCatalog["members"][number]>; snapById: ReadonlyMap<number, BoxCatalog["snaps"][number]>; best: DeckTeam; metric: string; aggregation: DeckAggregation; levels: readonly RewardTerm[][] | null; deterministic: boolean; first: boolean; final: boolean }) {
   const { locale, team, metric, aggregation, box, catalog } = props;
+  const { server } = useContentServerScope();
+  const nativeUi = Boolean(assetConfig.gameUiLibraries[server].trim());
+  const [isOpen, setIsOpen] = useState(props.first);
+  const [hasOpened, setHasOpened] = useState(props.first);
+  const showNativeFormation = nativeUi && (props.first || hasOpened);
   const tr = (key: string, values?: Record<string, string | number>) => t(locale, `deckWorkspace.solver.${key}`, values);
   const value = teamValue(team, metric, aggregation, props.levels, props.deterministic);
   const bestValue = props.first ? null : teamValue(props.best, metric, aggregation, props.levels, props.deterministic).main;
@@ -298,7 +316,11 @@ function TeamCard(props: DeckResultProps & { team: DeckTeam; teamKey: string; me
   const changed = props.first ? 0 : pairs(team.layout).filter(pair => !bestPairs.includes(pair)).length;
   const valueText = value.main === null ? "—" : value.interval ? formatDeckInterval(value.interval, locale, value.payoff ? 2 : 0) : formatValue(value.main, value.shown, locale);
   return <li className="dr-team" data-first={props.first}>
-    <details open={props.first}>
+    <details open={isOpen} onToggle={event => {
+      const next = event.currentTarget.open;
+      setIsOpen(next);
+      if (next) setHasOpened(true);
+    }}>
       <summary className="dr-team-head">
         <span className="dr-rank">{team.rankCertified ? `#${team.rank}` : tr("candidateRank", { n: team.rank })}</span>
         <span className="dr-value">{team.song && (props.job.status === "running" ? props.job.progress : props.job.status === "done" ? props.job.answer : null)?.result?.coverage && <small>{props.songNames?.[team.song.musicId] ?? team.song.musicId} · {team.song.difficulty.toUpperCase()}</small>}<small>{value.terms && value.mixed ? t(locale, `deckWorkspace.rewardMix.${props.deterministic ? "totalDeterministic" : "total"}`, { unit: t(locale, `deckWorkspace.rewardMix.rewards.${value.terms[0]!.kind}`) }) : tr(value.label)}</small>
@@ -346,7 +368,7 @@ function TeamCard(props: DeckResultProps & { team: DeckTeam; teamKey: string; me
         </div>
         {value.terms && value.mixed && team.levels && <RewardBreakdown locale={locale} terms={value.terms} values={team.levels[0]!.terms} />}
         {props.levels && props.levels.length > 1 && team.levels && <RewardTies locale={locale} levels={props.levels.slice(1)} values={team.levels.slice(1).map(level => level.value)} />}
-        <div className="dr-formation"><div className="dc-stage"><NativeFormationGroup locale={locale} slots={formationSlots(team, box, catalog)} label={tr("formation")} /></div></div>
+        {showNativeFormation && <div className="dr-formation"><div className="dc-stage"><NativeFormationGroup locale={locale} slots={formationSlots(team, box, catalog)} label={tr("formation")} /></div></div>}
         <Slots locale={locale} team={team} box={box} catalog={catalog} />
         {team.sectionPerformance && <SectionPerformanceSummary locale={locale} performance={team.sectionPerformance} />}
         {team.justWindow && (team.justWindow.afterMs > team.justWindow.beforeMs || !team.justWindow.meetsTarget || Boolean(team.justWindow.coverage)) && (
