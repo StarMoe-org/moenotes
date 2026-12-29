@@ -87,6 +87,7 @@ export default function NativeGameCard({ entry, data, label, className = "", onG
   const snapshot = SNAPSHOT_ENTRIES.has(entry);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [image, setImage] = useState<string | null>(null);
+  const [hasCanvas, setHasCanvas] = useState(false);
   const [near, setNear] = useState(!snapshot);
   const [ratio, setRatio] = useState(entry === "formationGroup" ? "1920 / 1080" : entry === "formationSlot" ? "332 / 600" : "1");
   const dataKey = JSON.stringify(data);
@@ -108,11 +109,11 @@ export default function NativeGameCard({ entry, data, label, className = "", onG
     setStatus("loading");
     const fontFamily = (root.current && getComputedStyle(root.current).fontFamily) || "sans-serif";
     if (snapshot) {
-      displayed.current?.destroy(); displayed.current = null;
+      displayed.current?.destroy(); displayed.current = null; setHasCanvas(false);
       nativeSnapshot(`${server}|${entry}|${fontFamily}|${dataKey}`, entry, data, server, fontFamily).then((result) => {
         if (disposed) return;
         setImage(result.url); setRatio(`${result.width} / ${result.height}`); setStatus("ready");
-      }).catch(error => { if (!disposed) { setStatus("error"); console.warn("Native card resource", error); } });
+      }).catch(error => { if (!disposed) { setImage(null); setStatus("error"); console.warn("Native card resource", error); } });
       return () => { disposed = true; };
     }
     void (async () => {
@@ -126,16 +127,26 @@ export default function NativeGameCard({ entry, data, label, className = "", onG
         host.current.replaceChildren(player.canvas);
         displayed.current = player;
         previous?.destroy();
+        setHasCanvas(true);
         setRatio(`${player.canvas.width} / ${player.canvas.height}`); onGeometry?.({ ...rendered.result, canvas: player.canvas, layout: rendered.layout }); setStatus("ready");
       }
-    })().catch(error => { if (!disposed) { setStatus("error"); console.warn("Native card resource", error); } });
+    })().catch(error => {
+      if (!disposed) {
+        displayed.current?.destroy();
+        displayed.current = null;
+        host.current?.replaceChildren();
+        setHasCanvas(false);
+        setStatus("error");
+        console.warn("Native card resource", error);
+      }
+    });
     return () => { disposed = true; if (player && displayed.current !== player) player.destroy(); };
   }, [entry, dataKey, server, near]);
   useEffect(() => () => { displayed.current?.destroy(); displayed.current = null; }, []);
 
   return <div ref={root} className={`mn-native-card mn-native-card--${entry} ${className}`.trim()} style={{ aspectRatio: ratio }} data-renderer="nnnotes-ui" data-status={status}
     role="img" aria-label={label} aria-busy={status === "loading"}>
-    {status === "loading" && <span className="pointer-events-none absolute inset-0 grid place-items-center"><SiriusIcon className="h-8 w-8" /></span>}
+    {status === "loading" && !(snapshot ? image !== null : hasCanvas) && <span className="pointer-events-none absolute inset-0 grid place-items-center"><SiriusIcon className="h-8 w-8" /></span>}
     {snapshot
       ? <div className="mn-native-card-canvas" aria-hidden="true">{image ? <img src={image} alt="" draggable={false} /> : null}</div>
       : <div ref={host} className="mn-native-card-canvas" aria-hidden="true" />}
