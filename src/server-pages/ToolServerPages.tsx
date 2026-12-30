@@ -5,6 +5,7 @@ import GuideView from "@/components/chart-data/GuideView";
 import DeckWorkspace from "@/components/deck/DeckWorkspace";
 import DeckEngineNotice from "@/components/deck/DeckEngineNotice";
 import DesignSystemPage from "@/components/design-system/DesignSystemPage";
+import ArenaRankingTool from "@/components/events/ArenaRankingTool";
 import EventTracker, { type TrackerSong } from "@/components/events/EventTracker";
 import GuessMusicTool from "@/components/guess-music/GuessMusicTool";
 import NewsDetail from "@/components/news/NewsDetail";
@@ -41,6 +42,7 @@ import { restrictFacetServers } from "@/lib/servers/facets";
 import { getBuildServers } from "@/lib/masterdata/build-servers";
 import { getBlockedLive2DModelIds } from "@/lib/live2d/site-access";
 import { getBuildThemeBands } from "@/lib/masterdata/build-settings";
+import { getBuildArenaCatalogs } from "@/lib/masterdata/build-arena";
 import { getBuildPlayerCatalogue } from "@/lib/masterdata/player-fields";
 import { getBuildRecognitionSource } from "@/lib/masterdata/recognition-source";
 import { getBuildGameSaveTables } from "@/lib/masterdata/save-tables";
@@ -399,6 +401,19 @@ export function ChartDataServerPage({ locale }: { locale: AppLocale }) {
   return (
     <PageHeader locale={locale} titleKey="nav.items.chartData">
       <ChartDataTool locale={locale} guide={getChartDataGuide(locale)} />
+    </PageHeader>
+  );
+}
+
+export async function ArenaRankingServerPage({ locale }: { locale: AppLocale }) {
+  const [arenaCatalogs, deckCards, servers] = await Promise.all([
+    getBuildArenaCatalogs(locale),
+    getBuildDeckCardLookup(locale),
+    getBuildServers(),
+  ]);
+  return (
+    <PageHeader locale={locale} titleKey="nav.items.arenaRanking">
+      <ArenaRankingTool locale={locale} arenaCatalogs={arenaCatalogs} deckCards={deckCards} servers={servers} />
     </PageHeader>
   );
 }

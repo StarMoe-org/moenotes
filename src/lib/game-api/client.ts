@@ -1,5 +1,13 @@
 import { gameApiConfig, type GameServer } from "@/config/game-api";
 import type { Announcement, AnnouncementList } from "@/lib/game-api/announcements";
+import type {
+  ArenaDeckTrend,
+  ArenaLatest,
+  ArenaRankDistribution,
+  ArenaSummary,
+  ArenaTiers,
+  RankdArenaList,
+} from "@/lib/game-api/arena-ranking";
 import type { PointRankingLatest, RankdEvent } from "@/lib/game-api/events";
 import type { MusicRanking } from "@/lib/game-api/music-ranking";
 
@@ -96,6 +104,41 @@ export function fetchChallengeRanking(server: GameServer, eventId: string, chall
 /** The event-level challenge total board: the game's own sum over the event, shaped like a song ranking. */
 export function fetchChallengeTotalRanking(server: GameServer, eventId: string, signal?: AbortSignal): Promise<GameApiResponse<MusicRanking>> {
   return getJson(`${gameApiConfig.base}/${server}/events/${encodeURIComponent(eventId)}/challenge-total-ranking`, signal);
+}
+
+/** Every collected arena band board of a server, newest season first. */
+export function fetchArenas(server: GameServer, signal?: AbortSignal): Promise<GameApiResponse<RankdArenaList>> {
+  return getJson(`${gameApiConfig.base}/${server}/arenas`, signal);
+}
+
+function arenaPath(server: GameServer, seasonId: string | number, bandId?: number): string {
+  const season = encodeURIComponent(String(seasonId));
+  return `${gameApiConfig.base}/${server}/arenas/${season}${bandId === undefined ? "" : `/${bandId}`}`;
+}
+
+/** One arena band board's latest merged snapshot (top rows with decks plus tier cutoff lines). */
+export function fetchArenaLatest(server: GameServer, seasonId: string | number, bandId: number, signal?: AbortSignal): Promise<GameApiResponse<ArenaLatest>> {
+  return getJson(`${arenaPath(server, seasonId, bandId)}/latest`, signal);
+}
+
+/** One arena band board's tier curves. */
+export function fetchArenaTiers(server: GameServer, seasonId: string | number, bandId: number, signal?: AbortSignal): Promise<GameApiResponse<ArenaTiers>> {
+  return getJson(`${arenaPath(server, seasonId, bandId)}/tiers`, signal);
+}
+
+/** One arena season's participant totals per band. */
+export function fetchArenaSummary(server: GameServer, seasonId: string | number, signal?: AbortSignal): Promise<GameApiResponse<ArenaSummary>> {
+  return getJson(`${arenaPath(server, seasonId)}/summary`, signal);
+}
+
+/** One arena band board's most-used leaders, members and support cards. */
+export function fetchArenaDeckTrend(server: GameServer, seasonId: string | number, bandId: number, signal?: AbortSignal): Promise<GameApiResponse<ArenaDeckTrend>> {
+  return getJson(`${arenaPath(server, seasonId, bandId)}/deck-trend`, signal);
+}
+
+/** One arena band board's player count per division. */
+export function fetchArenaRankDistribution(server: GameServer, seasonId: string | number, bandId: number, signal?: AbortSignal): Promise<GameApiResponse<ArenaRankDistribution>> {
+  return getJson(`${arenaPath(server, seasonId, bandId)}/rank-distribution`, signal);
 }
 
 /** The latest version, or the one whose `lastUpdatedAt` is `revision`. */

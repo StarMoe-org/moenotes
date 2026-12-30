@@ -2,6 +2,8 @@ import { setBuildFetchTransportForTests } from "@/lib/build/fetch";
 import { state as buildCoreState } from "@/lib/masterdata/build-core";
 import { resetMasterDataSnapshotForTests } from "@/lib/masterdata/build-snapshot";
 
+const ARENA_RANKING_CUTOFFS = [1, 2, 3, 10, 50, 100, 200, 500, 1000, 3000, 5000, 7500, 10000] as const;
+
 const TABLES: Record<string, { _allData: unknown[] }> = {
   "MasterText.json": {
     _allData: [
@@ -148,6 +150,19 @@ const TABLES: Record<string, { _allData: unknown[] }> = {
     _allData: [
       { id: 1, bandId: 1, nameTextId: "arena.rank.1", rank: 1, division: 1, lp: 100 },
     ],
+  },
+  "MasterArenaRankingReward.json": {
+    _allData: [0, 1].flatMap((leagueId) =>
+      ARENA_RANKING_CUTOFFS.map((rankEnd, index) => ({
+        id: (leagueId + 1) * 100 + index,
+        leagueId,
+        rankStart: index === 0 ? 1 : ARENA_RANKING_CUTOFFS[index - 1]! + 1,
+        rankEnd,
+        resourceType: 1,
+        resourceId: 1,
+        resourceCount: leagueId === 0 ? 100 : 200,
+      })),
+    ),
   },
   "MasterItem.json": {
     _allData: [

@@ -45,6 +45,7 @@ const routePaths: Record<string, ReactNode> = {
   "tgw-card": <><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4.5M15.5 15h2.5"/></>,
   gacha: <><path d="M5 5h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7a2 2 0 0 1 2-2z"/><path d="m12 8.5 1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/></>,
   "event-tracker": <><path d="M3 20h18"/><path d="M5 20v-6h4v6M10 20V9h4v11M15 20v-8h4v8"/><path d="m5 8 5-4 4 3 5-4"/></>,
+  "arena-ranking": <><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 5.5H4.5a2.5 2.5 0 0 0 2.7 3.8M17 5.5h2.5a2.5 2.5 0 0 1-2.7 3.8"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/></>,
   "real-lives": <><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"/></>,
   "main-story": <><path d="M5 4.5A3.5 3.5 0 0 1 8.5 2H12v18H8a3 3 0 0 0-3 3z"/><path d="M12 2h3.5A3.5 3.5 0 0 1 19 5.5V20h-3a4 4 0 0 0-4 3"/><path d="M8 7h2M8 11h2"/></>,
   "event-story": <><rect x="3" y="9.5" width="18" height="11.5" rx="2"/><path d="m3.3 9.5-.6-3.2 16.6-3.3.7 3.3z"/><path d="m7.5 5.5 2.3 3.2M12.7 4.4 15 7.6M3 13.5h18"/></>,

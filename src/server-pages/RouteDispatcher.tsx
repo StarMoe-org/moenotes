@@ -49,6 +49,7 @@ import {
 import BlogServerPage, { BlogDetailServerPage } from "@/server-pages/BlogServerPage";
 import HomeServerPage from "@/server-pages/HomeServerPage";
 import {
+  ArenaRankingServerPage,
   AssetViewerServerPage,
   ChartDataServerPage,
   ChartPreview3DServerPage,
@@ -415,6 +416,13 @@ export default async function RouteDispatcher({
         <>
           <BreadcrumbSync locale={locale} pathname={pathname} />
           <EventTrackerServerPage locale={locale} />
+        </>
+      );
+    case "arena-ranking":
+      return (
+        <>
+          <BreadcrumbSync locale={locale} pathname={pathname} />
+          <ArenaRankingServerPage locale={locale} />
         </>
       );
     case "news":

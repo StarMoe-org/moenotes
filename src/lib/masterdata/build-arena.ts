@@ -6,6 +6,7 @@ import {
   type RawArenaLeague,
   type RawArenaLeagueRegulation,
   type RawArenaRank,
+  type RawArenaRankingReward,
   type RawArenaRewardRow,
   type RawArenaSeason,
 } from "@/lib/arena/data";
@@ -23,7 +24,7 @@ export function arenaCatalogOn(server: GameServer, locale: AppLocale): Promise<A
     if (seasons._allData.length === 0) {
       return { seasons: [] };
     }
-    const [leagues, regulations, ranks, dailyRewards, seasonRewards, promotionRewards, bands, songs, textTable, resolveReward] =
+    const [leagues, regulations, ranks, dailyRewards, seasonRewards, promotionRewards, rankingRewards, bands, songs, textTable, resolveReward] =
       await Promise.all([
         optionalTable<RawArenaLeague>("MasterArenaLeague.json", server),
         optionalTable<RawArenaLeagueRegulation>("MasterArenaLeagueRegulation.json", server),
@@ -31,6 +32,7 @@ export function arenaCatalogOn(server: GameServer, locale: AppLocale): Promise<A
         optionalTable<RawArenaRewardRow>("MasterArenaDailyReward.json", server),
         optionalTable<RawArenaRewardRow>("MasterArenaSeasonReward.json", server),
         optionalTable<RawArenaRewardRow>("MasterArenaPromotionReward.json", server),
+        optionalTable<RawArenaRankingReward>("MasterArenaRankingReward.json", server),
         optionalTable<RawBand>("MasterBand.json", server),
         musicOn(server, locale),
         texts(server),
@@ -44,6 +46,7 @@ export function arenaCatalogOn(server: GameServer, locale: AppLocale): Promise<A
       dailyRewards: dailyRewards._allData,
       seasonRewards: seasonRewards._allData,
       promotionRewards: promotionRewards._allData,
+      rankingRewards: rankingRewards._allData,
       bands: bands._allData,
       songs,
       texts: textTable._allData,

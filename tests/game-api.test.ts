@@ -1,9 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { gameApiConfig } from "../src/config/game-api";
+import { normalizeArenaCatalog } from "../src/lib/arena/data";
 import { announcementSrcdoc, isUpdatedSinceSeen, newsCategory } from "../src/lib/game-api/announcements";
-import { GameApiError, refreshMusicRanking } from "../src/lib/game-api/client";
+import {
+  ARENA_TIER_CUTOFF_RANKS,
+  arenaTierCutoffs,
+  groupArenaRankDistribution,
+  toArenaRankingRows,
+  type ArenaRankDistribution,
+} from "../src/lib/game-api/arena-ranking";
+import {
+  GameApiError,
+  fetchArenaDeckTrend,
+  fetchArenaLatest,
+  fetchArenaRankDistribution,
+  fetchArenaSummary,
+  fetchArenaTiers,
+  fetchArenas,
+  refreshMusicRanking,
+} from "../src/lib/game-api/client";
 import { challengeReadable, hasPointRanking, pointRankingReadable, rewardBoundaries, totalRankingReadable } from "../src/lib/game-api/events";
-import { parseEventTrackerSearch } from "../src/lib/game-api/links";
+import { getArenaRankingHref, parseArenaRankingSearch, parseEventTrackerSearch } from "../src/lib/game-api/links";
 import { levelFromExp, toRankingRows } from "../src/lib/game-api/music-ranking";
 import { defaultGameServer, formatAge, parseGameSeconds } from "../src/lib/game-api/server";
 
@@ -108,6 +125,235 @@ describe("event challenge boards", () => {
   test("tracker links keep only valid query parts", () => {
     expect(parseEventTrackerSearch("?server=jp&event=12&song=3")).toEqual({ server: "jp", event: "12", song: "3" });
     expect(parseEventTrackerSearch("?server=xx&event=abc")).toEqual({ server: null, event: null, song: null });
+  });
+});
+
+describe("arena ranking", () => {
+  const originalFetch = globalThis.fetch;
+
+  function mockFetch(handler: (input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response>) {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return handler(input, init);
+    }) as typeof fetch;
+    return calls;
+  }
+
+  test("arena endpoints address season and band boards", async () => {
+    const calls = mockFetch((input) => {
+      const url = String(input);
+      const json = (body: unknown) => new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-Server-Time": "1700000000000" },
+      });
+      if (url.endsWith("/arenas")) {
+        return json({ server: "jp", arenas: [{ seasonId: "1", bandId: 2, startAt: 1, endAt: 2, countingEndAt: 3, eventStatus: "nowOn", collectStatus: "collecting" }] });
+      }
+      if (url.endsWith("/arenas/1/2/latest")) {
+        return json({ seasonId: "1", bandId: 2, maxRank: 47871, seq: 812, updatedAt: 1795900000000, stale: false, frozen: false, parts: {}, rows: [{ rank: 1, point: 16339, part: "top" }] });
+      }
+      if (url.endsWith("/arenas/1/2/tiers")) {
+        return json({ seasonId: "1", bandId: 2, res: "raw", base: 1, from: 1, to: 2, seq: 812, series: { "1": { t: [1], v: [16339] } }, gaps: [] });
+      }
+      if (url.endsWith("/arenas/1/summary")) {
+        return json({ server: "jp", seasonId: "1", fetchedAt: 1795900000000, masterMaxRank: 50000, bands: [{ bandId: 2, maxRank: 47871 }] });
+      }
+      if (url.endsWith("/arenas/1/2/deck-trend")) {
+        return json({ server: "jp", seasonId: "1", bandId: 2, fetchedAt: 1795900000000, leaders: [{ memberCardId: "1001" }], members: [], supports: [{ supportCardId: "2001" }] });
+      }
+      if (url.endsWith("/arenas/1/2/rank-distribution")) {
+        return json({ server: "jp", seasonId: "1", bandId: 2, fetchedAt: 1795900000000, totalPlayers: 1000, probes: 4, divisions: [{ rankId: 11, rank: 1, division: 1, minLp: 0, count: 300 }] });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    try {
+      const arenas = await fetchArenas("jp");
+      expect(calls[0]!.url).toBe(`${gameApiConfig.base}/jp/arenas`);
+      expect(arenas.data.arenas?.[0]?.bandId).toBe(2);
+
+      const latest = await fetchArenaLatest("jp", 1, 2);
+      expect(calls[1]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/latest`);
+      expect(latest.data.maxRank).toBe(47871);
+      expect(latest.data.rows?.[0]?.point).toBe(16339);
+      expect(latest.serverTime).toBe(1_700_000_000_000);
+
+      const tiers = await fetchArenaTiers("jp", "1", 2);
+      expect(calls[2]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/tiers`);
+      expect(tiers.data.series?.["1"]?.v).toEqual([16339]);
+
+      const summary = await fetchArenaSummary("jp", 1);
+      expect(calls[3]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/summary`);
+      expect(summary.data.bands?.[0]?.maxRank).toBe(47871);
+
+      const deckTrend = await fetchArenaDeckTrend("jp", 1, 2);
+      expect(calls[4]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/deck-trend`);
+      expect(deckTrend.data.leaders?.[0]?.memberCardId).toBe("1001");
+
+      const distribution = await fetchArenaRankDistribution("jp", 1, 2);
+      expect(calls[5]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/rank-distribution`);
+      expect(distribution.data.totalPlayers).toBe(1000);
+      expect(distribution.data.divisions?.[0]?.count).toBe(300);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("arena rows keep the board's rank, LP, profile card and deck", () => {
+    const rows = toArenaRankingRows({
+      rows: [
+        {
+          rank: 1,
+          point: 16339,
+          part: "top",
+          profile: { id: "p1", name: "A", profileId: "9001", profileCard: { name: "Card", thumbnailUrl: ["a", "b"] } },
+          deck: {
+            name: "Deck A",
+            totalPower: 123,
+            cards: [
+              { slotIndex: 1, memberCard: { cardId: "1001", cardRank: 5 }, supportCard: { cardId: "2001", rank: 4 } },
+              { memberCard: { cardId: "1002" } },
+            ],
+          },
+        },
+        { rank: 2, point: 16300, part: "top", dup: true, profile: { id: "p2", name: "B" }, deck: { name: "Deck B", cards: [] } },
+        { rank: 2, point: 16300, part: "top", dup: true, profile: { id: "p3", name: "C" } },
+        { rank: 500, point: 10000, part: "tier" },
+      ],
+    });
+    expect(rows.map((row) => [row.rank, row.score, row.name, row.tied])).toEqual([
+      [1, 16339, "A", false],
+      [2, 16300, "B", true],
+      [2, 16300, "C", true],
+      [500, 10000, "", false],
+    ]);
+    expect(rows[0]).toMatchObject({
+      uid: "p1",
+      deckName: "Deck A",
+      totalPower: 123,
+      profileCard: { name: "Card", images: 2 },
+      profileId: "9001",
+    });
+    expect(rows[0]?.cards.map((card) => card.memberCardId)).toEqual([1002, 1001]);
+    expect(rows[0]?.cards[1]).toMatchObject({ slot: 1, cardRank: 5, supportCardId: 2001, supportRank: 4 });
+    expect(rows[3]?.cards).toEqual([]);
+  });
+
+  test("a missing row deck can come from the optional lookup", () => {
+    const rows = toArenaRankingRows(
+      [{ rank: 1, point: 10, profile: { profileId: "9001" } }],
+      { "9001": { name: "Lookup", cards: [{ memberCard: { cardId: "1001" } }] } },
+    );
+    expect(rows[0]?.deckName).toBe("Lookup");
+    expect(rows[0]?.cards[0]?.memberCardId).toBe(1001);
+  });
+
+  test("tier cutoffs keep reward boundaries and ranks past 100", () => {
+    const latest = {
+      rows: [
+        { rank: 1, point: 16339, part: "top" },
+        { rank: 10, point: 15000, part: "top" },
+        { rank: 50, point: 12000, part: "top" },
+        { rank: 500, point: 8000, part: "tier" },
+        { rank: 150, point: 9000, part: "tier" },
+      ],
+    };
+    expect(arenaTierCutoffs(latest, [1, 10, 50, 500]).map((row) => [row.rank, row.point])).toEqual([
+      [1, 16339],
+      [10, 15000],
+      [50, 12000],
+      [150, 9000],
+      [500, 8000],
+    ]);
+    expect(arenaTierCutoffs([], ARENA_TIER_CUTOFF_RANKS).map((row) => row.point)).toEqual(ARENA_TIER_CUTOFF_RANKS.map(() => null));
+  });
+
+  test("rank distribution groups divisions by major rank and attaches masterdata names", () => {
+    const master = [
+      { id: 11, name: "Bronze I", rank: 1, division: 1, lp: 0, promotionRewards: [], dailyRewards: [] },
+      { id: 12, name: "Bronze II", rank: 1, division: 2, lp: 100, promotionRewards: [], dailyRewards: [] },
+      { id: 51, name: "Master", rank: 5, division: 1, lp: 5000, promotionRewards: [], dailyRewards: [] },
+    ];
+    const distribution: ArenaRankDistribution = {
+      server: "jp",
+      seasonId: "1",
+      bandId: 2,
+      fetchedAt: 1,
+      totalPlayers: 1000,
+      probes: 4,
+      divisions: [
+        { rankId: 11, rank: 1, division: 1, minLp: 0, count: 600, rankStart: 501, rankEnd: 1000 },
+        { rankId: 12, rank: 1, division: 2, minLp: 100, count: 300, rankStart: 201, rankEnd: 500 },
+        { rankId: 51, rank: 5, division: 1, minLp: 5000, count: 100, rankStart: 1, rankEnd: 100 },
+      ],
+    };
+    const groups = groupArenaRankDistribution(distribution, master);
+    expect(groups.map((group) => [group.rank, group.name, group.count, group.share])).toEqual([
+      [5, "Master", 100, 0.1],
+      [1, "Bronze II", 900, 0.9],
+    ]);
+    expect(groups[1]?.divisions.map((division) => [division.name, division.minLp, division.rankStart, division.rankEnd])).toEqual([
+      ["Bronze II", 100, 201, 500],
+      ["Bronze I", 0, 501, 1000],
+    ]);
+    expect(groups[0]?.divisions[0]).toMatchObject({ masterLp: 5000, name: "Master" });
+  });
+
+  test("arena ranking links keep valid query parts", () => {
+    expect(getArenaRankingHref("en-US", { server: "jp", season: 2, band: 3 })).toBe("/en/tools/arena-ranking?server=jp&season=2&band=3");
+    expect(getArenaRankingHref("en-US")).toBe("/en/tools/arena-ranking");
+    expect(parseArenaRankingSearch("?server=jp&season=2&band=3")).toEqual({ server: "jp", season: 2, band: 3 });
+    expect(parseArenaRankingSearch("?server=xx&season=abc&band=-1")).toEqual({ server: null, season: null, band: null });
+    expect(parseArenaRankingSearch("?season=1&band=0")).toEqual({ server: null, season: 1, band: null });
+  });
+
+  test("MasterArenaRankingReward rows group per league and fall back to the shared bands", () => {
+    const resolveReward = ({ resourceId, resourceCount }: { resourceId: number; resourceCount: number }) => ({
+      kind: "item" as const,
+      id: resourceId,
+      count: resourceCount,
+      name: `Item ${resourceId}`,
+      imageUrl: "",
+    });
+    const base = {
+      seasons: [{ id: 1, nameTextId: "s", startAt: "2026-10-01 12:00:00", endAt: "2026-10-31 20:59:59" }],
+      regulations: [],
+      ranks: [],
+      dailyRewards: [],
+      seasonRewards: [],
+      promotionRewards: [],
+      bands: [],
+      songs: [],
+      texts: [],
+      resolveReward,
+      locale: "en-US" as const,
+    };
+    const catalog = normalizeArenaCatalog({
+      ...base,
+      leagues: [{ id: 1, bandId: 2 }],
+      rankingRewards: [
+        { id: 1, leagueId: 0, rankStart: 1, rankEnd: 1, resourceType: 1, resourceId: 50, resourceCount: 10 },
+        { id: 2, leagueId: 0, rankStart: 2, rankEnd: 10, resourceType: 1, resourceId: 50, resourceCount: 5 },
+        { id: 3, leagueId: 1, rankStart: 1, rankEnd: 1, resourceType: 1, resourceId: 50, resourceCount: 20 },
+        { id: 4, leagueId: 1, rankStart: 2, rankEnd: 100, resourceType: 1, resourceId: 50, resourceCount: 10 },
+      ],
+    });
+    const season = catalog.seasons[0]!;
+    expect(season.rankingRewards.map((group) => group.leagueId)).toEqual([0, 1]);
+    expect(season.rankingRewards[0]?.cutoffs).toEqual([1, 10]);
+    expect(season.rankingRewards[1]?.cutoffs).toEqual([1, 100]);
+    expect(season.leagues[0]?.rankingCutoffs).toEqual([1, 100]);
+    expect(season.leagues[0]?.rankingRewards[0]?.rewards[0]?.count).toBe(20);
+
+    const fallback = normalizeArenaCatalog({
+      ...base,
+      leagues: [{ id: 7, bandId: 2 }],
+      rankingRewards: [
+        { id: 1, leagueId: 0, rankStart: 1, rankEnd: 50, resourceType: 1, resourceId: 1, resourceCount: 1 },
+      ],
+    });
+    expect(fallback.seasons[0]?.leagues[0]?.rankingCutoffs).toEqual([50]);
+    expect(fallback.seasons[0]?.leagues[0]?.rankingRewards[0]?.rankEnd).toBe(50);
   });
 });
 

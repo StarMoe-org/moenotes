@@ -21,11 +21,13 @@ interface Props {
   assetUrl: AssetUrl;
   boundaries?: readonly number[];
   server: GameServer;
+  /** Label of the score column; defaults to "Score". */
+  scoreLabelKey?: string;
 }
 
 const COLLAPSED_ROWS = 20;
 
-export default function RankingList({ locale, rows, cards, assetUrl, boundaries = [], server }: Props) {
+export default function RankingList({ locale, rows, cards, assetUrl, boundaries = [], server, scoreLabelKey = "music.ranking.columns.score" }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const shown = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
@@ -38,7 +40,7 @@ export default function RankingList({ locale, rows, cards, assetUrl, boundaries 
         <span>{t(locale, "music.ranking.columns.rank")}</span>
         <span className="hidden md:block" aria-label={t(locale, "music.ranking.columns.namecard")} />
         <span>{t(locale, "music.ranking.columns.player")}</span>
-        <span className="text-right">{t(locale, "music.ranking.columns.score")}</span>
+        <span className="text-right">{t(locale, scoreLabelKey)}</span>
         <span className="hidden md:block">{t(locale, "music.ranking.columns.deck")}</span>
       </div>
       <ol className="divide-y divide-divider">

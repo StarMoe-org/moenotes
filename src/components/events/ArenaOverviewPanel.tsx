@@ -7,6 +7,7 @@ import ScheduleBadge from "@/components/shared/ScheduleBadge";
 import ScheduleCountdown from "@/components/shared/ScheduleCountdown";
 import { Icon } from "@/components/shared/icons";
 import type { AppLocale } from "@/config/locales";
+import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
 import {
@@ -20,11 +21,12 @@ import {
   type ArenaRuleViewModel,
 } from "@/lib/arena/data";
 import { getBandSmallIconUrl, getCardTypeIconUrl, type CardType } from "@/lib/cards/assets";
+import { getArenaRankingHref } from "@/lib/game-api/links";
 import { getRoutePathById } from "@/lib/route/registry";
 import { formatMasterDate, formatScheduleRange } from "@/lib/schedule";
 import { useDisplayTimeZone } from "@/lib/schedule/use-display-time-zone";
 import { useNow } from "@/lib/schedule/use-now";
-import { useAssetUrl } from "@/lib/servers/use-content-server";
+import { useAssetUrl, useContentServerScope } from "@/lib/servers/use-content-server";
 
 interface Props {
   locale: AppLocale;
@@ -63,6 +65,7 @@ export default function ArenaOverviewPanel({
   const now = useNow();
   const timeZone = useDisplayTimeZone();
   const assetUrl = useAssetUrl();
+  const { server } = useContentServerScope();
   const seasons = catalog?.seasons ?? [];
   const defaultSeason = useMemo(() => selectDefaultArenaSeason(seasons, now), [seasons, now]);
   const [localSeasonId, setLocalSeasonId] = useState<number | null>(null);
@@ -147,6 +150,8 @@ export default function ArenaOverviewPanel({
           <LeagueCard
             key={`${season.id}:${league.id}`}
             locale={locale}
+            server={server}
+            seasonId={season.id}
             league={league}
             query={query}
             now={now}
@@ -241,6 +246,8 @@ export default function ArenaOverviewPanel({
 
 function LeagueCard({
   locale,
+  server,
+  seasonId,
   league,
   query,
   now,
@@ -248,6 +255,8 @@ function LeagueCard({
   assetUrl,
 }: {
   locale: AppLocale;
+  server: GameServer;
+  seasonId: number;
   league: ArenaLeagueViewModel;
   query: string;
   now: number | null;
@@ -276,6 +285,7 @@ function LeagueCard({
     rule,
     isLiveRule: isLiveWeek,
   })}`;
+  const rankingHref = getArenaRankingHref(locale, { server, season: seasonId, band: league.bandId });
 
   return (
     <article
@@ -293,9 +303,14 @@ function LeagueCard({
           )}
           <h3 className="truncate text-subtitle text-ink">{league.name}</h3>
         </div>
-        <a href={deckHref} className="button button-secondary button-small shrink-0">
-          {t(locale, isLiveWeek ? "arenaOverview.openDeck" : "arenaOverview.openDeckWeek")}
-        </a>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <a href={rankingHref} className="button button-secondary button-small shrink-0">
+            {t(locale, "arenaOverview.openRanking")}
+          </a>
+          <a href={deckHref} className="button button-secondary button-small shrink-0">
+            {t(locale, isLiveWeek ? "arenaOverview.openDeck" : "arenaOverview.openDeckWeek")}
+          </a>
+        </div>
       </header>
 
       {rule ? (

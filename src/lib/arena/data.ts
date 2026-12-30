@@ -56,6 +56,14 @@ export interface RawArenaRewardRow extends RawResource {
   rankEnd?: number;
 }
 
+export interface RawArenaRankingReward extends RawResource {
+  id: number;
+  leagueId?: number;
+  rankStart?: number;
+  rankEnd?: number;
+  rewardGroupId?: number;
+}
+
 export interface ArenaRuleViewModel {
   id: number;
   leagueId: number;
@@ -93,6 +101,19 @@ export interface ArenaRangeRewardViewModel {
   reward: RewardViewModel;
 }
 
+export interface ArenaRankingRewardBandViewModel {
+  rankStart: number;
+  rankEnd: number;
+  rewards: RewardViewModel[];
+}
+
+export interface ArenaRankingRewardGroupViewModel {
+  leagueId: number;
+  bands: ArenaRankingRewardBandViewModel[];
+  /** Every band's ending rank (`rankEnd`), ascending: 1, 2, 3, 10, 50, … */
+  cutoffs: number[];
+}
+
 export interface ArenaLeagueViewModel {
   id: number;
   bandId: number;
@@ -101,6 +122,10 @@ export interface ArenaLeagueViewModel {
   rules: ArenaRuleViewModel[];
   songs: ArenaSongSummary[];
   ranks: ArenaRankStepViewModel[];
+  /** Ranking rewards of this league, falling back to league 0's shared bands when the league has none. */
+  rankingRewards: ArenaRankingRewardBandViewModel[];
+  /** Rank cut-offs (`rankEnd`) of `rankingRewards`, ascending. */
+  rankingCutoffs: number[];
 }
 
 export interface ArenaSeasonViewModel {
@@ -112,6 +137,8 @@ export interface ArenaSeasonViewModel {
   leagues: ArenaLeagueViewModel[];
   dailyRewards: ArenaRangeRewardViewModel[];
   seasonRewards: ArenaRangeRewardViewModel[];
+  /** Ranking rewards grouped by league id; league 0 holds the shared bands. */
+  rankingRewards: ArenaRankingRewardGroupViewModel[];
 }
 
 export interface ArenaCatalogViewModel {
@@ -126,6 +153,7 @@ export interface NormalizeArenaCatalogInput {
   dailyRewards: readonly RawArenaRewardRow[];
   seasonRewards: readonly RawArenaRewardRow[];
   promotionRewards: readonly RawArenaRewardRow[];
+  rankingRewards?: readonly RawArenaRankingReward[];
   bands: readonly RawBand[];
   songs: readonly MusicViewModel[];
   texts: readonly RawText[];
@@ -181,6 +209,36 @@ export function normalizeArenaCatalog(input: NormalizeArenaCatalogInput): ArenaC
   const dailyRewards = input.dailyRewards.map((row) => toRangeReward(row, input.resolveReward));
   const seasonRewards = input.seasonRewards.map((row) => toRangeReward(row, input.resolveReward));
   const promotionRewards = input.promotionRewards.map((row) => toRangeReward(row, input.resolveReward));
+
+  const rankingBandsByLeague = new Map<number, Map<string, ArenaRankingRewardBandViewModel>>();
+  for (const row of input.rankingRewards ?? []) {
+    const rankStart = Number(row.rankStart ?? 0);
+    const rankEnd = Number(row.rankEnd ?? 0);
+    if (!Number.isFinite(rankStart) || !Number.isFinite(rankEnd) || rankStart <= 0 || rankEnd < rankStart) continue;
+    const leagueId = Number(row.leagueId ?? 0);
+    const bands = rankingBandsByLeague.get(leagueId) ?? new Map<string, ArenaRankingRewardBandViewModel>();
+    const key = `${rankStart}:${rankEnd}`;
+    const band = bands.get(key) ?? { rankStart, rankEnd, rewards: [] };
+    const resourceType = Number(row.resourceType ?? 0);
+    const resourceId = Number(row.resourceId ?? 0);
+    const resourceCount = Number(row.resourceCount ?? 0);
+    if (resourceType > 0 && resourceId > 0 && resourceCount > 0) {
+      band.rewards.push(input.resolveReward({ resourceType, resourceId, resourceCount }));
+    }
+    bands.set(key, band);
+    rankingBandsByLeague.set(leagueId, bands);
+  }
+  const rankingRewardGroups: ArenaRankingRewardGroupViewModel[] = [...rankingBandsByLeague.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([leagueId, bands]) => {
+      const list = [...bands.values()].sort((a, b) => a.rankStart - b.rankStart || a.rankEnd - b.rankEnd);
+      return {
+        leagueId,
+        bands: list,
+        cutoffs: [...new Set(list.map((band) => band.rankEnd))].sort((a, b) => a - b),
+      };
+    });
+  const sharedRankingRewards = rankingRewardGroups.find((group) => group.leagueId === 0)?.bands ?? [];
 
   const sortedSeasons = [...input.seasons].sort(
     (a, b) => (parseMasterDate(b.startAt) ?? 0) - (parseMasterDate(a.startAt) ?? 0) || b.id - a.id,
@@ -258,6 +316,10 @@ export function normalizeArenaCatalog(input: NormalizeArenaCatalogInput): ArenaC
             };
           });
 
+        const ownRankingRewards = rankingRewardGroups.find((group) => group.leagueId === leagueId)?.bands ?? [];
+        const resolvedRankingRewards = ownRankingRewards.length > 0 ? ownRankingRewards : sharedRankingRewards;
+        const rankingCutoffs = [...new Set(resolvedRankingRewards.map((band) => band.rankEnd))].sort((a, b) => a - b);
+
         return {
           id: leagueId,
           bandId,
@@ -266,6 +328,8 @@ export function normalizeArenaCatalog(input: NormalizeArenaCatalogInput): ArenaC
           rules,
           songs,
           ranks,
+          rankingRewards: resolvedRankingRewards,
+          rankingCutoffs,
         };
       });
 
@@ -278,6 +342,7 @@ export function normalizeArenaCatalog(input: NormalizeArenaCatalogInput): ArenaC
       leagues,
       dailyRewards,
       seasonRewards,
+      rankingRewards: rankingRewardGroups,
     };
   });
 

@@ -44,3 +44,32 @@ export function parseMusicRankingSearch(search: string): number | null {
   const musicId = Number(new URLSearchParams(search).get("music"));
   return Number.isSafeInteger(musicId) && musicId > 0 ? musicId : null;
 }
+
+export interface ArenaRankingQuery {
+  server?: GameServer | null;
+  season?: string | number | null;
+  band?: string | number | null;
+}
+
+/** The Gekiso Arena ranking tool (`?server=&season=&band=`); empty parts are left out. */
+export function getArenaRankingHref(locale: AppLocale, query: ArenaRankingQuery = {}): string {
+  const path = localizePath(getRoutePathById("arena-ranking"), locale);
+  const params = new URLSearchParams();
+  if (query.server) params.set("server", query.server);
+  if (query.season !== undefined && query.season !== null && String(query.season) !== "") params.set("season", String(query.season));
+  if (query.band !== undefined && query.band !== null && String(query.band) !== "") params.set("band", String(query.band));
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+export function parseArenaRankingSearch(search: string): { server: GameServer | null; season: number | null; band: number | null } {
+  const params = new URLSearchParams(search);
+  const server = params.get("server");
+  const positiveInt = (key: string): number | null => {
+    const value = params.get(key);
+    if (!value || !/^\d{1,19}$/.test(value)) return null;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  };
+  return { server: isGameServer(server) ? server : null, season: positiveInt("season"), band: positiveInt("band") };
+}

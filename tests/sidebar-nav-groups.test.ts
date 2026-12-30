@@ -31,6 +31,8 @@ describe("navigation group membership", () => {
       ["/events", "events"],
       ["/events/list", "events"],
       ["/events/123", "events"],
+      ["/events/tracker", "events"],
+      ["/tools/arena-ranking", "events"],
       ["/calendar", "events"],
       ["/rewards/1", "events"],
       ["/gacha/2", "events"],

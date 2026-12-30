@@ -663,6 +663,22 @@ export const routeRegistry = [
         keywords: ["tracker", "ranking", "leaderboard", "cutoff", "challenge", "event points"],
       },
       {
+        // rankd's live Gekiso Arena boards (leaderboard, cut-offs, rank distribution, deck trend): `?server=&season=&band=`.
+        id: "arena-ranking",
+        path: "/tools/arena-ranking",
+        labelKey: "nav.items.arenaRanking",
+        component: "arena-ranking",
+        seo: {
+          titleKey: "seo.arenaRanking.title",
+          descriptionKey: "seo.arenaRanking.description",
+          keywords: ["BanG Dream! Our Notes arena ranking", "Our Notes Gekiso Arena", "Gekiso Arena leaderboard", "arena tier cutoffs", "arena rank distribution", "arena deck trend"],
+          sitemap: { priority: 0.7, changefreq: "hourly" },
+        },
+        nav: { order: 55, icon: "sparkles" },
+        searchable: true,
+        keywords: ["arena", "gekiso arena", "arena ranking", "leaderboard", "lp", "cutoff"],
+      },
+      {
         // MasterRealLiveSchedule: the bands' real-world live performances shown in game.
         id: "real-lives",
         path: "/events/real-lives",

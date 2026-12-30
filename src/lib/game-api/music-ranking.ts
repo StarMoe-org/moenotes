@@ -6,6 +6,26 @@ export interface MusicRanking {
   players?: RankingPlayer[];
 }
 
+export interface RankingProfileCard {
+  name?: string;
+  slot?: number;
+  thumbnailUrl?: string[];
+}
+
+export interface RankingPlayerProfile {
+  id?: string;
+  name?: string;
+  profileId?: string;
+  profileCard?: RankingProfileCard;
+}
+
+export interface RankingDeck {
+  id?: string | number;
+  name?: string;
+  totalPower?: number;
+  cards?: RankingDeckSlot[];
+}
+
 export interface RankingPlayer {
   score?: number;
   playerData?: {
@@ -13,22 +33,10 @@ export interface RankingPlayer {
     name?: string;
     profileId?: string;
     rankExp?: number;
-    profileCard?: {
-      name?: string;
-      slot?: number;
-      thumbnailUrl?: string[];
-    };
+    profileCard?: RankingProfileCard;
   };
-  highScoreDeck?: { id?: number; name?: string; totalPower?: number; cards?: RankingDeckSlot[] };
-  profile?: {
-    id?: string;
-    name?: string;
-    profileId?: string;
-    profileCard?: {
-      name?: string;
-      thumbnailUrl?: string[];
-    };
-  };
+  highScoreDeck?: RankingDeck;
+  profile?: RankingPlayerProfile;
 }
 
 export interface RankingDeckSlot {
@@ -75,6 +83,21 @@ export interface DeckCardLookup {
   levelExp: { member: Record<string, number[]>; support: Record<string, number[]> };
 }
 
+/** Converts the game's deck card slots into numeric card ids, ordered by slot. */
+export function toRankingDeckCards(cards: readonly RankingDeckSlot[] | undefined): RankingDeckCard[] {
+  return (Array.isArray(cards) ? cards : [])
+    .map((slot) => ({
+      slot: slot.slotIndex ?? 0,
+      memberCardId: numericId(slot.memberCard?.cardId),
+      memberExp: slot.memberCard?.exp ?? null,
+      cardRank: slot.memberCard?.cardRank ?? null,
+      supportCardId: numericId(slot.supportCard?.cardId),
+      supportExp: slot.supportCard?.exp ?? null,
+      supportRank: slot.supportCard?.rank ?? null,
+    }))
+    .sort((a, b) => a.slot - b.slot);
+}
+
 /** The highest level whose total exp `exp` reaches, or null without the table or the exp. */
 export function levelFromExp(levelExp: readonly number[] | undefined, exp: number | null): number | null {
   if (!levelExp?.length || exp === null) return null;
@@ -118,17 +141,7 @@ export function toRankingRows(ranking: MusicRanking, by: "score" | "response" = 
       score,
       deckName: deck?.name ?? "",
       totalPower: typeof deck?.totalPower === "number" ? deck.totalPower : null,
-      cards: (Array.isArray(deck?.cards) ? deck.cards : [])
-        .map((slot) => ({
-          slot: slot.slotIndex ?? 0,
-          memberCardId: numericId(slot.memberCard?.cardId),
-          memberExp: slot.memberCard?.exp ?? null,
-          cardRank: slot.memberCard?.cardRank ?? null,
-          supportCardId: numericId(slot.supportCard?.cardId),
-          supportExp: slot.supportCard?.exp ?? null,
-          supportRank: slot.supportCard?.rank ?? null,
-        }))
-        .sort((a, b) => a.slot - b.slot),
+      cards: toRankingDeckCards(deck?.cards),
       profileCard: cardImages > 0 ? { name: typeof profileCard?.name === "string" && profileCard.name ? profileCard.name : null, images: cardImages } : null,
       profileId: typeof profile?.profileId === "string" ? profile.profileId : (typeof player.playerData?.profileId === "string" ? player.playerData.profileId : null),
     };
