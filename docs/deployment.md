@@ -222,6 +222,7 @@ never asks for them; to rebuild an old key, delete that Release and its tag.
 | `MOENOTES_KEEP_BUILDS` | `4` | Builds kept on disk (see [Disk](#disk)) |
 | `MOENOTES_COMPRESS_WORKERS` | half the CPUs | Files the background compression works on at once |
 | `PUBLIC_*` | public origins | Public build settings forwarded to CI and part of the source revision. `PUBLIC_ASSET_API` also moves the release manifest the server polls. See `src/config/assets.ts` and the feature docs for each variable |
+| `PUBLIC_TURNSTILE_SITE_KEY` | _(unset)_ | Cloudflare Turnstile site key for on-demand music ranking refresh. The refresh action stays hidden while unset. See `src/config/game-api.ts` |
 
 `MOENOTES_BUILD_MODE`, `MOENOTES_SPLIT_LOCALES`, `MOENOTES_SYNC_WAIT_SECONDS`, `MOENOTES_SERVERS`,
 `MOENOTES_VERSION_URL` and `MOENOTES_MASTERDATA_DIR` belonged to the former Bun server's local build mode. They no

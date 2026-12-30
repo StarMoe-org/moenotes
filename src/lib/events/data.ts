@@ -626,7 +626,8 @@ export function normalizeEvents(data: EventMasterData, sources: EventSources, re
         loopReward: loop ? { from: loop.loopStartEventPoint, every: loop.loopEventPoint, rewards: rewardsOf(loop.rewardIds) } : null,
         live: liveRows(data.livePoints, data.liveRewards, event.liveEventPointGroup, event.liveEventRewardGroup),
         challengeLive: liveRows(data.challengePoints, data.challengeRewards, event.challengeLiveEventPointGroup, event.challengeLiveEventRewardGroup),
-        rankings: { score: !event.isRankingDisabled, music: !event.isMusicRankingDisabled, totalMusic: !event.isTotalMusicRankingDisabled },
+        // Only the JP 1.4.0 client (eventType 1) shows the total song ranking (MasterEvent.ShowsTotalMusicRanking).
+        rankings: { score: !event.isRankingDisabled, music: !event.isMusicRankingDisabled, totalMusic: event.eventType === 1 && !event.isTotalMusicRankingDisabled },
         missions: eventMissions.map((mission) => ({ id: mission.id, description: describeEventMission(mission), rewards: rewardsOf(mission.missionRewardIds) })),
         boxGacha: boxGachaSection(event, boxGachasByEvent.get(event.id) ?? []),
         rankingRewards: rankingTier(eventRankingRewards),

@@ -26,6 +26,7 @@ declare namespace NodeJS {
     PUBLIC_CUBISM_MOTIONSYNC_CORE?: string;
     PUBLIC_SPINE_RUNTIME?: string;
     PUBLIC_GAME_API?: string;
+    PUBLIC_TURNSTILE_SITE_KEY?: string;
     PUBLIC_MOENOTES_VERSION?: string;
     PUBLIC_MOENOTES_REVISION?: string;
   }

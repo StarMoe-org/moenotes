@@ -16,6 +16,10 @@ export interface GameApiResponse<T> {
   serverTime: number | null;
   /** The copy is past its refresh time; rankd is already refreshing it. */
   stale: boolean;
+  /** rankd is refreshing this copy right now, `X-Refreshing`. */
+  refreshing: boolean;
+  /** Seconds until an on-demand refresh is allowed again, `X-Refresh-Cooldown`; null when absent or not positive. */
+  refreshCooldown: number | null;
   /** Announcement version (`lastUpdatedAt`), `X-Revision`. */
   revision: string | null;
   /** False once an announcement has left the game's list (`X-Listed: 0`). */
@@ -46,6 +50,18 @@ export class GameApiError extends Error {
 
 export function fetchMusicRanking(server: GameServer, musicId: number, signal?: AbortSignal): Promise<GameApiResponse<MusicRanking>> {
   return getJson(`${gameApiConfig.base}/${server}/music/${musicId}/ranking`, signal);
+}
+
+/**
+ * Ask rankd to fetch the song's ranking from the game now. The Cloudflare Turnstile token proves a person made
+ * the request; success returns the refreshed ranking with its new `X-Fetched-At` and `X-Refresh-Cooldown`.
+ */
+export function refreshMusicRanking(server: GameServer, musicId: number, turnstileToken: string, signal?: AbortSignal): Promise<GameApiResponse<MusicRanking>> {
+  return requestJson(`${gameApiConfig.base}/${server}/music/${musicId}/ranking/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turnstileToken }),
+  }, signal);
 }
 
 export function fetchAnnouncements(server: GameServer, signal?: AbortSignal): Promise<GameApiResponse<AnnouncementList>> {
@@ -96,9 +112,25 @@ export async function fetchAnnouncementRevisions(server: GameServer, id: string,
 }
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<GameApiResponse<T>> {
+  return requestJson<T>(url, {}, signal);
+}
+
+interface JsonRequestInit {
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+async function requestJson<T>(url: string, init: JsonRequestInit, signal?: AbortSignal): Promise<GameApiResponse<T>> {
   let response: Response;
   try {
-    response = await fetch(url, { signal: signal ?? null, credentials: "omit", headers: { Accept: "application/json" } });
+    response = await fetch(url, {
+      signal: signal ?? null,
+      credentials: "omit",
+      method: init.method ?? "GET",
+      headers: { Accept: "application/json", ...init.headers },
+      ...(init.body === undefined ? {} : { body: init.body }),
+    });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new GameApiError(0, "network", error instanceof Error ? error.message : String(error), null);
@@ -114,6 +146,8 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<GameApiRes
     fetchedAt: headerNumber(response, "X-Fetched-At"),
     serverTime: headerNumber(response, "X-Server-Time"),
     stale: response.headers.get("X-Stale") === "1",
+    refreshing: response.headers.get("X-Refreshing") === "1",
+    refreshCooldown: headerPositiveInteger(response, "X-Refresh-Cooldown"),
     revision: response.headers.get("X-Revision"),
     listed: response.headers.get("X-Listed") !== "0",
     collectStatus: response.headers.get("X-Collect-Status"),
@@ -125,4 +159,9 @@ function headerNumber(response: Response, name: string): number | null {
   const raw = response.headers.get(name);
   const value = raw === null ? Number.NaN : Number(raw);
   return Number.isFinite(value) ? value : null;
+}
+
+function headerPositiveInteger(response: Response, name: string): number | null {
+  const value = headerNumber(response, name);
+  return value !== null && Number.isInteger(value) && value > 0 ? value : null;
 }

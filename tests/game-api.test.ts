@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { gameApiConfig } from "../src/config/game-api";
 import { announcementSrcdoc, isUpdatedSinceSeen, newsCategory } from "../src/lib/game-api/announcements";
+import { GameApiError, refreshMusicRanking } from "../src/lib/game-api/client";
 import { challengeReadable, hasPointRanking, pointRankingReadable, rewardBoundaries, totalRankingReadable } from "../src/lib/game-api/events";
 import { parseEventTrackerSearch } from "../src/lib/game-api/links";
 import { levelFromExp, toRankingRows } from "../src/lib/game-api/music-ranking";
@@ -130,6 +132,95 @@ describe("announcements", () => {
     expect(isUpdatedSinceSeen(item, {})).toBe(false);
     expect(isUpdatedSinceSeen(item, { "2": "1790669340" })).toBe(false);
     expect(isUpdatedSinceSeen(item, { "2": "1790597820" })).toBe(true);
+  });
+});
+
+describe("music ranking refresh", () => {
+  const originalFetch = globalThis.fetch;
+
+  function mockFetch(handler: (input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response>) {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return handler(input, init);
+    }) as typeof fetch;
+    return calls;
+  }
+
+  async function failure(promise: Promise<unknown>): Promise<GameApiError> {
+    try {
+      await promise;
+    } catch (error) {
+      expect(error).toBeInstanceOf(GameApiError);
+      return error as GameApiError;
+    }
+    throw new Error("expected the request to fail");
+  }
+
+  test("POSTs the Turnstile token and reads the refresh headers", async () => {
+    const calls = mockFetch(() => new Response(JSON.stringify({ players: [{ score: 1000, playerData: { id: "a", name: "A" } }] }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Fetched-At": "1700000000000",
+        "X-Server-Time": "1700000001000",
+        "X-Refreshing": "1",
+        "X-Refresh-Cooldown": "45",
+        "Cache-Control": "no-store",
+      },
+    }));
+    try {
+      const response = await refreshMusicRanking("jp", 100109, "token-abc");
+      expect(calls).toHaveLength(1);
+      const call = calls[0]!;
+      expect(call.url).toBe(`${gameApiConfig.base}/jp/music/100109/ranking/refresh`);
+      expect(call.init?.method).toBe("POST");
+      expect(call.init?.headers).toMatchObject({ Accept: "application/json", "Content-Type": "application/json" });
+      expect(JSON.parse(String(call.init?.body))).toEqual({ turnstileToken: "token-abc" });
+      expect(response.data.players?.[0]?.score).toBe(1000);
+      expect(response.fetchedAt).toBe(1_700_000_000_000);
+      expect(response.serverTime).toBe(1_700_000_001_000);
+      expect(response.refreshing).toBe(true);
+      expect(response.refreshCooldown).toBe(45);
+      expect(response.stale).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("a missing or non-positive cooldown header is null", async () => {
+    mockFetch(() => new Response("{}", { status: 200, headers: { "X-Refresh-Cooldown": "0" } }));
+    try {
+      const response = await refreshMusicRanking("tw", 1, "token");
+      expect(response.refreshing).toBe(false);
+      expect(response.refreshCooldown).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("parses cooldown, rate limit and Turnstile errors", async () => {
+    const cases = [
+      { status: 429, kind: "cooldown", retryAfter: "30" },
+      { status: 429, kind: "rate_limited", retryAfter: "120" },
+      { status: 403, kind: "turnstile_failed", retryAfter: null },
+      { status: 400, kind: "turnstile_required", retryAfter: null },
+    ];
+    for (const entry of cases) {
+      mockFetch(() => new Response(JSON.stringify({ error: { kind: entry.kind, message: `${entry.kind} message` } }), {
+        status: entry.status,
+        headers: entry.retryAfter === null ? {} : { "Retry-After": entry.retryAfter },
+      }));
+      try {
+        const error = await failure(refreshMusicRanking("jp", 100109, "stale-token"));
+        expect(error.status).toBe(entry.status);
+        expect(error.kind).toBe(entry.kind);
+        expect(error.message).toBe(`${entry.kind} message`);
+        expect(error.retryAfter).toBe(entry.retryAfter === null ? null : Number(entry.retryAfter));
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }
   });
 });
 

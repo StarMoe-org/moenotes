@@ -29,6 +29,7 @@ export const PUBLIC_ENV_KEYS = [
   "PUBLIC_CUBISM_MOTIONSYNC_CORE",
   "PUBLIC_SPINE_RUNTIME",
   "PUBLIC_GAME_API",
+  "PUBLIC_TURNSTILE_SITE_KEY",
 ] as const;
 
 /** The `env` map of next.config.ts; the version footer fields are always present. */

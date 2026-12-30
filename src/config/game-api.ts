@@ -7,6 +7,9 @@ import { GAME_SERVER_PROFILES, GAME_SERVERS, type GameServer } from "./servers";
  */
 export const gameApiConfig = {
   base: `${(process.env.PUBLIC_GAME_API || "https://api.bdon.moe").replace(/\/+$/, "")}/api/v1`,
+  /** Cloudflare Turnstile site key for on-demand music ranking refresh; empty hides the refresh action. */
+  turnstileSiteKey: (process.env.PUBLIC_TURNSTILE_SITE_KEY || "").trim(),
+  turnstileScriptUrl: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
 } as const;
 
 /** Game servers rankd collects, in the order the switchers show them: every server of src/config/servers.ts. */
