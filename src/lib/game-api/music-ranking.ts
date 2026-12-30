@@ -50,6 +50,7 @@ export interface RankingDeckCard {
   slot: number;
   memberCardId: number | null;
   memberExp: number | null;
+  memberAwakeCount: number | null;
   cardRank: number | null;
   supportCardId: number | null;
   supportExp: number | null;
@@ -69,6 +70,8 @@ export interface RankingRow {
   /** Profile card information when available from the ranking data. */
   profileCard?: { name: string | null; images: number } | null;
   profileId?: string | null;
+  /** Arena rank medal and division name, shown beside the player's score. */
+  rankBadge?: { name: string; iconUrl: string | null } | null;
 }
 
 /**
@@ -90,6 +93,7 @@ export function toRankingDeckCards(cards: readonly RankingDeckSlot[] | undefined
       slot: slot.slotIndex ?? 0,
       memberCardId: numericId(slot.memberCard?.cardId),
       memberExp: slot.memberCard?.exp ?? null,
+      memberAwakeCount: typeof slot.memberCard?.awakeCount === "number" ? slot.memberCard.awakeCount : null,
       cardRank: slot.memberCard?.cardRank ?? null,
       supportCardId: numericId(slot.supportCard?.cardId),
       supportExp: slot.supportCard?.exp ?? null,

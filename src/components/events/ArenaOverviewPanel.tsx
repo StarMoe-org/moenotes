@@ -10,6 +10,7 @@ import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
 import { localizePath } from "@/i18n/routing";
+import { getArenaRankMedalUrl } from "@/lib/arena/assets";
 import {
   buildArenaDeckQuery,
   nextArenaTransitionAt,
@@ -212,22 +213,32 @@ export default function ArenaOverviewPanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-divider">
-                    {activeRewardLeague.ranks.map((step) => (
-                      <tr key={step.id} className="hover:bg-paper">
-                        <td className="p-2 font-medium text-ink">
-                          {step.name || `Rank ${step.rank}${step.division > 0 ? `-${step.division}` : ""}`}
-                        </td>
-                        <td className="p-2 text-right font-mono tabular-nums text-ink">
-                          {new Intl.NumberFormat(locale).format(step.lp)}
-                        </td>
-                        <td className="p-2">
-                          <RewardList locale={locale} rewards={step.promotionRewards} />
-                        </td>
-                        <td className="p-2">
-                          <RewardList locale={locale} rewards={step.dailyRewards} />
-                        </td>
-                      </tr>
-                    ))}
+                    {activeRewardLeague.ranks.map((step) => {
+                      const medalUrl = getArenaRankMedalUrl(step.rank, locale);
+                      return (
+                        <tr key={step.id} className="hover:bg-paper">
+                          <td className="p-2 font-medium text-ink">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              {medalUrl && (
+                                <img src={assetUrl(medalUrl)} alt="" className="h-6 w-6 shrink-0 object-contain" loading="lazy" />
+                              )}
+                              <span className="truncate">
+                                {step.name || `Rank ${step.rank}${step.division > 0 ? `-${step.division}` : ""}`}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="p-2 text-right font-mono tabular-nums text-ink">
+                            {new Intl.NumberFormat(locale).format(step.lp)}
+                          </td>
+                          <td className="p-2">
+                            <RewardList locale={locale} rewards={step.promotionRewards} />
+                          </td>
+                          <td className="p-2">
+                            <RewardList locale={locale} rewards={step.dailyRewards} />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

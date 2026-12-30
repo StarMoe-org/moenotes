@@ -14,7 +14,7 @@ export interface CardParameters {
   totalPower: number;
 }
 
-type BaseParameters = Pick<CardParameters, "performancePower" | "technicPower" | "visualPower">;
+export type BaseParameters = Pick<CardParameters, "performancePower" | "technicPower" | "visualPower">;
 
 export interface RawCardLevel {
   group: number;
@@ -132,6 +132,28 @@ export function memberCardLevelLimit(growth: MemberCardGrowth, awakeCount: numbe
   return growth.awakeSteps.find((step) => step.awakeCount === awakeCount)?.limitLevel ?? growth.levelCurve.length;
 }
 
+export interface MemberCardParametersRates {
+  level: ParameterRates;
+  awake?: ParameterRates;
+  rank?: ParameterRates;
+}
+
+/**
+ * Mirrors the client's App.Local.MemberCard.get_Power from pre-resolved rates, so callers that keep compact rate
+ * tables instead of full growth curves get identical power numbers.
+ */
+export function memberCardParametersFromRates(card: BaseParameters, rates: MemberCardParametersRates): CardParameters {
+  const awakeRates = rates.awake ?? NO_RATES;
+  const rankRates = rates.rank ?? NO_RATES;
+  const scale = (max: number, index: 0 | 1 | 2) =>
+    scaleByRate(max, rates.level[index]) + scaleByRateFactor(max, awakeRates[index]) + scaleByRate(max, rankRates[index]);
+  return withTotal({
+    performancePower: scale(card.performancePower, 0),
+    technicPower: scale(card.technicPower, 1),
+    visualPower: scale(card.visualPower, 2),
+  });
+}
+
 /**
  * Mirrors the client's App.Local.MemberCard.get_Power: level, awake and rank terms are floored
  * separately in float32 and summed. Memory bonuses are not modelled.
@@ -141,13 +163,7 @@ export function memberCardParameters(card: BaseParameters, growth: MemberCardGro
   if (!levelRates) return withTotal(card);
   const awakeRates = growth.awakeSteps.find((step) => step.awakeCount === build.awakeCount)?.rates ?? NO_RATES;
   const rankRates = growth.rankSteps.find((step) => step.rank === build.rank)?.rates ?? NO_RATES;
-  const scale = (max: number, index: 0 | 1 | 2) =>
-    scaleByRate(max, levelRates[index]) + scaleByRateFactor(max, awakeRates[index]) + scaleByRate(max, rankRates[index]);
-  return withTotal({
-    performancePower: scale(card.performancePower, 0),
-    technicPower: scale(card.technicPower, 1),
-    visualPower: scale(card.visualPower, 2),
-  });
+  return memberCardParametersFromRates(card, { level: levelRates, awake: awakeRates, rank: rankRates });
 }
 
 export function levelParameters(card: BaseParameters, levelCurve: ParameterRates[], level: number): CardParameters {

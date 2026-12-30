@@ -1,19 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import { assetConfig } from "../src/config/assets";
 import { gameApiConfig } from "../src/config/game-api";
-import { normalizeArenaCatalog } from "../src/lib/arena/data";
+import { getArenaRankMedalUrl, resolveArenaRankByLp } from "../src/lib/arena/assets";
+import { normalizeArenaCatalog, type ArenaRankStepViewModel } from "../src/lib/arena/data";
 import { announcementSrcdoc, isUpdatedSinceSeen, newsCategory } from "../src/lib/game-api/announcements";
 import {
   ARENA_TIER_CUTOFF_RANKS,
   arenaTierCutoffs,
+  buildArenaDonutSlices,
   groupArenaRankDistribution,
   toArenaRankingRows,
   type ArenaRankDistribution,
+  type DeckPowerLookup,
 } from "../src/lib/game-api/arena-ranking";
 import {
   GameApiError,
   fetchArenaDeckTrend,
   fetchArenaLatest,
   fetchArenaRankDistribution,
+  fetchArenaRankDistributionSnapshots,
   fetchArenaSummary,
   fetchArenaTiers,
   fetchArenas,
@@ -162,6 +167,14 @@ describe("arena ranking", () => {
       if (url.endsWith("/arenas/1/2/deck-trend")) {
         return json({ server: "jp", seasonId: "1", bandId: 2, fetchedAt: 1795900000000, leaders: [{ memberCardId: "1001" }], members: [], supports: [{ supportCardId: "2001" }] });
       }
+      if (url.includes("/arenas/1/2/rank-distribution/snapshots")) {
+        return json({
+          server: "jp",
+          seasonId: "1",
+          bandId: 2,
+          snapshots: [{ fetchedAt: 1795800000000, totalPlayers: 900, probes: 4, divisions: [{ rankId: 11, rank: 1, division: 1, minLp: 0, count: 300 }] }],
+        });
+      }
       if (url.endsWith("/arenas/1/2/rank-distribution")) {
         return json({ server: "jp", seasonId: "1", bandId: 2, fetchedAt: 1795900000000, totalPlayers: 1000, probes: 4, divisions: [{ rankId: 11, rank: 1, division: 1, minLp: 0, count: 300 }] });
       }
@@ -194,6 +207,14 @@ describe("arena ranking", () => {
       expect(calls[5]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/rank-distribution`);
       expect(distribution.data.totalPlayers).toBe(1000);
       expect(distribution.data.divisions?.[0]?.count).toBe(300);
+
+      const snapshots = await fetchArenaRankDistributionSnapshots("jp", "1", 2);
+      expect(calls[6]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/rank-distribution/snapshots`);
+      expect(snapshots.data.snapshots?.[0]?.totalPlayers).toBe(900);
+
+      const filtered = await fetchArenaRankDistributionSnapshots("jp", 1, 2, { from: 1000, to: 2000, limit: 10 });
+      expect(calls[7]!.url).toBe(`${gameApiConfig.base}/jp/arenas/1/2/rank-distribution/snapshots?from=1000&to=2000&limit=10`);
+      expect(filtered.data.snapshots?.length).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -248,6 +269,73 @@ describe("arena ranking", () => {
     expect(rows[0]?.cards[0]?.memberCardId).toBe(1001);
   });
 
+  test("arena rows use the ranking profile card endpoint when profileCard is omitted", () => {
+    const rows = toArenaRankingRows({
+      rows: [
+        { rank: 1, point: 100, profile: { id: "p1", name: "A", profileId: "59166035144" } },
+        { rank: 2, point: 90, profile: { id: "p2", name: "B", profileId: "9002", profileCard: { name: "Named", thumbnailUrl: [] } } },
+        { rank: 3, point: 80, profile: { id: "p3", name: "C" } },
+      ],
+    });
+    expect(rows[0]).toMatchObject({ profileId: "59166035144", profileCard: { name: null, images: 1 } });
+    expect(rows[1]).toMatchObject({ profileId: "9002", profileCard: { name: "Named", images: 1 } });
+    expect(rows[2]).toMatchObject({ profileId: null, profileCard: null });
+  });
+
+  test("arena rows rebuild total power from deck cards when the board omits it", () => {
+    const power: DeckPowerLookup = {
+      member: { "1001": [1000, 2000, 3000, 1, 1, 1] },
+      support: { "2001": [400, 600, 800, 2] },
+      memberLevels: { "1": [[10000, 10000, 10000], [10000, 10000, 10000]] },
+      memberAwakes: { "1": [[0, 0, 0], [5000, 5000, 5000]] },
+      memberRanks: { "1": [[0, 0, 0], [10000, 10000, 10000]] },
+      supportLevels: { "2": [[5000, 5000, 5000]] },
+      levelExp: { member: { "1": [0, 100] }, support: { "2": [0] } },
+    };
+    const cards = [
+      { memberCard: { cardId: "1001", exp: 0, awakeCount: 1, cardRank: 1 }, supportCard: { cardId: "2001", exp: 0, rank: 5 } },
+    ];
+    const rows = toArenaRankingRows([
+      { rank: 1, point: 10, profile: { id: "a" }, deck: { name: "No power", cards } },
+      { rank: 2, point: 9, profile: { id: "b" }, deck: { name: "Zero power", totalPower: 0, cards } },
+      { rank: 3, point: 8, profile: { id: "c" }, deck: { name: "Declared", totalPower: 123456, cards } },
+    ], undefined, power);
+    // 1000/2000/3000 at 100% level + 50% awake + 100% rank = 15,000; support 400/600/800 at 50% = 900.
+    expect(rows.map((row) => row.totalPower)).toEqual([15900, 15900, 123456]);
+    expect(rows[0]?.cards[0]).toMatchObject({ memberAwakeCount: 1 });
+
+    const withoutPower = toArenaRankingRows([
+      { rank: 1, point: 10, profile: { id: "a" }, deck: { name: "No power", cards } },
+    ]);
+    expect(withoutPower[0]?.totalPower).toBeNull();
+  });
+
+  test("donut slices split the circle, skip empty ranks and draw a full ring for 100%", () => {
+    const slices = buildArenaDonutSlices([
+      { rank: 5, count: 250, share: 0.25 },
+      { rank: 4, count: 0, share: 0 },
+      { rank: 3, count: 250, share: 0.25 },
+      { rank: 2, count: 0, share: 0 },
+      { rank: 1, count: 500, share: 0.5 },
+    ]);
+    expect(slices.map((slice) => [slice.rank, slice.startAngle, slice.endAngle, slice.fullCircle, slice.path !== null])).toEqual([
+      [5, 0, 90, false, true],
+      [4, 90, 90, false, false],
+      [3, 90, 180, false, true],
+      [2, 180, 180, false, false],
+      [1, 180, 360, false, true],
+    ]);
+    expect(slices[0]?.path?.match(/A/g)).toHaveLength(2);
+    expect(slices[1]?.path).toBeNull();
+
+    const single = buildArenaDonutSlices([{ rank: 5, count: 40, share: 1 }]);
+    expect(single[0]).toMatchObject({ rank: 5, count: 40, share: 1, startAngle: 0, endAngle: 360, fullCircle: true });
+    expect(single[0]?.path?.match(/A/g)).toHaveLength(4);
+
+    const empty = buildArenaDonutSlices([{ rank: 5, count: 0, share: 0 }]);
+    expect(empty[0]).toMatchObject({ path: null, fullCircle: false, share: 0 });
+  });
+
   test("tier cutoffs keep reward boundaries and ranks past 100", () => {
     const latest = {
       rows: [
@@ -297,6 +385,64 @@ describe("arena ranking", () => {
       ["Bronze I", 0, 501, 1000],
     ]);
     expect(groups[0]?.divisions[0]).toMatchObject({ masterLp: 5000, name: "Master" });
+  });
+
+  test("official arena rank medals map ranks 1 through 7 and ignore unknown ranks", () => {
+    const api = assetConfig.api;
+    const slugs = ["beginner", "bronze", "silver", "gold", "platinum", "diamond", "dream"];
+    slugs.forEach((slug, index) => {
+      expect(getArenaRankMedalUrl(index + 1, "en-US"))
+        .toBe(`${api}/en/Effect/GekisouArena/Texture/Medal/rank_${slug}/rank_${slug}.webp`);
+    });
+    expect(getArenaRankMedalUrl(0, "en-US")).toBeNull();
+    expect(getArenaRankMedalUrl(8, "en-US")).toBeNull();
+  });
+
+  test("resolveArenaRankByLp picks the highest rank step at or below the LP", () => {
+    const ranks: ArenaRankStepViewModel[] = [
+      { id: 11, name: "Bronze 1", rank: 1, division: 1, lp: 0, promotionRewards: [], dailyRewards: [] },
+      { id: 12, name: "Bronze 2", rank: 1, division: 2, lp: 10, promotionRewards: [], dailyRewards: [] },
+      { id: 41, name: "Gold 1", rank: 4, division: 1, lp: 4155, promotionRewards: [], dailyRewards: [] },
+      { id: 51, name: "Platinum 1", rank: 5, division: 1, lp: 7755, promotionRewards: [], dailyRewards: [] },
+    ];
+    expect(resolveArenaRankByLp(ranks, 0)?.id).toBe(11);
+    expect(resolveArenaRankByLp(ranks, 10)?.id).toBe(12);
+    expect(resolveArenaRankByLp(ranks, 4155)?.id).toBe(41);
+    expect(resolveArenaRankByLp(ranks, 7754)?.id).toBe(41);
+    expect(resolveArenaRankByLp(ranks, 7755)?.id).toBe(51);
+    expect(resolveArenaRankByLp(ranks, 120000)?.id).toBe(51);
+    expect(resolveArenaRankByLp(ranks, -1)).toBeNull();
+  });
+
+  test("rank distribution strips division suffixes for major names and computes division LP ranges", () => {
+    const master: ArenaRankStepViewModel[] = [
+      { id: 51, name: "白金4", rank: 5, division: 4, lp: 7755, promotionRewards: [], dailyRewards: [] },
+      { id: 52, name: "白金3", rank: 5, division: 3, lp: 6355, promotionRewards: [], dailyRewards: [] },
+      { id: 41, name: "Platinum 4", rank: 4, division: 4, lp: 4155, promotionRewards: [], dailyRewards: [] },
+    ];
+    const distribution: ArenaRankDistribution = {
+      server: "jp",
+      seasonId: "1",
+      bandId: 2,
+      fetchedAt: 1,
+      totalPlayers: 100,
+      probes: 2,
+      divisions: [
+        { rankId: 51, rank: 5, division: 4, minLp: 7755, count: 10 },
+        { rankId: 52, rank: 5, division: 3, minLp: 6355, count: 20 },
+        { rankId: 41, rank: 4, division: 4, minLp: 4155, count: 30 },
+      ],
+    };
+    const groups = groupArenaRankDistribution(distribution, master);
+    expect(groups.map((group) => [group.rank, group.name, group.minLp])).toEqual([
+      [5, "白金", 6355],
+      [4, "Platinum", 4155],
+    ]);
+    expect(groups[0]!.divisions.map((division) => [division.name, division.minLp, division.maxLp])).toEqual([
+      ["白金4", 7755, null],
+      ["白金3", 6355, 7754],
+    ]);
+    expect(groups[1]!.divisions[0]).toMatchObject({ name: "Platinum 4", minLp: 4155, maxLp: 6354 });
   });
 
   test("arena ranking links keep valid query parts", () => {

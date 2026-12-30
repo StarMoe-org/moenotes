@@ -31,6 +31,7 @@ import {
   getBuildDeckArenas,
   getBuildDeckCardLookup,
   getBuildDeckEvents,
+  getBuildDeckPowerLookup,
   getBuildEvents,
   getBuildMusic,
   getBuildStories,
@@ -406,14 +407,15 @@ export function ChartDataServerPage({ locale }: { locale: AppLocale }) {
 }
 
 export async function ArenaRankingServerPage({ locale }: { locale: AppLocale }) {
-  const [arenaCatalogs, deckCards, servers] = await Promise.all([
+  const [arenaCatalogs, deckCards, deckPower, servers] = await Promise.all([
     getBuildArenaCatalogs(locale),
     getBuildDeckCardLookup(locale),
+    getBuildDeckPowerLookup(locale),
     getBuildServers(),
   ]);
   return (
     <PageHeader locale={locale} titleKey="nav.items.arenaRanking">
-      <ArenaRankingTool locale={locale} arenaCatalogs={arenaCatalogs} deckCards={deckCards} servers={servers} />
+      <ArenaRankingTool locale={locale} arenaCatalogs={arenaCatalogs} deckCards={deckCards} deckPower={deckPower} servers={servers} />
     </PageHeader>
   );
 }

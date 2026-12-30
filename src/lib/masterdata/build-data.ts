@@ -38,13 +38,16 @@ import {
   type SkillViewModel,
 } from "@/lib/cards/skills";
 import {
+  buildLevelCurve,
   buildMemberCardGrowth,
   type MemberCardGrowth,
+  type ParameterRates,
   type RawCardLevel,
   type RawMemberCardAwake,
   type RawMemberCardLevelLimit,
   type RawMemberCardRank,
 } from "@/lib/cards/growth";
+import type { DeckPowerLookup } from "@/lib/game-api/arena-ranking";
 import type { DeckCardLookup } from "@/lib/game-api/music-ranking";
 import type { DeckEvent, DeckArenaMusic } from "@/lib/deck/goals";
 import type { DeckArenaCatalog } from "@/lib/deck/arena";
@@ -1234,6 +1237,13 @@ export async function getBuildMusicDetailData(locale: AppLocale, songId: number)
   return mergedValue(`music-detail:${locale}:${songId}`, (server) => musicDetailOn(server, locale, songId));
 }
 
+/** Total exp per level of each level group, index `level - 1`. Shared by the card and power lookups. */
+function levelExpTables(rows: Array<RawCardLevel & { exp: number }>): Record<string, number[]> {
+  const groups: Record<string, number[]> = {};
+  for (const row of [...rows].sort((a, b) => a.level - b.level)) (groups[String(row.group)] ??= [])[row.level - 1] = row.exp;
+  return groups;
+}
+
 export function deckCardLookupOn(server: GameServer, locale: AppLocale): Promise<DeckCardLookup> {
   return memo(`deck-cards:${server}:${locale}`, async () => {
     const [cards, supportCards, rawCards, rawSupportCards, memberLevels, supportLevels] = await Promise.all([
@@ -1247,15 +1257,10 @@ export function deckCardLookupOn(server: GameServer, locale: AppLocale): Promise
     const memberGroups = new Map(rawCards._allData.map((card) => [card.id, card.memberCardLevelGroup]));
     const supportGroups = new Map(rawSupportCards._allData.map((card) => [card.id, card.supportCardLevelGroup]));
     // Total exp per level of each group, index `level - 1`.
-    const levelExp = (rows: Array<RawCardLevel & { exp: number }>) => {
-      const groups: Record<string, number[]> = {};
-      for (const row of [...rows].sort((a, b) => a.level - b.level)) (groups[String(row.group)] ??= [])[row.level - 1] = row.exp;
-      return groups;
-    };
     return {
       member: Object.fromEntries(cards.map((card) => [String(card.id), [card.assetId, card.characterId, card.rarity, card.cardType, card.title, memberGroups.get(card.id) ?? 0]])),
       support: Object.fromEntries(supportCards.map((card) => [String(card.id), [card.assetId, card.rarity, card.cardType, card.title, supportGroups.get(card.id) ?? 0]])),
-      levelExp: { member: levelExp(memberLevels._allData), support: levelExp(supportLevels._allData) },
+      levelExp: { member: levelExpTables(memberLevels._allData), support: levelExpTables(supportLevels._allData) },
     } satisfies DeckCardLookup;
   });
 }
@@ -1275,6 +1280,104 @@ export function getBuildDeckCardLookup(locale: AppLocale): Promise<DeckCardLooku
         support: Object.assign({}, ...lookups.map((lookup) => lookup.levelExp.support)),
       },
     } satisfies DeckCardLookup;
+  });
+}
+
+function levelCurveTables(rows: RawCardLevel[]): Record<string, ParameterRates[]> {
+  const byGroup = new Map<number, RawCardLevel[]>();
+  for (const row of rows) {
+    const list = byGroup.get(row.group);
+    if (list) list.push(row);
+    else byGroup.set(row.group, [row]);
+  }
+  const tables: Record<string, ParameterRates[]> = {};
+  for (const [group, groupRows] of byGroup) tables[String(group)] = buildLevelCurve(groupRows, group);
+  return tables;
+}
+
+function memberAwakeRateTables(rows: RawMemberCardAwake[]): Record<string, ParameterRates[]> {
+  const byGroup = new Map<number, Map<number, ParameterRates>>();
+  for (const row of rows) {
+    const byCount = byGroup.get(row.group) ?? new Map<number, ParameterRates>();
+    byCount.set(row.awakeCount, [row.performanceRate, row.technicRate, row.visualRate]);
+    byGroup.set(row.group, byCount);
+  }
+  const tables: Record<string, ParameterRates[]> = {};
+  for (const [group, byCount] of byGroup) {
+    const max = Math.max(...byCount.keys());
+    const table: ParameterRates[] = [];
+    for (let count = 0; count <= max; count += 1) table.push(byCount.get(count) ?? [0, 0, 0]);
+    tables[String(group)] = table;
+  }
+  return tables;
+}
+
+function memberRankRateTables(rows: RawMemberCardRank[]): Record<string, ParameterRates[]> {
+  const byGroup = new Map<number, Map<number, ParameterRates>>();
+  for (const row of rows) {
+    const byRank = byGroup.get(row.group) ?? new Map<number, ParameterRates>();
+    byRank.set(row.rank, [row.performanceRate, row.technicRate, row.visualRate]);
+    byGroup.set(row.group, byRank);
+  }
+  const tables: Record<string, ParameterRates[]> = {};
+  for (const [group, byRank] of byGroup) {
+    const max = Math.max(...byRank.keys());
+    const table: ParameterRates[] = [];
+    for (let rank = 0; rank <= max; rank += 1) table.push(byRank.get(rank) ?? [0, 0, 0]);
+    tables[String(group)] = table;
+  }
+  return tables;
+}
+
+/** Compact card base power and growth-rate tables for rebuilding deck total power on the client. */
+export function deckPowerLookupOn(server: GameServer, locale: AppLocale): Promise<DeckPowerLookup> {
+  return memo(`deck-power:${server}:${locale}`, async () => {
+    const [rawCards, rawSupportCards, memberLevels, supportLevels, memberAwakes, memberRanks] = await Promise.all([
+      table<RawMemberCard>("MasterMemberCard.json", server),
+      table<RawSupportCard>("MasterSupportCard.json", server),
+      table<RawCardLevel & { exp: number }>("MasterMemberCardLevel.json", server),
+      table<RawCardLevel & { exp: number }>("MasterSupportCardLevel.json", server),
+      table<RawMemberCardAwake>("MasterMemberCardAwake.json", server),
+      table<RawMemberCardRank>("MasterMemberCardRank.json", server),
+    ]);
+    return {
+      member: Object.fromEntries(rawCards._allData.map((card) => [
+        String(card.id),
+        [card.performancePowerMax, card.technicPowerMax, card.visualPowerMax, card.memberCardLevelGroup, card.memberCardAwakeGroup, card.memberCardRankGroup],
+      ])),
+      support: Object.fromEntries(rawSupportCards._allData.map((card) => [
+        String(card.id),
+        [card.performancePowerMax, card.technicPowerMax, card.visualPowerMax, card.supportCardLevelGroup],
+      ])),
+      memberLevels: levelCurveTables(memberLevels._allData),
+      memberAwakes: memberAwakeRateTables(memberAwakes._allData),
+      memberRanks: memberRankRateTables(memberRanks._allData),
+      supportLevels: levelCurveTables(supportLevels._allData),
+      levelExp: {
+        member: levelExpTables(memberLevels._allData),
+        support: levelExpTables(supportLevels._allData),
+      },
+    } satisfies DeckPowerLookup;
+  });
+}
+
+export function getBuildDeckPowerLookup(locale: AppLocale): Promise<DeckPowerLookup> {
+  return memo(`deck-power:${locale}`, async () => {
+    const lookups = (await eachServer((server) => deckPowerLookupOn(server, locale))).map(([, lookup]) => lookup).reverse();
+    const merge = <T>(pick: (lookup: DeckPowerLookup) => Record<string, T>): Record<string, T> =>
+      Object.assign({}, ...lookups.map(pick));
+    return {
+      member: merge((lookup) => lookup.member),
+      support: merge((lookup) => lookup.support),
+      memberLevels: merge((lookup) => lookup.memberLevels),
+      memberAwakes: merge((lookup) => lookup.memberAwakes),
+      memberRanks: merge((lookup) => lookup.memberRanks),
+      supportLevels: merge((lookup) => lookup.supportLevels),
+      levelExp: {
+        member: merge((lookup) => lookup.levelExp.member),
+        support: merge((lookup) => lookup.levelExp.support),
+      },
+    } satisfies DeckPowerLookup;
   });
 }
 

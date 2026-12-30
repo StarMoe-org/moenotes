@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ArenaDeckTrendPanel from "@/components/events/arena-ranking/ArenaDeckTrendPanel";
 import ArenaDistributionPanel from "@/components/events/arena-ranking/ArenaDistributionPanel";
 import ArenaLeaderboardPanel from "@/components/events/arena-ranking/ArenaLeaderboardPanel";
+import ArenaRewardsPanel from "@/components/events/arena-ranking/ArenaRewardsPanel";
 import ArenaRulesPanel from "@/components/events/arena-ranking/ArenaRulesPanel";
 import { ArenaStatusDot, collectStatusKey, eventStatusKey } from "@/components/events/arena-ranking/shared";
 import { arenaErrorKind, useArenaLoad } from "@/components/events/arena-ranking/use-arena-load";
@@ -15,7 +16,7 @@ import type { ArenaCatalogViewModel, ArenaLeagueViewModel, ArenaSeasonViewModel 
 import { selectDefaultArenaSeason } from "@/lib/arena/data";
 import { replaceUrl } from "@/lib/browser/history";
 import { getBandSmallIconUrl } from "@/lib/cards/assets";
-import type { ArenaLatest, ArenaSummary, ArenaSummaryBand, RankdArena } from "@/lib/game-api/arena-ranking";
+import type { ArenaLatest, ArenaSummary, ArenaSummaryBand, DeckPowerLookup, RankdArena } from "@/lib/game-api/arena-ranking";
 import { fetchArenaLatest, fetchArenas, fetchArenaSummary, GameApiError } from "@/lib/game-api/client";
 import { getArenaRankingHref, parseArenaRankingSearch } from "@/lib/game-api/links";
 import type { DeckCardLookup } from "@/lib/game-api/music-ranking";
@@ -31,10 +32,11 @@ interface Props {
   locale: AppLocale;
   arenaCatalogs: Partial<Record<GameServer, ArenaCatalogViewModel>>;
   deckCards: DeckCardLookup;
+  deckPower: DeckPowerLookup;
   servers?: readonly GameServer[];
 }
 
-const ARENA_TABS = ["leaderboard", "distribution", "deckTrend", "rules"] as const;
+const ARENA_TABS = ["leaderboard", "distribution", "deckTrend", "rewards", "rules"] as const;
 type ArenaTab = (typeof ARENA_TABS)[number];
 
 const LIVE_EVENT = new Set(["feature", "nowOn", "aggregation"]);
@@ -51,7 +53,7 @@ export default function ArenaRankingTool(props: Props) {
   return <ServerArenaRanking key={server} {...props} servers={availableServers} server={server} onPickServer={setPickedServer} />;
 }
 
-function ServerArenaRanking({ locale, arenaCatalogs, deckCards, servers, server, onPickServer }: Props & {
+function ServerArenaRanking({ locale, arenaCatalogs, deckCards, deckPower, servers, server, onPickServer }: Props & {
   servers: readonly GameServer[];
   server: GameServer;
   onPickServer: (server: GameServer) => void;
@@ -223,6 +225,7 @@ function ServerArenaRanking({ locale, arenaCatalogs, deckCards, servers, server,
             arenaEntry={arenaEntry}
             summaryBand={summary?.bands?.find((band) => band.bandId === league.bandId) ?? null}
             deckCards={deckCards}
+            deckPower={deckPower}
             live={live}
             onMaxRank={reportMaxRank}
           />
@@ -236,7 +239,7 @@ function ServerArenaRanking({ locale, arenaCatalogs, deckCards, servers, server,
   );
 }
 
-function ArenaBoard({ locale, server, season, league, arenaEntry, summaryBand, deckCards, live, onMaxRank }: {
+function ArenaBoard({ locale, server, season, league, arenaEntry, summaryBand, deckCards, deckPower, live, onMaxRank }: {
   locale: AppLocale;
   server: GameServer;
   season: ArenaSeasonViewModel;
@@ -244,6 +247,7 @@ function ArenaBoard({ locale, server, season, league, arenaEntry, summaryBand, d
   arenaEntry: RankdArena | null;
   summaryBand: ArenaSummaryBand | null;
   deckCards: DeckCardLookup;
+  deckPower: DeckPowerLookup;
   live: boolean;
   onMaxRank: (band: number, maxRank: number) => void;
 }) {
@@ -319,12 +323,20 @@ function ArenaBoard({ locale, server, season, league, arenaEntry, summaryBand, d
             latestLoad={latestLoad}
             retry={retryLatest}
             deckCards={deckCards}
+            deckPower={deckPower}
             assetUrl={assetUrl}
             finalQuality={arenaEntry?.finalQuality ?? null}
           />
         )}
         {tab === "distribution" && (
-          <ArenaDistributionPanel locale={locale} server={server} season={season} league={league} live={live} />
+          <ArenaDistributionPanel
+            locale={locale}
+            server={server}
+            season={season}
+            league={league}
+            live={live}
+            assetUrl={assetUrl}
+          />
         )}
         {tab === "deckTrend" && (
           <ArenaDeckTrendPanel
@@ -337,6 +349,7 @@ function ArenaBoard({ locale, server, season, league, arenaEntry, summaryBand, d
             live={live}
           />
         )}
+        {tab === "rewards" && <ArenaRewardsPanel locale={locale} season={season} league={league} assetUrl={assetUrl} />}
         {tab === "rules" && <ArenaRulesPanel locale={locale} league={league} assetUrl={assetUrl} />}
       </div>
     </section>

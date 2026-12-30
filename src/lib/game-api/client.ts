@@ -4,6 +4,7 @@ import type {
   ArenaDeckTrend,
   ArenaLatest,
   ArenaRankDistribution,
+  ArenaRankDistributionSnapshots,
   ArenaSummary,
   ArenaTiers,
   RankdArenaList,
@@ -139,6 +140,22 @@ export function fetchArenaDeckTrend(server: GameServer, seasonId: string | numbe
 /** One arena band board's player count per division. */
 export function fetchArenaRankDistribution(server: GameServer, seasonId: string | number, bandId: number, signal?: AbortSignal): Promise<GameApiResponse<ArenaRankDistribution>> {
   return getJson(`${arenaPath(server, seasonId, bandId)}/rank-distribution`, signal);
+}
+
+/** Historical rank-distribution snapshots of one arena band board, optionally limited to a time range. */
+export function fetchArenaRankDistributionSnapshots(
+  server: GameServer,
+  seasonId: string | number,
+  bandId: number,
+  opts?: { from?: number; to?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<GameApiResponse<ArenaRankDistributionSnapshots>> {
+  const query = new URLSearchParams();
+  if (opts?.from !== undefined) query.set("from", String(opts.from));
+  if (opts?.to !== undefined) query.set("to", String(opts.to));
+  if (opts?.limit !== undefined) query.set("limit", String(opts.limit));
+  const suffix = query.toString();
+  return getJson(`${arenaPath(server, seasonId, bandId)}/rank-distribution/snapshots${suffix ? `?${suffix}` : ""}`, signal);
 }
 
 /** The latest version, or the one whose `lastUpdatedAt` is `revision`. */

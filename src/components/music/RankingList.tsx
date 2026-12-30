@@ -123,9 +123,24 @@ function RankingRowItem({ locale, row, cards, assetUrl, numbers, open, onToggle,
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 shrink-0">
               <span className="block truncate text-label text-ink">{row.name}</span>
-              {row.totalPower !== null && (
-                <span className="block whitespace-nowrap text-caption text-muted">
-                  {t(locale, "music.ranking.power", { power: numbers.format(row.totalPower) })}
+              {(row.rankBadge || row.totalPower !== null) && (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap text-caption text-muted">
+                  {row.rankBadge && (
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      {row.rankBadge.iconUrl && (
+                        <img
+                          src={assetUrl(row.rankBadge.iconUrl)}
+                          alt=""
+                          className="h-4 w-4 shrink-0 object-contain"
+                          loading="lazy"
+                        />
+                      )}
+                      <span>{row.rankBadge.name}</span>
+                    </span>
+                  )}
+                  {row.totalPower !== null && (
+                    <span>{t(locale, "music.ranking.power", { power: numbers.format(row.totalPower) })}</span>
+                  )}
                 </span>
               )}
             </span>

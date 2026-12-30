@@ -1,18 +1,19 @@
 "use client";
 
 import RankingList, { RankingLoading } from "@/components/music/RankingList";
-import RewardChip from "@/components/shared/RewardChip";
 import { ArenaNotice } from "@/components/events/arena-ranking/shared";
 import type { ArenaLoad } from "@/components/events/arena-ranking/use-arena-load";
 import type { AppLocale } from "@/config/locales";
 import type { GameServer } from "@/config/servers";
 import { t } from "@/i18n";
+import { getArenaRankMedalUrl, resolveArenaRankByLp } from "@/lib/arena/assets";
 import type { ArenaLeagueViewModel } from "@/lib/arena/data";
 import {
   ARENA_TIER_CUTOFF_RANKS,
   arenaTierCutoffs,
   toArenaRankingRows,
   type ArenaLatest,
+  type DeckPowerLookup,
 } from "@/lib/game-api/arena-ranking";
 import type { DeckCardLookup } from "@/lib/game-api/music-ranking";
 
@@ -23,26 +24,30 @@ interface Props {
   latestLoad: ArenaLoad<ArenaLatest>;
   retry: () => void;
   deckCards: DeckCardLookup;
+  deckPower: DeckPowerLookup;
   assetUrl: (url: string | undefined | null) => string;
   finalQuality: string | null;
 }
 
-export default function ArenaLeaderboardPanel({ locale, server, league, latestLoad, retry, deckCards, assetUrl, finalQuality }: Props) {
+export default function ArenaLeaderboardPanel({ locale, server, league, latestLoad, retry, deckCards, deckPower, assetUrl, finalQuality }: Props) {
   if (latestLoad.state === "loading") return <RankingLoading locale={locale} label={t(locale, "music.ranking.loading")} />;
   if (latestLoad.state === "error") return <ArenaNotice locale={locale} kind={latestLoad.kind} onRetry={retry} compact />;
 
   const latest = latestLoad.data.data;
-  const rows = toArenaRankingRows(latest);
+  const rows = toArenaRankingRows(latest, undefined, deckPower).map((row) => {
+    const step = resolveArenaRankByLp(league.ranks, row.score);
+    if (!step) return row;
+    const name = step.name || (step.division > 0
+      ? t(locale, "arenaRanking.divisionFallback", { rank: step.rank, division: step.division })
+      : t(locale, "arenaRanking.rankFallback", { rank: step.rank }));
+    return {
+      ...row,
+      rankBadge: { name, iconUrl: getArenaRankMedalUrl(step.rank, locale) },
+    };
+  });
   const boundaries = league.rankingCutoffs.length > 0 ? league.rankingCutoffs : ARENA_TIER_CUTOFF_RANKS;
   const cutoffs = arenaTierCutoffs(latest, boundaries);
   const numbers = new Intl.NumberFormat(locale);
-
-  const rewardsByRank = new Map<number, ArenaLeagueViewModel["rankingRewards"][number]["rewards"]>();
-  for (const band of league.rankingRewards) {
-    const list = rewardsByRank.get(band.rankEnd) ?? [];
-    list.push(...band.rewards);
-    rewardsByRank.set(band.rankEnd, list);
-  }
 
   return (
     <div className="space-y-4">
@@ -51,28 +56,16 @@ export default function ArenaLeaderboardPanel({ locale, server, league, latestLo
           {t(locale, "arenaRanking.cutoffs.title")}
         </h3>
         <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-[2px] border border-divider bg-divider sm:grid-cols-3 lg:grid-cols-5">
-          {cutoffs.map((cutoff) => {
-            const rewards = rewardsByRank.get(cutoff.rank) ?? [];
-            return (
-              <li key={cutoff.rank} className="flex flex-col gap-1.5 bg-paper p-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-caption text-muted">
-                    {t(locale, "arenaRanking.cutoffRank", { rank: numbers.format(cutoff.rank) })}
-                  </span>
-                  <span className="font-mono text-label tabular-nums text-ink">
-                    {cutoff.point !== null ? numbers.format(cutoff.point) : "—"}
-                  </span>
-                </div>
-                {rewards.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {rewards.map((reward, index) => (
-                      <RewardChip key={`${reward.kind}:${reward.id}:${index}`} locale={locale} reward={reward} variant="icon" />
-                    ))}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {cutoffs.map((cutoff) => (
+            <li key={cutoff.rank} className="flex items-baseline justify-between gap-2 bg-paper px-2 py-1.5">
+              <span className="text-caption text-muted">
+                {t(locale, "arenaRanking.cutoffRank", { rank: numbers.format(cutoff.rank) })}
+              </span>
+              <span className="font-mono text-label tabular-nums text-ink">
+                {cutoff.point !== null ? numbers.format(cutoff.point) : "—"}
+              </span>
+            </li>
+          ))}
         </ul>
       </section>
 
